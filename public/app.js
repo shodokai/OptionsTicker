@@ -4,34 +4,92 @@
   const MAX_BUFFER = 600;
   const UI_PREFS_KEY = 'uw_livevol_tape_prefs_v2';
 
-  // Column catalog mirroring LiveVol Trade Tape + optional extra columns
+  // Complete catalog of Unusual Whales real-time option trade fields
   const ALL_COLUMNS = [
-    { key: 'time',       label: 'TIME',         num: false, filterIcon: true,  defaultOn: true },
-    { key: 'symbol',     label: 'SYMBOL',       num: false, filterIcon: true,  defaultOn: true },
-    { key: 'option',     label: 'OPTION',       num: false, filterIcon: false, defaultOn: true },
-    { key: 'qty',        label: 'QTY',          num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'price',      label: 'PRICE',        num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'theo',       label: 'THEO',         num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'market',     label: 'MARKET',       num: false, filterIcon: false, defaultOn: true },
-    { key: 'underlying', label: 'UNDERLYING',   num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'exchange',   label: 'EXCHANGE',     num: false, filterIcon: true,  defaultOn: true },
-    { key: 'condition',  label: 'CONDITION',    num: false, filterIcon: true,  defaultOn: true },
-    { key: 'tradesCnt',  label: 'TRADES COUNT', num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'tradeIv',    label: 'TRADE IV',     num: true,  filterIcon: true,  defaultOn: true },
-    // Optional columns toggleable via COLUMNS button
-    { key: 'rule',       label: 'MIN RULE',     num: true,  filterIcon: false, defaultOn: false },
-    { key: 'premium',    label: 'PREMIUM',      num: true,  filterIcon: false, defaultOn: false },
-    { key: 'volOi',      label: 'VOL / OI',     num: true,  filterIcon: false, defaultOn: false },
-    { key: 'delta',      label: 'DELTA',        num: true,  filterIcon: false, defaultOn: false }
+    // 1. Contract & Time
+    { key: 'time',          label: 'TIME',          uwField: 'executed_at',         group: 'Contract & Time',       num: false, filterIcon: true,  defaultOn: true },
+    { key: 'date',          label: 'DATE',          uwField: 'executed_at',         group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
+    { key: 'symbol',        label: 'SYMBOL',        uwField: 'underlying_symbol',   group: 'Contract & Time',       num: false, filterIcon: true,  defaultOn: true },
+    { key: 'option',        label: 'OPTION',        uwField: 'contract',            group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: true },
+    { key: 'optionChain',   label: 'OSI SYMBOL',    uwField: 'option_symbol',       group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
+    { key: 'optionType',    label: 'TYPE',          uwField: 'option_type',         group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
+    { key: 'strike',        label: 'STRIKE',        uwField: 'strike',              group: 'Contract & Time',       num: true,  filterIcon: false, defaultOn: false },
+    { key: 'expiry',        label: 'EXPIRY',        uwField: 'expiry',              group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
+    { key: 'dte',           label: 'DTE',           uwField: 'dte',                 group: 'Contract & Time',       num: true,  filterIcon: false, defaultOn: false },
+
+    // 2. Execution & Quotes
+    { key: 'qty',           label: 'QTY',           uwField: 'size',                group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'price',         label: 'PRICE',         uwField: 'price',               group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'premium',       label: 'PREMIUM',       uwField: 'premium',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'side',          label: 'SIDE',          uwField: 'tags / side',         group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: false },
+    { key: 'exec',          label: 'EXEC TYPE',     uwField: 'exec',                group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: false },
+    { key: 'theo',          label: 'THEO',          uwField: 'theo',                group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'market',        label: 'MARKET',        uwField: 'nbbo_bid×ask',        group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: true },
+    { key: 'bid',           label: 'NBBO BID',      uwField: 'nbbo_bid',            group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'ask',           label: 'NBBO ASK',      uwField: 'nbbo_ask',            group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'mid',           label: 'NBBO MID',      uwField: 'mid',                 group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'spread',        label: 'SPREAD',        uwField: 'ask-bid',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'ewmaBid',       label: 'EWMA BID',      uwField: 'ewma_nbbo_bid',       group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'ewmaAsk',       label: 'EWMA ASK',      uwField: 'ewma_nbbo_ask',       group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'underlying',    label: 'UNDERLYING',    uwField: 'underlying_price',    group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'otmPct',        label: '% OTM',         uwField: 'otm_pct',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+
+    // 3. IV & Greeks
+    { key: 'tradeIv',       label: 'TRADE IV',      uwField: 'implied_volatility',  group: 'IV & Greeks',           num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'delta',         label: 'DELTA',         uwField: 'delta',               group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'gamma',         label: 'GAMMA',         uwField: 'gamma',               group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'theta',         label: 'THETA',         uwField: 'theta',               group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'vega',          label: 'VEGA',          uwField: 'vega',                group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'rho',           label: 'RHO',           uwField: 'rho',                 group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'netDelta',      label: 'NET DELTA',     uwField: 'size×100×delta',      group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+
+    // 4. Volume & Open Interest
+    { key: 'dailyVol',      label: 'DAILY VOL',     uwField: 'volume',              group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'oi',            label: 'OPEN INT',      uwField: 'open_interest',       group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'volOi',         label: 'VOL / OI',      uwField: 'volume/oi',           group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'volOiRatio',    label: 'VOL/OI RATIO',  uwField: 'volume_oi_ratio',     group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'tradesCnt',     label: 'TRADES COUNT',  uwField: 'trade_count',         group: 'Volume & OI',           num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'askVol',        label: 'ASK VOL',       uwField: 'ask_vol',             group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'bidVol',        label: 'BID VOL',       uwField: 'bid_vol',             group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'midVol',        label: 'MID VOL',       uwField: 'mid_vol',             group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'multiVol',      label: 'MULTI VOL',     uwField: 'multi_vol',           group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'stockMultiVol', label: 'STK MULTI VOL', uwField: 'stock_multi_vol',     group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'noSideVol',     label: 'NO-SIDE VOL',   uwField: 'no_side_vol',         group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'askPrem',       label: 'ASK PREM',      uwField: 'total_ask_side_prem', group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'bidPrem',       label: 'BID PREM',      uwField: 'total_bid_side_prem', group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+
+    // 5. Venue, Flags & UW Rules
+    { key: 'exchange',      label: 'EXCHANGE',      uwField: 'exchange',            group: 'Venue, Flags & Rules',  num: false, filterIcon: true,  defaultOn: true },
+    { key: 'condition',     label: 'CONDITION',     uwField: 'condition',           group: 'Venue, Flags & Rules',  num: false, filterIcon: true,  defaultOn: true },
+    { key: 'tradeCode',     label: 'TRADE CODE',    uwField: 'trade_code',          group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'reportFlags',   label: 'REPORT FLAGS',  uwField: 'report_flags',        group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'tags',          label: 'UW TAGS',       uwField: 'tags',                group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'opening',       label: 'OPENING',       uwField: 'all_opening_trades',  group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'hasSweep',      label: 'SWEEP FLAG',    uwField: 'has_sweep',           group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'hasFloor',      label: 'FLOOR FLAG',    uwField: 'has_floor',           group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'hasMultileg',   label: 'MULTILEG FLAG', uwField: 'has_multileg',        group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'canceled',      label: 'CANCELED',      uwField: 'canceled',            group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'alertRule',     label: 'ALERT RULE',    uwField: 'rule_name',           group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'source',        label: 'CHANNEL',       uwField: 'channel',             group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'tradeId',       label: 'TRADE ID',      uwField: 'id',                  group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'rule',          label: 'MIN RULE',      uwField: 'override',            group: 'Venue, Flags & Rules',  num: true,  filterIcon: false, defaultOn: false }
   ];
+
+  const VALID_COL_KEYS = new Set(ALL_COLUMNS.map(c => c.key));
+  const DEFAULT_COL_KEYS = ALL_COLUMNS.filter(c => c.defaultOn).map(c => c.key);
 
   let serverConfig = {
     defaultVolume: 100,
     volumeBasis: 'size',
-    scope: 'portfolio', // 'portfolio' (WATCHLIST) | 'all' (MARKET)
+    scope: 'watchlist', // 'watchlist' | 'symbol'
+    focusedSymbol: '',
     wsChannelMode: 'both',
     mode: 'sim',
     restPollIntervalMs: 5000,
+    activeWatchlistId: 'wl_main',
+    watchlists: [
+      { id: 'wl_main', name: 'Main Watchlist', symbols: [] }
+    ],
     portfolio: []
   };
 
@@ -55,14 +113,16 @@
   let autoScroll = true;
   let sortCol = 'time';
   let sortDir = 'desc';
-  let lastDeleted = null;
+  let lastUndo = null;
+  let wlInlineMode = null; // 'rename' | 'saveas' | 'new' | null
+  let colSearchQuery = '';
   let toastTimer = null;
   let configSaveTimer = null;
+  let symbolFocusTimer = null;
   let audioCtx = null;
 
   function loadPrefs() {
     const defaults = {
-      selectedSymbols: [],
       symbolSearch: '',
       type: 'ALL',
       sweepsOnly: false,
@@ -70,11 +130,18 @@
       soundEnabled: false,
       maxRows: 100,
       dockOpen: true,
-      visibleCols: ALL_COLUMNS.filter(c => c.defaultOn).map(c => c.key)
+      visibleCols: [...DEFAULT_COL_KEYS]
     };
     try {
       const parsed = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}');
-      return { ...defaults, ...parsed };
+      const merged = { ...defaults, ...parsed };
+      if (Array.isArray(merged.visibleCols)) {
+        const cleaned = merged.visibleCols.filter(k => VALID_COL_KEYS.has(k));
+        merged.visibleCols = cleaned.length >= 3 ? cleaned : [...DEFAULT_COL_KEYS];
+      } else {
+        merged.visibleCols = [...DEFAULT_COL_KEYS];
+      }
+      return merged;
     } catch {
       return defaults;
     }
@@ -86,6 +153,34 @@
 
   function sanitizeSymbol(str) {
     return String(str || '').trim().replace(/^\$/, '').toUpperCase().replace(/[^A-Z0-9.\-]/g, '').slice(0, 8);
+  }
+
+  function escHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function getWatchlists() {
+    if (Array.isArray(serverConfig.watchlists) && serverConfig.watchlists.length > 0) {
+      return serverConfig.watchlists;
+    }
+    return [{
+      id: serverConfig.activeWatchlistId || 'wl_main',
+      name: 'Main Watchlist',
+      symbols: serverConfig.portfolio || []
+    }];
+  }
+
+  function getActiveWatchlist() {
+    const lists = getWatchlists();
+    return lists.find(w => w.id === serverConfig.activeWatchlistId) || lists[0];
+  }
+
+  function isSymbolScope() {
+    return serverConfig.scope === 'symbol';
   }
 
   function getEntry(sym) {
@@ -107,18 +202,21 @@
 
   function evaluatePrint(p) {
     const rule = getEffectiveRule(p.symbol);
-    if (serverConfig.scope === 'portfolio') {
-      if (!rule.inPortfolio || !rule.enabled) return { visible: false, passesVolume: false, rule };
-    } else if (rule.inPortfolio && !rule.enabled) {
-      return { visible: false, passesVolume: false, rule };
+
+    if (isSymbolScope()) {
+      const target = sanitizeSymbol(serverConfig.focusedSymbol);
+      if (!target || p.symbol !== target) {
+        return { visible: false, passesVolume: false, rule };
+      }
+    } else {
+      if (!rule.inPortfolio || !rule.enabled) {
+        return { visible: false, passesVolume: false, rule };
+      }
+      if (prefs.symbolSearch && !p.symbol.includes(prefs.symbolSearch.toUpperCase())) {
+        return { visible: false, passesVolume: false, rule };
+      }
     }
 
-    if (prefs.selectedSymbols.length > 0 && !prefs.selectedSymbols.includes(p.symbol)) {
-      return { visible: false, passesVolume: false, rule };
-    }
-    if (prefs.symbolSearch && !p.symbol.includes(prefs.symbolSearch.toUpperCase())) {
-      return { visible: false, passesVolume: false, rule };
-    }
     if (prefs.type !== 'ALL' && p.type !== prefs.type) {
       return { visible: false, passesVolume: false, rule };
     }
@@ -135,9 +233,11 @@
   }
 
   function fmtPremium(val) {
-    if (val >= 1_000_000) return `$${(val / 1_000_000).toFixed(2)}M`;
-    if (val >= 1_000) return `$${(val / 1_000).toFixed(1)}K`;
-    return `$${Math.round(val).toLocaleString()}`;
+    if (val === null || val === undefined) return '—';
+    const n = Number(val) || 0;
+    if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
+    if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
+    return `$${Math.round(n).toLocaleString()}`;
   }
 
   function sideClass(side) {
@@ -185,14 +285,22 @@
 
     btnColumns: $('btn-columns'),
     scopeSymbol: $('scope-symbol'),
-    scopeMarket: $('scope-market'),
     scopeWatchlist: $('scope-watchlist'),
-    symbolDropdown: $('symbol-dropdown'),
+
+    watchlistScopeControls: $('watchlist-scope-controls'),
+    toolbarWatchlistSelect: $('toolbar-watchlist-select'),
     tapeSearch: $('tape-search'),
+
+    symbolScopeControls: $('symbol-scope-controls'),
+    symbolFocusInput: $('symbol-focus-input'),
+    symbolDatalist: $('symbol-datalist'),
+    symbolDropdown: $('symbol-dropdown'),
+
     filtersCount: $('filters-count'),
     btnResetFilters: $('btn-reset-filters'),
 
     chipSymbol: $('chip-symbol'),
+    chipSymbolLabel: $('chip-symbol-label'),
     chipSymbolVal: $('chip-symbol-val'),
     chipSymbolClear: $('chip-symbol-clear'),
     chipQty: $('chip-qty'),
@@ -210,6 +318,16 @@
     btnExportCsv: $('btn-export-csv'),
 
     dock: $('watchlist-dock'),
+    dockWatchlistSelect: $('dock-watchlist-select'),
+    btnWlRename: $('btn-wl-rename'),
+    btnWlSaveAs: $('btn-wl-saveas'),
+    btnWlNew: $('btn-wl-new'),
+    btnWlDelete: $('btn-wl-delete'),
+    wlInlineForm: $('wl-inline-form'),
+    wlInlineLabel: $('wl-inline-label'),
+    wlInlineInput: $('wl-inline-input'),
+    btnWlCancel: $('btn-wl-cancel'),
+
     defaultVolInput: $('default-vol-input'),
     volumeBasisSelect: $('volume-basis-select'),
     btnBulkEdit: $('btn-bulk-edit'),
@@ -235,7 +353,12 @@
     footOvr: $('foot-ovr'),
 
     popColumns: $('popover-columns'),
+    columnsActiveCount: $('columns-active-count'),
+    columnsSearch: $('columns-search'),
+    btnColsDefault: $('btn-cols-default'),
+    btnColsAll: $('btn-cols-all'),
     columnsChecklist: $('columns-checklist'),
+
     popQty: $('popover-qty'),
     popDefaultVol: $('pop-default-vol'),
     popVolBasis: $('pop-vol-basis'),
@@ -255,6 +378,8 @@
     btnUwReconnect: $('btn-uw-reconnect'),
 
     modalBulk: $('modal-bulk'),
+    bulkWlName: $('bulk-wl-name'),
+    bulkSaveNew: $('bulk-save-new'),
     bulkTextarea: $('bulk-textarea'),
     bulkCount: $('bulk-count'),
     btnSaveBulk: $('btn-save-bulk'),
@@ -311,7 +436,7 @@
         const res = await fetch('/api/config', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(serverConfig)
+          body: JSON.stringify(partial)
         });
         if (res.ok) {
           const data = await res.json();
@@ -326,6 +451,20 @@
     clearTimeout(configSaveTimer);
     if (immediate) await push();
     else configSaveTimer = setTimeout(push, 220);
+  }
+
+  function updateActiveWatchlistSymbols(nextSymbols, immediate = true) {
+    const active = getActiveWatchlist();
+    const nextLists = getWatchlists().map(w =>
+      w.id === active.id ? { ...w, symbols: nextSymbols } : w
+    );
+    serverConfig.watchlists = nextLists;
+    serverConfig.portfolio = nextSymbols;
+    return persistServerConfig({
+      watchlists: nextLists,
+      activeWatchlistId: active.id,
+      portfolio: nextSymbols
+    }, immediate);
   }
 
   // Render UW Connection Status
@@ -365,7 +504,7 @@
       : '';
     els.uwTelemetry.textContent = `Status: ${st} · Mode: ${mode.toUpperCase()} · ${uwStatus.msgsPerSec || 0} msg/s · ${uwStatus.msgsTotal || 0} total${rl}`;
     els.uwChanList.innerHTML = joined.length > 0
-      ? joined.map(c => `<span class="chan-pill mono ${confirmed.has(c) ? 'ok' : ''}">${c}</span>`).join('')
+      ? joined.map(c => `<span class="chan-pill mono ${confirmed.has(c) ? 'ok' : ''}">${escHtml(c)}</span>`).join('')
       : 'No active WebSocket channels';
 
     els.uwKeyHint.textContent = uwStatus.hasApiKey
@@ -375,9 +514,13 @@
 
   // Render Toolbar Controls & Filter Chips
   function renderToolbar() {
+    const watchlists = getWatchlists();
+    const activeWl = getActiveWatchlist();
     const portfolio = serverConfig.portfolio || [];
     const activePort = portfolio.filter(p => p.enabled !== false);
     const ovrCount = portfolio.filter(p => p.volumeOverride !== null && p.volumeOverride !== undefined).length;
+    const symMode = isSymbolScope();
+    const focused = sanitizeSymbol(serverConfig.focusedSymbol);
 
     els.defaultVolInput.value = serverConfig.defaultVolume;
     els.volumeBasisSelect.value = serverConfig.volumeBasis;
@@ -388,42 +531,63 @@
     els.btnSound.textContent = prefs.soundEnabled ? '🔊' : '🔇';
     els.btnSweeps.classList.toggle('active', prefs.sweepsOnly);
     els.btnDimmed.classList.toggle('active', prefs.showDimmed);
+    els.btnColumns.textContent = `COLUMNS (${prefs.visibleCols.length})`;
 
-    // Scope buttons: SYMBOL | MARKET | WATCHLIST
-    const isSymbolScope = prefs.selectedSymbols.length === 1;
-    const isMarketScope = !isSymbolScope && serverConfig.scope === 'all';
-    const isWatchlistScope = !isSymbolScope && serverConfig.scope === 'portfolio';
+    // Scope buttons: SYMBOL | WATCHLIST (no MARKET)
+    els.scopeSymbol.classList.toggle('active', symMode);
+    els.scopeWatchlist.classList.toggle('active', !symMode);
+    els.symbolScopeControls.classList.toggle('hidden', !symMode);
+    els.watchlistScopeControls.classList.toggle('hidden', symMode);
 
-    els.scopeSymbol.classList.toggle('active', isSymbolScope);
-    els.scopeMarket.classList.toggle('active', isMarketScope);
-    els.scopeWatchlist.classList.toggle('active', isWatchlistScope);
+    // Watchlist dropdowns (top toolbar + left dock)
+    const wlOptionsHtml = watchlists.map(w => {
+      const cnt = (w.symbols || []).length;
+      const sel = w.id === activeWl.id ? 'selected' : '';
+      return `<option value="${escHtml(w.id)}" ${sel}>${escHtml(w.name)} (${cnt})</option>`;
+    }).join('');
+    els.toolbarWatchlistSelect.innerHTML = wlOptionsHtml;
+    els.dockWatchlistSelect.innerHTML = wlOptionsHtml;
+    els.btnWlDelete.classList.toggle('hidden', watchlists.length <= 1);
+
+    // Symbol mode controls (input + datalist + watchlist symbol dropdown)
+    if (document.activeElement !== els.symbolFocusInput) {
+      els.symbolFocusInput.value = focused;
+    }
+    els.symbolDatalist.innerHTML = portfolio.map(p => `<option value="${escHtml(p.symbol)}"></option>`).join('');
+
+    const inList = portfolio.some(p => p.symbol === focused);
+    const symOpts = [];
+    if (!focused) {
+      symOpts.push('<option value="">Select from watchlist...</option>');
+    } else if (!inList) {
+      symOpts.push(`<option value="${escHtml(focused)}" selected>${escHtml(focused)} (custom)</option>`);
+    }
+    for (const p of portfolio) {
+      const ovr = p.volumeOverride !== null && p.volumeOverride !== undefined ? ` [≥${p.volumeOverride}]` : '';
+      symOpts.push(`<option value="${escHtml(p.symbol)}" ${focused === p.symbol ? 'selected' : ''}>${escHtml(p.symbol)}${ovr}</option>`);
+    }
+    els.symbolDropdown.innerHTML = symOpts.join('');
 
     document.querySelectorAll('.type-btn').forEach(btn => {
       btn.classList.toggle('active-blue', btn.dataset.type === prefs.type);
     });
 
-    // Symbol dropdown
-    const curSingle = prefs.selectedSymbols.length === 1 ? prefs.selectedSymbols[0] : '';
-    const opts = [`<option value="">All (${activePort.length})</option>`]
-      .concat(portfolio.map(p => {
-        const ovr = p.volumeOverride !== null && p.volumeOverride !== undefined ? ` [≥${p.volumeOverride}]` : '';
-        return `<option value="${p.symbol}" ${curSingle === p.symbol ? 'selected' : ''}>${p.symbol}${ovr}</option>`;
-      }));
-    els.symbolDropdown.innerHTML = opts.join('');
-
-    // Filter chips (exact LiveVol 2-line style)
-    let filterCount = 0;
-    if (prefs.selectedSymbols.length > 0) {
-      els.chipSymbolVal.textContent = `in ${prefs.selectedSymbols.slice(0, 3).join(', ')}${prefs.selectedSymbols.length > 3 ? ` +${prefs.selectedSymbols.length - 3}` : ''}`;
-      filterCount++;
+    // Filter chips
+    let filterCount = 1; // Always scoped to either SYMBOL or WATCHLIST
+    if (symMode) {
+      els.chipSymbolLabel.textContent = 'SYMBOL';
+      els.chipSymbolVal.textContent = focused ? `= ${focused}` : 'Type or pick...';
+      els.chipSymbolClear.classList.remove('hidden');
+      els.chipSymbolClear.title = 'Return to Watchlist view';
     } else if (prefs.symbolSearch) {
-      els.chipSymbolVal.textContent = `~ ${prefs.symbolSearch}`;
-      filterCount++;
-    } else if (serverConfig.scope === 'portfolio') {
-      els.chipSymbolVal.textContent = `in Watchlist (${activePort.length})`;
-      filterCount++;
+      els.chipSymbolLabel.textContent = 'WATCHLIST';
+      els.chipSymbolVal.textContent = `${activeWl.name} (~${prefs.symbolSearch})`;
+      els.chipSymbolClear.classList.remove('hidden');
+      els.chipSymbolClear.title = 'Clear watchlist filter';
     } else {
-      els.chipSymbolVal.textContent = 'in All';
+      els.chipSymbolLabel.textContent = 'WATCHLIST';
+      els.chipSymbolVal.textContent = `${activeWl.name} (${activePort.length})`;
+      els.chipSymbolClear.classList.add('hidden');
     }
 
     const basisShort = serverConfig.volumeBasis === 'volume' ? 'VOL' : 'QTY';
@@ -435,11 +599,11 @@
     if (prefs.sweepsOnly) filterCount++;
 
     els.filtersCount.textContent = filterCount;
-    els.tabWatchlistCount.textContent = `${portfolio.length}${ovrCount > 0 ? ` · ${ovrCount} ovr` : ''}`;
+    els.tabWatchlistCount.textContent = `${activeWl.name} (${portfolio.length})`;
     els.footOvr.textContent = `${ovrCount} override${ovrCount === 1 ? '' : 's'}`;
   }
 
-  // Render Table Header (Amber uppercase + active QTY funnel box)
+  // Render Table Header
   function renderTableHeader() {
     const visibleSet = new Set(prefs.visibleCols);
     const cols = ALL_COLUMNS.filter(c => visibleSet.has(c.key));
@@ -456,21 +620,49 @@
         : '';
 
       if (col.num) {
-        return `<th class="num" data-sort="${col.key}"><span class="th-inner right">${funnel}<span>${col.label}${sortArrow}</span></span></th>`;
+        return `<th class="num" data-sort="${col.key}" title="UW field: ${escHtml(col.uwField)}"><span class="th-inner right">${funnel}<span>${escHtml(col.label)}${sortArrow}</span></span></th>`;
       }
-      return `<th data-sort="${col.key}"><span class="th-inner"><span>${col.label}${sortArrow}</span>${funnel}</span></th>`;
+      return `<th data-sort="${col.key}" title="UW field: ${escHtml(col.uwField)}"><span class="th-inner"><span>${escHtml(col.label)}${sortArrow}</span>${funnel}</span></th>`;
     }).join('')}</tr>`;
   }
 
-  // Render Columns Checklist Popover
+  // Render Grouped UW Columns Checklist Popover
   function renderColumnsChecklist() {
     const vis = new Set(prefs.visibleCols);
-    els.columnsChecklist.innerHTML = ALL_COLUMNS.map(col => `
-      <label class="col-check-item">
-        <input type="checkbox" data-col-key="${col.key}" ${vis.has(col.key) ? 'checked' : ''} />
-        <span>${col.label}</span>
-      </label>
-    `).join('');
+    const q = colSearchQuery.trim().toLowerCase();
+    els.columnsActiveCount.textContent = `${vis.size} / ${ALL_COLUMNS.length} fields visible`;
+
+    const groups = new Map();
+    for (const col of ALL_COLUMNS) {
+      if (q && !col.label.toLowerCase().includes(q) && !col.uwField.toLowerCase().includes(q) && !col.key.toLowerCase().includes(q)) {
+        continue;
+      }
+      if (!groups.has(col.group)) groups.set(col.group, []);
+      groups.get(col.group).push(col);
+    }
+
+    if (groups.size === 0) {
+      els.columnsChecklist.innerHTML = `<div style="padding:14px 6px; text-align:center; color:var(--text-muted);">No UW fields match "${escHtml(colSearchQuery)}"</div>`;
+      return;
+    }
+
+    let html = '';
+    for (const [groupName, cols] of groups.entries()) {
+      html += `<div class="col-group-title">${escHtml(groupName)}</div><div class="col-group-grid">`;
+      for (const col of cols) {
+        html += `
+          <label class="col-check-item" title="UW field: ${escHtml(col.uwField)}">
+            <span class="col-check-left">
+              <input type="checkbox" data-col-key="${col.key}" ${vis.has(col.key) ? 'checked' : ''} />
+              <span>${escHtml(col.label)}</span>
+            </span>
+            <span class="col-uw-field">${escHtml(col.uwField)}</span>
+          </label>
+        `;
+      }
+      html += '</div>';
+    }
+    els.columnsChecklist.innerHTML = html;
   }
 
   // Render Left Watchlist & Overrides Dock
@@ -483,25 +675,30 @@
     els.dockStatus.textContent = `${enabledCount}/${portfolio.length} active`;
 
     if (portfolio.length === 0) {
-      els.dockList.innerHTML = `<div style="padding:20px 10px; text-align:center; color:var(--text-muted);">No symbols yet. Add tickers above or use Bulk Edit.</div>`;
+      els.dockList.innerHTML = `<div style="padding:20px 10px; text-align:center; color:var(--text-muted);">No symbols in <strong>${escHtml(getActiveWatchlist().name)}</strong> yet.<br/>Add tickers above or use Bulk Edit.</div>`;
       return;
     }
 
     const counts = {};
     for (const p of rawPrints) {
-      if (evaluatePrint(p).passesVolume) counts[p.symbol] = (counts[p.symbol] || 0) + 1;
+      const rule = getEffectiveRule(p.symbol);
+      const metric = serverConfig.volumeBasis === 'volume' ? p.dailyVol : p.size;
+      if (metric >= rule.threshold) counts[p.symbol] = (counts[p.symbol] || 0) + 1;
     }
+
+    const symMode = isSymbolScope();
+    const focused = sanitizeSymbol(serverConfig.focusedSymbol);
 
     els.dockList.innerHTML = portfolio.map(item => {
       const hasOvr = item.volumeOverride !== null && item.volumeOverride !== undefined && item.volumeOverride !== '';
-      const isSelected = prefs.selectedSymbols.includes(item.symbol);
+      const isSelected = symMode && focused === item.symbol;
       const spot = livePrices[item.symbol];
       const c = counts[item.symbol] || 0;
 
       return `
         <div class="dock-row ${isSelected ? 'selected' : ''} ${item.enabled === false ? 'muted' : ''}" data-dock-row="${item.symbol}">
-          <input type="checkbox" data-toggle-sym="${item.symbol}" ${item.enabled !== false ? 'checked' : ''} title="${item.enabled !== false ? 'Mute' : 'Unmute'} ${item.symbol}" style="accent-color:var(--green); cursor:pointer; margin:0;" />
-          <button type="button" class="dock-sym-btn" data-select-sym="${item.symbol}" title="Click to filter tape to ${item.symbol}">
+          <input type="checkbox" data-toggle-sym="${item.symbol}" ${item.enabled !== false ? 'checked' : ''} title="${item.enabled !== false ? 'Mute' : 'Unmute'} ${item.symbol} in Watchlist view" style="accent-color:var(--green); cursor:pointer; margin:0;" />
+          <button type="button" class="dock-sym-btn" data-select-sym="${item.symbol}" title="Click to display ${item.symbol} in SYMBOL view">
             <span>${item.symbol}</span>
             <span class="dock-tick-badge" data-dock-cnt="${item.symbol}">${c > 0 ? c : ''}</span>
           </button>
@@ -528,7 +725,9 @@
   function updateDockLiveNumbers() {
     const counts = {};
     for (const p of rawPrints) {
-      if (evaluatePrint(p).passesVolume) counts[p.symbol] = (counts[p.symbol] || 0) + 1;
+      const rule = getEffectiveRule(p.symbol);
+      const metric = serverConfig.volumeBasis === 'volume' ? p.dailyVol : p.size;
+      if (metric >= rule.threshold) counts[p.symbol] = (counts[p.symbol] || 0) + 1;
     }
     for (const item of serverConfig.portfolio || []) {
       const cntEl = els.dockList.querySelector(`[data-dock-cnt="${item.symbol}"]`);
@@ -540,15 +739,37 @@
     }
   }
 
-  // Build Single LiveVol-Style Table Row
+  function fmtOptNum(v, decimals = 2) {
+    return (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Number(v).toFixed(decimals) : '—';
+  }
+
+  function fmtOptInt(v) {
+    return (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Math.round(Number(v)).toLocaleString() : '—';
+  }
+
+  // Build Single Table Cell for Any UW Option Trade Field
   function buildCell(colKey, p, ev) {
     switch (colKey) {
       case 'time':
-        return `<td class="col-side mono">${p.timeStr}</td>`;
+        return `<td class="col-side mono">${escHtml(p.timeStr)}</td>`;
+      case 'date':
+        return `<td class="mono">${escHtml(p.dateStr || '—')}</td>`;
       case 'symbol':
-        return `<td class="col-side">${p.symbol}</td>`;
+        return `<td class="col-side mono" style="font-weight:700;">${escHtml(p.symbol)}</td>`;
       case 'option':
-        return `<td class="col-side">${p.optionLabel || `${p.symbol} ${p.expiry} ${Number(p.strike).toFixed(2)} ${p.type[0]}`}</td>`;
+        return `<td class="col-side">${escHtml(p.optionLabel || `${p.symbol} ${p.expiry} ${Number(p.strike).toFixed(2)} ${p.type[0]}`)}</td>`;
+      case 'optionChain':
+        return `<td class="mono" style="color:var(--text-muted);">${escHtml(p.optionChain || '—')}</td>`;
+      case 'optionType': {
+        const isCall = p.type === 'CALL';
+        return `<td class="mono" style="color:${isCall ? 'var(--green-tape)' : 'var(--red-tape)'}; font-weight:700;">${escHtml(p.type)}</td>`;
+      }
+      case 'strike':
+        return `<td class="num num-font">${fmtOptNum(p.strike, 2)}</td>`;
+      case 'expiry':
+        return `<td class="mono">${escHtml(p.expiryIso || p.expiry || '—')}</td>`;
+      case 'dte':
+        return `<td class="num num-font">${p.dte !== null && p.dte !== undefined ? `${p.dte}d` : '—'}</td>`;
       case 'qty': {
         const dot = ev.rule.isOverride
           ? `<span class="qty-ovr-dot" title="${p.symbol} custom override: ≥ ${ev.rule.threshold}"></span>`
@@ -556,35 +777,119 @@
         return `<td class="num num-font" title="Rule: ≥ ${ev.rule.threshold} (${ev.rule.isOverride ? `${p.symbol} override` : 'default'})">${dot}${Number(p.size).toLocaleString()}</td>`;
       }
       case 'price':
-        return `<td class="num num-font">${Number(p.price).toFixed(2)}</td>`;
-      case 'theo': {
-        const theo = p.greeks?.theo;
-        return `<td class="num num-font">${theo !== null && theo !== undefined ? Number(theo).toFixed(2) : '—'}</td>`;
+        return `<td class="num num-font">${fmtOptNum(p.price, 2)}</td>`;
+      case 'premium':
+        return `<td class="num num-font">${fmtPremium(p.premium)}</td>`;
+      case 'side': {
+        const sc = sideClass(p.side);
+        const col = sc === 'side-ask' ? 'var(--green-tape)' : sc === 'side-bid' ? 'var(--red-tape)' : 'var(--text-bright)';
+        return `<td class="mono" style="color:${col}; font-weight:600;">${escHtml(p.side || 'MID')}</td>`;
       }
+      case 'exec':
+        return `<td class="mono" style="color:${p.exec === 'SWEEP' ? 'var(--amber-bright)' : 'var(--text)'};">${escHtml(p.exec || '—')}</td>`;
+      case 'theo':
+        return `<td class="num num-font">${fmtOptNum(p.greeks?.theo, 2)}</td>`;
       case 'market': {
-        const mkt = (p.bid !== null && p.ask !== null)
+        const mkt = (p.bid !== null && p.bid !== undefined && p.ask !== null && p.ask !== undefined)
           ? `${Number(p.bid).toFixed(2)} x ${Number(p.ask).toFixed(2)}`
           : '—';
         return `<td class="num-font">${mkt}</td>`;
       }
+      case 'bid':
+        return `<td class="num num-font">${fmtOptNum(p.bid, 2)}</td>`;
+      case 'ask':
+        return `<td class="num num-font">${fmtOptNum(p.ask, 2)}</td>`;
+      case 'mid': {
+        const midVal = p.mid ?? ((p.bid !== null && p.ask !== null) ? (Number(p.bid) + Number(p.ask)) / 2 : null);
+        return `<td class="num num-font">${fmtOptNum(midVal, 2)}</td>`;
+      }
+      case 'spread': {
+        const spVal = p.spread ?? ((p.bid !== null && p.ask !== null) ? Math.max(0, Number(p.ask) - Number(p.bid)) : null);
+        return `<td class="num num-font">${fmtOptNum(spVal, 2)}</td>`;
+      }
+      case 'ewmaBid':
+        return `<td class="num num-font">${fmtOptNum(p.ewmaBid, 2)}</td>`;
+      case 'ewmaAsk':
+        return `<td class="num num-font">${fmtOptNum(p.ewmaAsk, 2)}</td>`;
       case 'underlying':
-        return `<td class="num num-font">${p.spot !== null && p.spot !== undefined ? Number(p.spot).toFixed(2) : '—'}</td>`;
-      case 'exchange':
-        return `<td>${p.exchange || 'OPRA'}</td>`;
-      case 'condition':
-        return `<td>${p.condition || p.exec || 'AutoExecution'}</td>`;
+        return `<td class="num num-font">${fmtOptNum(p.spot, 2)}</td>`;
+      case 'otmPct': {
+        if (p.otmPct === null || p.otmPct === undefined) return '<td class="num num-font">—</td>';
+        const v = Number(p.otmPct);
+        const sign = v > 0 ? '+' : '';
+        return `<td class="num num-font" style="color:${v <= 0 ? 'var(--amber-bright)' : 'var(--text)'};">${sign}${v.toFixed(2)}%</td>`;
+      }
+      case 'tradeIv':
+        return `<td class="num num-font">${p.ivPct !== null && p.ivPct !== undefined ? `${Number(p.ivPct).toFixed(2)}%` : '—'}</td>`;
+      case 'delta':
+        return `<td class="num num-font">${fmtOptNum(p.greeks?.delta, 3)}</td>`;
+      case 'gamma':
+        return `<td class="num num-font">${fmtOptNum(p.greeks?.gamma, 4)}</td>`;
+      case 'theta':
+        return `<td class="num num-font">${fmtOptNum(p.greeks?.theta, 4)}</td>`;
+      case 'vega':
+        return `<td class="num num-font">${fmtOptNum(p.greeks?.vega, 4)}</td>`;
+      case 'rho':
+        return `<td class="num num-font">${fmtOptNum(p.greeks?.rho, 4)}</td>`;
+      case 'netDelta': {
+        const nd = p.netDelta ?? (p.greeks?.delta !== null && p.greeks?.delta !== undefined ? Math.round(p.size * 100 * p.greeks.delta) : null);
+        if (nd === null) return '<td class="num num-font">—</td>';
+        return `<td class="num num-font" style="color:${nd >= 0 ? 'var(--green-tape)' : 'var(--red-tape)'};">${nd > 0 ? '+' : ''}${nd.toLocaleString()}</td>`;
+      }
+      case 'dailyVol':
+        return `<td class="num num-font">${fmtOptInt(p.dailyVol)}</td>`;
+      case 'oi':
+        return `<td class="num num-font">${fmtOptInt(p.oi)}</td>`;
+      case 'volOi':
+        return `<td class="num num-font">${Number(p.dailyVol || 0).toLocaleString()}/${Number(p.oi || 0).toLocaleString()}</td>`;
+      case 'volOiRatio':
+        return `<td class="num num-font">${p.volOiRatio !== null && p.volOiRatio !== undefined ? `${Number(p.volOiRatio).toFixed(2)}x` : '—'}</td>`;
       case 'tradesCnt':
         return `<td class="num num-font">${p.tradeCount ?? 1}</td>`;
-      case 'tradeIv':
-        return `<td class="num num-font">${p.ivPct !== null && p.ivPct !== undefined ? Number(p.ivPct).toFixed(2) : '0.00'}</td>`;
+      case 'askVol':
+        return `<td class="num num-font">${fmtOptInt(p.sideVols?.ask)}</td>`;
+      case 'bidVol':
+        return `<td class="num num-font">${fmtOptInt(p.sideVols?.bid)}</td>`;
+      case 'midVol':
+        return `<td class="num num-font">${fmtOptInt(p.sideVols?.mid)}</td>`;
+      case 'multiVol':
+        return `<td class="num num-font">${fmtOptInt(p.sideVols?.multi)}</td>`;
+      case 'stockMultiVol':
+        return `<td class="num num-font">${fmtOptInt(p.sideVols?.stockMulti)}</td>`;
+      case 'noSideVol':
+        return `<td class="num num-font">${fmtOptInt(p.sideVols?.noSide)}</td>`;
+      case 'askPrem':
+        return `<td class="num num-font">${fmtPremium(p.askPrem)}</td>`;
+      case 'bidPrem':
+        return `<td class="num num-font">${fmtPremium(p.bidPrem)}</td>`;
+      case 'exchange':
+        return `<td>${escHtml(p.exchange || 'OPRA')}</td>`;
+      case 'condition':
+        return `<td>${escHtml(p.condition || p.exec || 'AutoExecution')}</td>`;
+      case 'tradeCode':
+        return `<td class="mono" style="color:var(--text-muted);">${escHtml(p.tradeCode || '—')}</td>`;
+      case 'reportFlags':
+        return `<td class="mono" style="color:var(--text-muted);">${Array.isArray(p.reportFlags) && p.reportFlags.length > 0 ? escHtml(p.reportFlags.join(', ')) : '—'}</td>`;
+      case 'tags':
+        return `<td class="mono">${Array.isArray(p.tags) && p.tags.length > 0 ? escHtml(p.tags.join(', ')) : '—'}</td>`;
+      case 'opening':
+        return `<td class="mono" style="color:${p.isOpening ? 'var(--amber-bright)' : 'var(--text-dim)'};">${p.isOpening ? 'OPEN' : '—'}</td>`;
+      case 'hasSweep':
+        return `<td class="mono" style="color:${p.hasSweep || p.exec === 'SWEEP' ? 'var(--amber-bright)' : 'var(--text-dim)'};">${p.hasSweep || p.exec === 'SWEEP' ? 'YES' : '—'}</td>`;
+      case 'hasFloor':
+        return `<td class="mono" style="color:${p.hasFloor || p.exec === 'FLOOR' ? 'var(--amber-bright)' : 'var(--text-dim)'};">${p.hasFloor || p.exec === 'FLOOR' ? 'YES' : '—'}</td>`;
+      case 'hasMultileg':
+        return `<td class="mono" style="color:${p.hasMultileg || p.exec === 'MULTI' ? 'var(--blue)' : 'var(--text-dim)'};">${p.hasMultileg || p.exec === 'MULTI' ? 'YES' : '—'}</td>`;
+      case 'canceled':
+        return `<td class="mono" style="color:${p.canceled ? 'var(--red-tape)' : 'var(--text-dim)'};">${p.canceled ? 'CANCELED' : '—'}</td>`;
+      case 'alertRule':
+        return `<td class="mono" style="color:var(--amber);">${escHtml(p.alertRule || '—')}</td>`;
+      case 'source':
+        return `<td class="mono" style="color:var(--text-muted);">${escHtml(p.source || '—')}</td>`;
+      case 'tradeId':
+        return `<td class="mono" style="color:var(--text-dim);" title="${escHtml(p.id)}">${escHtml(String(p.id || '').slice(0, 12))}</td>`;
       case 'rule':
         return `<td class="num mono" style="color:${ev.rule.isOverride ? 'var(--amber)' : 'var(--text-muted)'};">&ge;${ev.rule.threshold}${ev.rule.isOverride ? '*' : ''}</td>`;
-      case 'premium':
-        return `<td class="num num-font">${fmtPremium(p.premium)}</td>`;
-      case 'volOi':
-        return `<td class="num num-font">${Number(p.dailyVol).toLocaleString()}/${Number(p.oi).toLocaleString()}</td>`;
-      case 'delta':
-        return `<td class="num num-font">${p.greeks?.delta !== null && p.greeks?.delta !== undefined ? Number(p.greeks.delta).toFixed(2) : '—'}</td>`;
       default:
         return '<td>—</td>';
     }
@@ -597,23 +902,68 @@
       : '';
     const visCols = prefs.visibleCols;
     const tds = visCols.map(k => buildCell(k, p, ev)).join('');
-    return `<tr data-print-id="${p.id}" class="${sCls} ${flash} ${ev.passesVolume ? '' : 'dimmed'}">${tds}</tr>`;
+    return `<tr data-print-id="${escHtml(p.id)}" class="${sCls} ${flash} ${ev.passesVolume ? '' : 'dimmed'}">${tds}</tr>`;
   }
 
   function sortValue(p, key) {
     switch (key) {
-      case 'time': return p.timestamp || 0;
+      case 'time':
+      case 'date': return p.timestamp || 0;
       case 'symbol': return p.symbol || '';
+      case 'option': return p.optionLabel || '';
+      case 'optionChain': return p.optionChain || '';
+      case 'optionType': return p.type || '';
+      case 'strike': return p.strike ?? 0;
+      case 'expiry': return p.expiryIso || '';
+      case 'dte': return p.dte ?? -1;
       case 'qty': return p.size || 0;
       case 'price': return p.price || 0;
+      case 'premium': return p.premium || 0;
+      case 'side': return p.side || '';
+      case 'exec': return p.exec || '';
       case 'theo': return p.greeks?.theo ?? -1;
+      case 'bid': return p.bid ?? -1;
+      case 'ask': return p.ask ?? -1;
+      case 'mid': return p.mid ?? -1;
+      case 'spread': return p.spread ?? -1;
+      case 'ewmaBid': return p.ewmaBid ?? -1;
+      case 'ewmaAsk': return p.ewmaAsk ?? -1;
       case 'underlying': return p.spot ?? -1;
+      case 'otmPct': return p.otmPct ?? -999;
+      case 'tradeIv': return p.ivPct ?? -1;
+      case 'delta': return p.greeks?.delta ?? -999;
+      case 'gamma': return p.greeks?.gamma ?? -999;
+      case 'theta': return p.greeks?.theta ?? -999;
+      case 'vega': return p.greeks?.vega ?? -999;
+      case 'rho': return p.greeks?.rho ?? -999;
+      case 'netDelta': return p.netDelta ?? 0;
+      case 'dailyVol': return p.dailyVol || 0;
+      case 'oi': return p.oi || 0;
+      case 'volOi':
+      case 'volOiRatio': return p.volOiRatio ?? 0;
+      case 'tradesCnt': return p.tradeCount || 0;
+      case 'askVol': return p.sideVols?.ask ?? -1;
+      case 'bidVol': return p.sideVols?.bid ?? -1;
+      case 'midVol': return p.sideVols?.mid ?? -1;
+      case 'multiVol': return p.sideVols?.multi ?? -1;
+      case 'stockMultiVol': return p.sideVols?.stockMulti ?? -1;
+      case 'noSideVol': return p.sideVols?.noSide ?? -1;
+      case 'askPrem': return p.askPrem || 0;
+      case 'bidPrem': return p.bidPrem || 0;
       case 'exchange': return p.exchange || '';
       case 'condition': return p.condition || '';
-      case 'tradesCnt': return p.tradeCount || 0;
-      case 'tradeIv': return p.ivPct ?? -1;
-      case 'premium': return p.premium || 0;
-      case 'delta': return p.greeks?.delta ?? 0;
+      case 'tradeCode': return p.tradeCode || '';
+      case 'reportFlags': return (p.reportFlags || []).join(',');
+      case 'tags': return (p.tags || []).join(',');
+      case 'opening': return p.isOpening ? 1 : 0;
+      case 'hasSweep': return p.hasSweep ? 1 : 0;
+      case 'hasFloor': return p.hasFloor ? 1 : 0;
+      case 'hasMultileg': return p.hasMultileg ? 1 : 0;
+      case 'canceled': return p.canceled ? 1 : 0;
+      case 'alertRule': return p.alertRule || '';
+      case 'source': return p.source || '';
+      case 'tradeId': return p.id || '';
+      case 'rule': return getEffectiveRule(p.symbol).threshold;
       default: return p.timestamp || 0;
     }
   }
@@ -622,10 +972,14 @@
     const matched = [];
     let filteredOut = 0;
     let askCnt = 0, bidCnt = 0, midCnt = 0, totalPrem = 0;
+    const symMode = isSymbolScope();
+    const focused = sanitizeSymbol(serverConfig.focusedSymbol);
 
     for (const p of rawPrints) {
       const rule = getEffectiveRule(p.symbol);
-      const inScope = serverConfig.scope === 'all' ? (!rule.inPortfolio || rule.enabled) : (rule.inPortfolio && rule.enabled);
+      const inScope = symMode
+        ? (Boolean(focused) && p.symbol === focused)
+        : (rule.inPortfolio && rule.enabled);
       const ev = evaluatePrint(p);
       if (ev.visible) {
         matched.push({ p, ev });
@@ -709,7 +1063,6 @@
         els.tapeTbody.removeChild(els.tapeTbody.lastElementChild);
       }
       if (lastSide) playChime(lastSide);
-      // Update footer stats cleanly
       const { matched, filteredOut, askCnt, bidCnt, midCnt, totalPrem } = getFilteredRows();
       els.footShown.textContent = `${Math.min(matched.length, limit)} / ${matched.length} rows`;
       els.footFiltered.textContent = `${filteredOut} filtered`;
@@ -735,7 +1088,7 @@
     const fmtG = (v, d = 3) => (v !== null && v !== undefined) ? Number(v).toFixed(d) : '—';
 
     els.detailTitle.textContent = p.optionLabel || `${p.symbol} ${p.expiry} ${p.strike} ${p.type[0]}`;
-    els.detailSub.textContent = `${p.timeStr} · ${p.exchange} · ${p.condition || p.exec} · ${p.side}`;
+    els.detailSub.textContent = `${p.dateStr || ''} ${p.timeStr} · ${p.optionChain || ''} · ${p.exchange} · ${p.condition || p.exec} · ${p.side}`;
 
     els.detailBody.innerHTML = `
       <div class="info-box" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -754,14 +1107,16 @@
       <div class="grid-2">
         <div class="stat-cell"><div class="stat-cell-label">Qty / Premium</div><div class="stat-cell-val mono">${p.size.toLocaleString()} · ${fmtPremium(p.premium)}</div></div>
         <div class="stat-cell"><div class="stat-cell-label">Price / Theo</div><div class="stat-cell-val mono">$${Number(p.price).toFixed(2)} / ${g.theo !== null && g.theo !== undefined ? `$${Number(g.theo).toFixed(2)}` : '—'}</div></div>
-        <div class="stat-cell"><div class="stat-cell-label">Market (NBBO)</div><div class="stat-cell-val mono">${p.bid !== null && p.ask !== null ? `${Number(p.bid).toFixed(2)} x ${Number(p.ask).toFixed(2)}` : '—'}</div></div>
-        <div class="stat-cell"><div class="stat-cell-label">Underlying / Trade IV</div><div class="stat-cell-val mono">${p.spot !== null ? Number(p.spot).toFixed(2) : '—'} · ${p.ivPct !== null ? `${Number(p.ivPct).toFixed(2)}%` : '—'}</div></div>
-        <div class="stat-cell"><div class="stat-cell-label">Vol / OI · Trades</div><div class="stat-cell-val mono">${p.dailyVol.toLocaleString()} / ${p.oi.toLocaleString()} · ${p.tradeCount ?? 1}</div></div>
-        <div class="stat-cell"><div class="stat-cell-label">Greeks (Δ / Γ / Θ / ν)</div><div class="stat-cell-val mono">${fmtG(g.delta, 2)} / ${fmtG(g.gamma, 3)} / ${fmtG(g.theta, 3)} / ${fmtG(g.vega, 3)}</div></div>
+        <div class="stat-cell"><div class="stat-cell-label">NBBO / EWMA</div><div class="stat-cell-val mono">${p.bid !== null && p.ask !== null ? `${Number(p.bid).toFixed(2)} x ${Number(p.ask).toFixed(2)}` : '—'}${p.ewmaBid !== null && p.ewmaBid !== undefined ? ` (EWMA ${Number(p.ewmaBid).toFixed(2)}×${Number(p.ewmaAsk).toFixed(2)})` : ''}</div></div>
+        <div class="stat-cell"><div class="stat-cell-label">Underlying / % OTM / IV</div><div class="stat-cell-val mono">${p.spot !== null ? Number(p.spot).toFixed(2) : '—'} · ${p.otmPct !== null && p.otmPct !== undefined ? `${p.otmPct}%` : '—'} · ${p.ivPct !== null ? `${Number(p.ivPct).toFixed(2)}%` : '—'}</div></div>
+        <div class="stat-cell"><div class="stat-cell-label">Vol / OI · Trades</div><div class="stat-cell-val mono">${p.dailyVol.toLocaleString()} / ${p.oi.toLocaleString()} (${p.volOiRatio ?? 0}x) · ${p.tradeCount ?? 1}</div></div>
+        <div class="stat-cell"><div class="stat-cell-label">Greeks (Δ / Γ / Θ / ν / ρ)</div><div class="stat-cell-val mono">${fmtG(g.delta, 2)} / ${fmtG(g.gamma, 3)} / ${fmtG(g.theta, 3)} / ${fmtG(g.vega, 3)} / ${fmtG(g.rho, 3)}</div></div>
+        <div class="stat-cell"><div class="stat-cell-label">Side Vols (Ask/Bid/Mid/Multi)</div><div class="stat-cell-val mono">${fmtOptInt(p.sideVols?.ask)} / ${fmtOptInt(p.sideVols?.bid)} / ${fmtOptInt(p.sideVols?.mid)} / ${fmtOptInt(p.sideVols?.multi)}</div></div>
+        <div class="stat-cell"><div class="stat-cell-label">UW Tags &amp; Trade Code</div><div class="stat-cell-val mono">${escHtml((p.tags || []).join(', ') || '—')} ${p.tradeCode ? `[${escHtml(p.tradeCode)}]` : ''}</div></div>
       </div>
 
       <div class="info-box" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-        <span style="color:var(--text);">Quick override <strong class="mono">${p.symbol}</strong> Min Qty:</span>
+        <span style="color:var(--text);">Quick override <strong class="mono">${escHtml(p.symbol)}</strong> Min Qty in <strong>${escHtml(getActiveWatchlist().name)}</strong>:</span>
         <div style="display:flex; align-items:center; gap:5px;">
           <input id="detail-ovr-input" type="number" min="0" step="10" value="${rule.isOverride ? rule.threshold : ''}" placeholder="${serverConfig.defaultVolume}" class="num-input" />
           <button id="detail-ovr-save" type="button" class="btn-xs btn-xs-blue">Apply</button>
@@ -776,7 +1131,7 @@
       const existing = list.find(x => x.symbol === p.symbol);
       if (existing) existing.volumeOverride = val;
       else list.unshift({ symbol: p.symbol, volumeOverride: val, enabled: true });
-      persistServerConfig({ portfolio: list }, true);
+      updateActiveWatchlistSymbols(list, true);
       renderToolbar();
       renderTableHeader();
       renderDock();
@@ -785,30 +1140,91 @@
       showToast(val !== null ? `Set ${p.symbol} Min Qty override to ${val}` : `Reverted ${p.symbol} to default (${serverConfig.defaultVolume})`);
     };
 
+    els.detailFilterSym.textContent = `Switch to SYMBOL view: ${p.symbol}`;
     els.detailFilterSym.onclick = () => {
-      prefs.selectedSymbols = [p.symbol];
-      savePrefs();
-      renderToolbar();
-      renderDock();
-      renderTapeFull();
+      switchToSymbolScope(p.symbol);
       closeModal(els.modalDetail);
     };
 
     openModal(els.modalDetail);
   }
 
-  // Export CSV
+  // Export CSV (exports all visible columns dynamically)
+  function cellPlainValue(colKey, p, ev) {
+    switch (colKey) {
+      case 'time': return p.timeStr ?? '';
+      case 'date': return p.dateStr ?? '';
+      case 'symbol': return p.symbol ?? '';
+      case 'option': return p.optionLabel || p.optionChain || '';
+      case 'optionChain': return p.optionChain ?? '';
+      case 'optionType': return p.type ?? '';
+      case 'strike': return p.strike ?? '';
+      case 'expiry': return p.expiryIso || p.expiry || '';
+      case 'dte': return p.dte ?? '';
+      case 'qty': return p.size ?? '';
+      case 'price': return p.price ?? '';
+      case 'premium': return p.premium ?? '';
+      case 'side': return p.side ?? '';
+      case 'exec': return p.exec ?? '';
+      case 'theo': return p.greeks?.theo ?? '';
+      case 'market': return (p.bid !== null && p.ask !== null) ? `${p.bid} x ${p.ask}` : '';
+      case 'bid': return p.bid ?? '';
+      case 'ask': return p.ask ?? '';
+      case 'mid': return p.mid ?? '';
+      case 'spread': return p.spread ?? '';
+      case 'ewmaBid': return p.ewmaBid ?? '';
+      case 'ewmaAsk': return p.ewmaAsk ?? '';
+      case 'underlying': return p.spot ?? '';
+      case 'otmPct': return p.otmPct ?? '';
+      case 'tradeIv': return p.ivPct ?? '';
+      case 'delta': return p.greeks?.delta ?? '';
+      case 'gamma': return p.greeks?.gamma ?? '';
+      case 'theta': return p.greeks?.theta ?? '';
+      case 'vega': return p.greeks?.vega ?? '';
+      case 'rho': return p.greeks?.rho ?? '';
+      case 'netDelta': return p.netDelta ?? '';
+      case 'dailyVol': return p.dailyVol ?? '';
+      case 'oi': return p.oi ?? '';
+      case 'volOi': return `${p.dailyVol ?? 0}/${p.oi ?? 0}`;
+      case 'volOiRatio': return p.volOiRatio ?? '';
+      case 'tradesCnt': return p.tradeCount ?? 1;
+      case 'askVol': return p.sideVols?.ask ?? '';
+      case 'bidVol': return p.sideVols?.bid ?? '';
+      case 'midVol': return p.sideVols?.mid ?? '';
+      case 'multiVol': return p.sideVols?.multi ?? '';
+      case 'stockMultiVol': return p.sideVols?.stockMulti ?? '';
+      case 'noSideVol': return p.sideVols?.noSide ?? '';
+      case 'askPrem': return p.askPrem ?? '';
+      case 'bidPrem': return p.bidPrem ?? '';
+      case 'exchange': return p.exchange ?? '';
+      case 'condition': return p.condition || p.exec || '';
+      case 'tradeCode': return p.tradeCode ?? '';
+      case 'reportFlags': return (p.reportFlags || []).join(';');
+      case 'tags': return (p.tags || []).join(';');
+      case 'opening': return p.isOpening ? 'OPEN' : '';
+      case 'hasSweep': return p.hasSweep ? 'true' : 'false';
+      case 'hasFloor': return p.hasFloor ? 'true' : 'false';
+      case 'hasMultileg': return p.hasMultileg ? 'true' : 'false';
+      case 'canceled': return p.canceled ? 'true' : 'false';
+      case 'alertRule': return p.alertRule ?? '';
+      case 'source': return p.source ?? '';
+      case 'tradeId': return p.id ?? '';
+      case 'rule': return ev.rule.threshold;
+      default: return '';
+    }
+  }
+
   function exportVisibleCsv() {
     const { matched } = getFilteredRows();
     const rows = matched.slice(0, Number(prefs.maxRows || 100));
-    const header = ['TIME', 'SYMBOL', 'OPTION', 'QTY', 'PRICE', 'THEO', 'BID', 'ASK', 'UNDERLYING', 'EXCHANGE', 'CONDITION', 'TRADES_COUNT', 'TRADE_IV', 'SIDE', 'PREMIUM'];
+    const visCols = ALL_COLUMNS.filter(c => prefs.visibleCols.includes(c.key));
+    const header = visCols.map(c => `"${c.label.replace(/"/g, '""')}"`);
     const lines = [header.join(',')];
-    for (const { p } of rows) {
-      const vals = [
-        p.timeStr, p.symbol, `"${p.optionLabel || p.optionChain}"`, p.size, p.price,
-        p.greeks?.theo ?? '', p.bid ?? '', p.ask ?? '', p.spot ?? '',
-        p.exchange, p.condition || p.exec, p.tradeCount ?? 1, p.ivPct ?? '', p.side, p.premium
-      ];
+    for (const { p, ev } of rows) {
+      const vals = visCols.map(c => {
+        const raw = String(cellPlainValue(c.key, p, ev));
+        return /[",\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
+      });
       lines.push(vals.join(','));
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -817,10 +1233,75 @@
     a.download = `trade-tape-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
-    showToast(`Exported ${rows.length} rows to CSV`);
+    showToast(`Exported ${rows.length} rows (${visCols.length} columns) to CSV`);
   }
 
-  // Portfolio Helpers
+  // Scope Switching Helpers
+  function switchToWatchlistScope(watchlistId = null) {
+    const partial = { scope: 'watchlist' };
+    if (watchlistId) {
+      const targetWl = getWatchlists().find(w => w.id === watchlistId);
+      if (targetWl) {
+        partial.activeWatchlistId = targetWl.id;
+        serverConfig.activeWatchlistId = targetWl.id;
+        serverConfig.portfolio = targetWl.symbols || [];
+      }
+    }
+    serverConfig.scope = 'watchlist';
+    persistServerConfig(partial, true);
+    renderToolbar();
+    renderTableHeader();
+    renderDock();
+    renderTapeFull();
+  }
+
+  function switchToSymbolScope(symInput = null, focusBox = false) {
+    let target = symInput !== null ? sanitizeSymbol(symInput) : sanitizeSymbol(serverConfig.focusedSymbol);
+    if (!target) {
+      const firstActive = (serverConfig.portfolio || []).find(p => p.enabled !== false) || (serverConfig.portfolio || [])[0];
+      target = firstActive ? firstActive.symbol : 'NVDA';
+    }
+    serverConfig.scope = 'symbol';
+    serverConfig.focusedSymbol = target;
+    persistServerConfig({ scope: 'symbol', focusedSymbol: target }, true);
+    renderToolbar();
+    renderDock();
+    renderTapeFull();
+    if (focusBox) {
+      setTimeout(() => {
+        els.symbolFocusInput.focus();
+        els.symbolFocusInput.select();
+      }, 20);
+    }
+  }
+
+  // Watchlist Manager Inline Form Helpers
+  function openWlInlineForm(mode) {
+    wlInlineMode = mode;
+    const activeWl = getActiveWatchlist();
+    if (mode === 'rename') {
+      els.wlInlineLabel.textContent = 'Rename Active Watchlist';
+      els.wlInlineInput.value = activeWl.name;
+    } else if (mode === 'saveas') {
+      els.wlInlineLabel.textContent = `Save Current (${(serverConfig.portfolio || []).length} symbols) As`;
+      els.wlInlineInput.value = `${activeWl.name} Copy`;
+    } else if (mode === 'new') {
+      els.wlInlineLabel.textContent = 'New Empty Watchlist Name';
+      els.wlInlineInput.value = '';
+    }
+    els.wlInlineForm.classList.remove('hidden');
+    setTimeout(() => {
+      els.wlInlineInput.focus();
+      els.wlInlineInput.select();
+    }, 20);
+  }
+
+  function closeWlInlineForm() {
+    wlInlineMode = null;
+    els.wlInlineForm.classList.add('hidden');
+  }
+
+  // Portfolio Symbol Helpers
   function addSymbols(text) {
     const list = [...(serverConfig.portfolio || [])];
     const added = [];
@@ -840,12 +1321,12 @@
       }
     }
     if (added.length > 0 || updated.length > 0) {
-      persistServerConfig({ portfolio: list }, true);
+      updateActiveWatchlistSymbols(list, true);
       renderToolbar();
       renderTableHeader();
       renderDock();
       renderTapeFull();
-      showToast(added.length > 0 ? `Added ${added.join(', ')}` : `Updated ${updated.join(', ')}`);
+      showToast(added.length > 0 ? `Added ${added.join(', ')} to ${getActiveWatchlist().name}` : `Updated ${updated.join(', ')}`);
     } else {
       showToast('Symbol already in watchlist or invalid');
     }
@@ -855,31 +1336,52 @@
     const list = [...(serverConfig.portfolio || [])];
     const idx = list.findIndex(x => x.symbol === sym);
     if (idx === -1) return;
-    lastDeleted = { item: { ...list[idx] }, index: idx };
+    lastUndo = {
+      type: 'symbol',
+      watchlistId: getActiveWatchlist().id,
+      item: { ...list[idx] },
+      index: idx
+    };
     list.splice(idx, 1);
-    prefs.selectedSymbols = prefs.selectedSymbols.filter(s => s !== sym);
-    savePrefs();
-    persistServerConfig({ portfolio: list }, true);
+    updateActiveWatchlistSymbols(list, true);
     renderToolbar();
     renderTableHeader();
     renderDock();
     renderTapeFull();
-    showToast(`Removed ${sym}`, true);
+    showToast(`Removed ${sym} from ${getActiveWatchlist().name}`, true);
   }
 
-  function undoDelete() {
-    if (!lastDeleted) return;
-    const list = [...(serverConfig.portfolio || [])];
-    if (!list.some(x => x.symbol === lastDeleted.item.symbol)) {
-      list.splice(Math.min(lastDeleted.index, list.length), 0, lastDeleted.item);
-      persistServerConfig({ portfolio: list }, true);
-      renderToolbar();
-      renderTableHeader();
-      renderDock();
-      renderTapeFull();
+  function handleUndo() {
+    if (!lastUndo) return;
+    if (lastUndo.type === 'symbol') {
+      const lists = getWatchlists().map(w => {
+        if (w.id !== lastUndo.watchlistId) return w;
+        const nextSyms = [...(w.symbols || [])];
+        if (!nextSyms.some(x => x.symbol === lastUndo.item.symbol)) {
+          nextSyms.splice(Math.min(lastUndo.index, nextSyms.length), 0, lastUndo.item);
+        }
+        return { ...w, symbols: nextSyms };
+      });
+      serverConfig.watchlists = lists;
+      const active = getActiveWatchlist();
+      serverConfig.portfolio = active.symbols || [];
+      persistServerConfig({ watchlists: lists, activeWatchlistId: active.id, portfolio: serverConfig.portfolio }, true);
+    } else if (lastUndo.type === 'watchlist') {
+      serverConfig.watchlists = lastUndo.watchlists;
+      serverConfig.activeWatchlistId = lastUndo.activeWatchlistId;
+      serverConfig.portfolio = getActiveWatchlist().symbols || [];
+      persistServerConfig({
+        watchlists: serverConfig.watchlists,
+        activeWatchlistId: serverConfig.activeWatchlistId,
+        portfolio: serverConfig.portfolio
+      }, true);
     }
-    lastDeleted = null;
+    lastUndo = null;
     els.toast.classList.add('hidden');
+    renderToolbar();
+    renderTableHeader();
+    renderDock();
+    renderTapeFull();
   }
 
   function toggleAutoScroll() {
@@ -902,10 +1404,11 @@
     els.btnBackfill.disabled = true;
     els.btnBackfill.textContent = '↻ Loading...';
     try {
+      const symbols = isSymbolScope() && serverConfig.focusedSymbol ? [serverConfig.focusedSymbol] : undefined;
       const res = await fetch('/api/backfill', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'flow-alerts', limit: 100 })
+        body: JSON.stringify({ source: 'flow-alerts', limit: 100, symbols })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Backfill failed');
@@ -934,7 +1437,7 @@
     if (!sym) { els.testPreview.textContent = 'Enter a symbol to preview rule matching.'; return; }
     const r = getEffectiveRule(sym);
     const pass = qty >= r.threshold;
-    els.testPreview.innerHTML = `<strong class="mono">${sym}</strong> · Active threshold: <strong class="mono">≥ ${r.threshold}</strong> (${r.isOverride ? 'override' : 'default'}) → <strong style="color:${pass ? 'var(--green-tape)' : 'var(--red-tape)'};">${pass ? 'PASSES' : 'FILTERED'}</strong>`;
+    els.testPreview.innerHTML = `<strong class="mono">${escHtml(sym)}</strong> · Active threshold: <strong class="mono">≥ ${r.threshold}</strong> (${r.isOverride ? 'override' : 'default'}) → <strong style="color:${pass ? 'var(--green-tape)' : 'var(--red-tape)'};">${pass ? 'PASSES' : 'FILTERED'}</strong>`;
   }
 
   // Local WebSocket Connection
@@ -1004,18 +1507,43 @@
     if (prefs.soundEnabled) playChime('ASK');
   });
 
-  // COLUMNS Popover
+  // COLUMNS Popover (all UW real-time option trade fields)
   els.btnColumns.addEventListener('click', (e) => {
     e.stopPropagation();
     const wasOpen = !els.popColumns.classList.contains('hidden');
     closePopovers();
     if (!wasOpen) {
+      colSearchQuery = '';
+      els.columnsSearch.value = '';
       renderColumnsChecklist();
       const rect = els.btnColumns.getBoundingClientRect();
       els.popColumns.style.top = `${rect.bottom + 4}px`;
-      els.popColumns.style.left = `${rect.left}px`;
+      els.popColumns.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 572))}px`;
       els.popColumns.classList.remove('hidden');
     }
+  });
+
+  els.columnsSearch.addEventListener('input', (e) => {
+    colSearchQuery = e.target.value;
+    renderColumnsChecklist();
+  });
+
+  els.btnColsDefault.addEventListener('click', () => {
+    prefs.visibleCols = [...DEFAULT_COL_KEYS];
+    savePrefs();
+    renderColumnsChecklist();
+    renderToolbar();
+    renderTableHeader();
+    renderTapeFull();
+  });
+
+  els.btnColsAll.addEventListener('click', () => {
+    prefs.visibleCols = ALL_COLUMNS.map(c => c.key);
+    savePrefs();
+    renderColumnsChecklist();
+    renderToolbar();
+    renderTableHeader();
+    renderTapeFull();
   });
 
   els.columnsChecklist.addEventListener('change', (e) => {
@@ -1028,45 +1556,150 @@
     else { chk.checked = true; return; }
     prefs.visibleCols = ALL_COLUMNS.map(c => c.key).filter(k => set.has(k));
     savePrefs();
+    els.columnsActiveCount.textContent = `${prefs.visibleCols.length} / ${ALL_COLUMNS.length} fields visible`;
+    renderToolbar();
     renderTableHeader();
     renderTapeFull();
   });
 
-  // Scope Buttons: SYMBOL | MARKET | WATCHLIST
+  // Scope Buttons: SYMBOL | WATCHLIST
   els.scopeSymbol.addEventListener('click', () => {
-    const first = prefs.selectedSymbols[0] || serverConfig.portfolio?.[0]?.symbol;
-    if (first) {
-      prefs.selectedSymbols = [first];
-      savePrefs();
-      renderToolbar();
-      renderDock();
-      renderTapeFull();
-    }
+    switchToSymbolScope(null, true);
   });
-  els.scopeMarket.addEventListener('click', () => {
-    prefs.selectedSymbols = [];
-    savePrefs();
-    persistServerConfig({ scope: 'all' }, true);
+
+  els.scopeWatchlist.addEventListener('click', () => {
+    switchToWatchlistScope();
+  });
+
+  // Watchlist Selection (Top Toolbar & Left Dock)
+  els.toolbarWatchlistSelect.addEventListener('change', (e) => {
+    closeWlInlineForm();
+    switchToWatchlistScope(e.target.value);
+    showToast(`Switched to watchlist: ${getActiveWatchlist().name}`);
+  });
+
+  els.dockWatchlistSelect.addEventListener('change', (e) => {
+    closeWlInlineForm();
+    const targetWl = getWatchlists().find(w => w.id === e.target.value);
+    if (!targetWl) return;
+    serverConfig.activeWatchlistId = targetWl.id;
+    serverConfig.portfolio = targetWl.symbols || [];
+    persistServerConfig({ activeWatchlistId: targetWl.id, scope: 'watchlist' }, true);
+    serverConfig.scope = 'watchlist';
     renderToolbar();
+    renderTableHeader();
     renderDock();
     renderTapeFull();
+    showToast(`Active watchlist: ${targetWl.name}`);
   });
-  els.scopeWatchlist.addEventListener('click', () => {
-    prefs.selectedSymbols = [];
-    savePrefs();
-    persistServerConfig({ scope: 'portfolio' }, true);
+
+  // Watchlist Management Buttons (Rename / Save As / + New / Delete)
+  els.btnWlRename.addEventListener('click', () => openWlInlineForm('rename'));
+  els.btnWlSaveAs.addEventListener('click', () => openWlInlineForm('saveas'));
+  els.btnWlNew.addEventListener('click', () => openWlInlineForm('new'));
+  els.btnWlCancel.addEventListener('click', closeWlInlineForm);
+
+  els.wlInlineForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = els.wlInlineInput.value.trim().slice(0, 40);
+    if (!name) {
+      showToast('Enter a watchlist name');
+      return;
+    }
+    const lists = [...getWatchlists()];
+    const active = getActiveWatchlist();
+
+    if (wlInlineMode === 'rename') {
+      const nextLists = lists.map(w => w.id === active.id ? { ...w, name } : w);
+      serverConfig.watchlists = nextLists;
+      persistServerConfig({ watchlists: nextLists, activeWatchlistId: active.id }, true);
+      showToast(`Renamed watchlist to "${name}"`);
+    } else if (wlInlineMode === 'saveas') {
+      const newId = `wl_${Date.now().toString(36)}`;
+      const cloned = structuredClone(serverConfig.portfolio || []);
+      const nextLists = [...lists, { id: newId, name, symbols: cloned }];
+      serverConfig.watchlists = nextLists;
+      serverConfig.activeWatchlistId = newId;
+      serverConfig.portfolio = cloned;
+      serverConfig.scope = 'watchlist';
+      persistServerConfig({ watchlists: nextLists, activeWatchlistId: newId, scope: 'watchlist' }, true);
+      showToast(`Saved ${cloned.length} symbols as watchlist "${name}"`);
+    } else if (wlInlineMode === 'new') {
+      const newId = `wl_${Date.now().toString(36)}`;
+      const nextLists = [...lists, { id: newId, name, symbols: [] }];
+      serverConfig.watchlists = nextLists;
+      serverConfig.activeWatchlistId = newId;
+      serverConfig.portfolio = [];
+      serverConfig.scope = 'watchlist';
+      persistServerConfig({ watchlists: nextLists, activeWatchlistId: newId, scope: 'watchlist' }, true);
+      showToast(`Created empty watchlist "${name}"`);
+      setTimeout(() => els.addSymInput.focus(), 30);
+    }
+
+    closeWlInlineForm();
     renderToolbar();
+    renderTableHeader();
     renderDock();
     renderTapeFull();
   });
 
-  els.symbolDropdown.addEventListener('change', (e) => {
-    const sym = e.target.value;
-    prefs.selectedSymbols = sym ? [sym] : [];
-    savePrefs();
+  els.btnWlDelete.addEventListener('click', () => {
+    const lists = getWatchlists();
+    if (lists.length <= 1) return;
+    const active = getActiveWatchlist();
+    lastUndo = {
+      type: 'watchlist',
+      watchlists: structuredClone(lists),
+      activeWatchlistId: active.id
+    };
+    const nextLists = lists.filter(w => w.id !== active.id);
+    const nextActive = nextLists[0];
+    serverConfig.watchlists = nextLists;
+    serverConfig.activeWatchlistId = nextActive.id;
+    serverConfig.portfolio = nextActive.symbols || [];
+    closeWlInlineForm();
+    persistServerConfig({ watchlists: nextLists, activeWatchlistId: nextActive.id }, true);
     renderToolbar();
+    renderTableHeader();
     renderDock();
     renderTapeFull();
+    showToast(`Deleted watchlist "${active.name}"`, true);
+  });
+
+  // SYMBOL Mode Input & Dropdown
+  els.symbolFocusInput.addEventListener('input', (e) => {
+    const sym = sanitizeSymbol(e.target.value);
+    serverConfig.scope = 'symbol';
+    serverConfig.focusedSymbol = sym;
+    renderDock();
+    renderTapeFull();
+    clearTimeout(symbolFocusTimer);
+    if (sym) {
+      symbolFocusTimer = setTimeout(() => {
+        persistServerConfig({ scope: 'symbol', focusedSymbol: sym }, true).then(() => {
+          renderToolbar();
+          renderDock();
+          renderTapeFull();
+        });
+      }, 300);
+    }
+  });
+
+  els.symbolFocusInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      clearTimeout(symbolFocusTimer);
+      const sym = sanitizeSymbol(els.symbolFocusInput.value);
+      if (sym) {
+        switchToSymbolScope(sym, false);
+        els.symbolFocusInput.blur();
+      }
+    }
+  });
+
+  els.symbolDropdown.addEventListener('change', (e) => {
+    const sym = sanitizeSymbol(e.target.value);
+    if (sym) switchToSymbolScope(sym, false);
   });
 
   els.tapeSearch.addEventListener('input', (e) => {
@@ -1079,16 +1712,24 @@
   // Chips & Filter Actions
   els.chipSymbol.addEventListener('click', (e) => {
     if (e.target === els.chipSymbolClear) return;
-    setDockOpen(!prefs.dockOpen);
+    if (isSymbolScope()) {
+      els.symbolFocusInput.focus();
+      els.symbolFocusInput.select();
+    } else {
+      setDockOpen(!prefs.dockOpen);
+    }
   });
+
   els.chipSymbolClear.addEventListener('click', (e) => {
     e.stopPropagation();
-    prefs.selectedSymbols = [];
-    prefs.symbolSearch = '';
-    savePrefs();
-    renderToolbar();
-    renderDock();
-    renderTapeFull();
+    if (isSymbolScope()) {
+      switchToWatchlistScope();
+    } else {
+      prefs.symbolSearch = '';
+      savePrefs();
+      renderToolbar();
+      renderTapeFull();
+    }
   });
 
   els.chipQty.addEventListener('click', (e) => {
@@ -1177,15 +1818,12 @@
   });
 
   function resetTapeFilters() {
-    prefs.selectedSymbols = [];
     prefs.symbolSearch = '';
     prefs.type = 'ALL';
     prefs.sweepsOnly = false;
     prefs.showDimmed = false;
     savePrefs();
-    renderToolbar();
-    renderDock();
-    renderTapeFull();
+    switchToWatchlistScope();
   }
   els.btnResetFilters.addEventListener('click', resetTapeFilters);
   $('btn-empty-reset').addEventListener('click', resetTapeFilters);
@@ -1227,7 +1865,7 @@
     if (tr) openDetail(tr.dataset.printId);
   });
 
-  // Left Dock Events
+  // Left Dock Symbol Events
   els.addSymForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const raw = els.addSymInput.value.trim();
@@ -1244,7 +1882,7 @@
     if (clr) {
       const sym = clr.dataset.clearOvr;
       const next = (serverConfig.portfolio || []).map(p => p.symbol === sym ? { ...p, volumeOverride: null } : p);
-      persistServerConfig({ portfolio: next }, true);
+      updateActiveWatchlistSymbols(next, true);
       renderToolbar();
       renderTableHeader();
       renderDock();
@@ -1256,13 +1894,11 @@
     const sel = e.target.closest('[data-select-sym]');
     if (sel) {
       const sym = sel.dataset.selectSym;
-      const idx = prefs.selectedSymbols.indexOf(sym);
-      if (idx === -1) prefs.selectedSymbols.push(sym);
-      else prefs.selectedSymbols.splice(idx, 1);
-      savePrefs();
-      renderToolbar();
-      renderDock();
-      renderTapeFull();
+      if (isSymbolScope() && sanitizeSymbol(serverConfig.focusedSymbol) === sym) {
+        switchToWatchlistScope();
+      } else {
+        switchToSymbolScope(sym, false);
+      }
     }
   });
 
@@ -1271,7 +1907,7 @@
     if (!tog) return;
     const sym = tog.dataset.toggleSym;
     const next = (serverConfig.portfolio || []).map(p => p.symbol === sym ? { ...p, enabled: tog.checked } : p);
-    persistServerConfig({ portfolio: next }, true);
+    updateActiveWatchlistSymbols(next, true);
     renderToolbar();
     renderDock();
     renderTapeFull();
@@ -1283,12 +1919,12 @@
     const sym = inp.dataset.ovrInput;
     const raw = inp.value.trim();
     const nextVal = raw === '' ? null : Math.max(0, Math.floor(Number(raw) || 0));
-    serverConfig.portfolio = (serverConfig.portfolio || []).map(p => p.symbol === sym ? { ...p, volumeOverride: nextVal } : p);
+    const next = (serverConfig.portfolio || []).map(p => p.symbol === sym ? { ...p, volumeOverride: nextVal } : p);
     inp.classList.toggle('overridden', nextVal !== null);
+    updateActiveWatchlistSymbols(next, false);
     renderToolbar();
     renderTableHeader();
     renderTapeFull();
-    persistServerConfig({ portfolio: serverConfig.portfolio }, false);
   });
 
   els.dockList.addEventListener('focusout', (e) => {
@@ -1297,30 +1933,35 @@
 
   els.btnResetOverrides.addEventListener('click', () => {
     const next = (serverConfig.portfolio || []).map(p => ({ ...p, volumeOverride: null }));
-    persistServerConfig({ portfolio: next }, true);
+    updateActiveWatchlistSymbols(next, true);
     renderToolbar();
     renderTableHeader();
     renderDock();
     renderTapeFull();
-    showToast(`All overrides cleared (default: ${serverConfig.defaultVolume})`);
+    showToast(`All overrides cleared in ${getActiveWatchlist().name} (default: ${serverConfig.defaultVolume})`);
   });
 
   els.btnCopyPortfolio.addEventListener('click', () => {
     const txt = (serverConfig.portfolio || []).map(p => p.volumeOverride !== null ? `${p.symbol}:${p.volumeOverride}` : p.symbol).join('\n');
-    navigator.clipboard?.writeText(txt).then(() => showToast('Copied watchlist & overrides'));
+    navigator.clipboard?.writeText(txt).then(() => showToast(`Copied ${getActiveWatchlist().name}`));
   });
 
-  // Bulk Edit Modal
+  // Bulk Edit Modal (supports naming watchlist or saving as new watchlist)
   function updateBulkCount() {
     const syms = new Set(els.bulkTextarea.value.split(/[\s,;]+/).map(t => sanitizeSymbol(t.split(':')[0])).filter(Boolean));
     els.bulkCount.textContent = `${syms.size} symbol${syms.size === 1 ? '' : 's'}`;
   }
+
   els.btnBulkEdit.addEventListener('click', () => {
+    const activeWl = getActiveWatchlist();
+    els.bulkWlName.value = activeWl.name;
+    els.bulkSaveNew.checked = false;
     els.bulkTextarea.value = (serverConfig.portfolio || []).map(p => p.volumeOverride !== null ? `${p.symbol}:${p.volumeOverride}` : p.symbol).join('\n');
     updateBulkCount();
     openModal(els.modalBulk);
     setTimeout(() => els.bulkTextarea.focus(), 40);
   });
+
   els.bulkTextarea.addEventListener('input', updateBulkCount);
   $('btn-preset-mega').addEventListener('click', () => {
     els.bulkTextarea.value = 'NVDA:250\nSPY:500\nQQQ:300\nAAPL\nMSFT\nTSLA:200\nMETA\nAMZN\nGOOGL';
@@ -1330,6 +1971,7 @@
     els.bulkTextarea.value = 'NVDA:250\nAMD:150\nAVGO\nSMH:200\nMU\nSPY:500\nQQQ:300';
     updateBulkCount();
   });
+
   els.btnSaveBulk.addEventListener('click', () => {
     const prevMap = new Map((serverConfig.portfolio || []).map(p => [p.symbol, p]));
     const next = [];
@@ -1343,15 +1985,33 @@
       const ovr = (rawO !== undefined && rawO !== '' && !isNaN(Number(rawO))) ? Math.max(0, Math.floor(Number(rawO))) : null;
       next.push({ symbol: sym, volumeOverride: ovr, enabled: prev ? prev.enabled : true });
     }
-    prefs.selectedSymbols = prefs.selectedSymbols.filter(s => seen.has(s));
-    savePrefs();
-    persistServerConfig({ portfolio: next }, true);
+
+    const activeWl = getActiveWatchlist();
+    const customName = els.bulkWlName.value.trim().slice(0, 40) || activeWl.name;
+    const lists = [...getWatchlists()];
+
+    if (els.bulkSaveNew.checked) {
+      const newId = `wl_${Date.now().toString(36)}`;
+      const nextLists = [...lists, { id: newId, name: customName, symbols: next }];
+      serverConfig.watchlists = nextLists;
+      serverConfig.activeWatchlistId = newId;
+      serverConfig.portfolio = next;
+      serverConfig.scope = 'watchlist';
+      persistServerConfig({ watchlists: nextLists, activeWatchlistId: newId, scope: 'watchlist' }, true);
+      showToast(`Created watchlist "${customName}" (${next.length} symbols)`);
+    } else {
+      const nextLists = lists.map(w => w.id === activeWl.id ? { ...w, name: customName, symbols: next } : w);
+      serverConfig.watchlists = nextLists;
+      serverConfig.portfolio = next;
+      persistServerConfig({ watchlists: nextLists, activeWatchlistId: activeWl.id, portfolio: next }, true);
+      showToast(`Saved "${customName}" (${next.length} symbols)`);
+    }
+
     renderToolbar();
     renderTableHeader();
     renderDock();
     renderTapeFull();
     closeModal(els.modalBulk);
-    showToast(`Saved ${next.length} symbols`);
   });
 
   // UW Modal Events
@@ -1387,7 +2047,9 @@
 
   // Test Print Modal
   els.btnTestPrint.addEventListener('click', () => {
-    const sym = prefs.selectedSymbols[0] || serverConfig.portfolio?.[0]?.symbol || 'NVDA';
+    const sym = (isSymbolScope() && serverConfig.focusedSymbol)
+      ? serverConfig.focusedSymbol
+      : (serverConfig.portfolio?.[0]?.symbol || 'NVDA');
     els.testSym.value = sym;
     els.testQty.value = Math.max(getEffectiveRule(sym).threshold, 100);
     updateTestPreview();
@@ -1420,12 +2082,13 @@
     if (!els.popColumns.contains(e.target) && e.target !== els.btnColumns) els.popColumns.classList.add('hidden');
     if (!els.popQty.contains(e.target) && !els.chipQty.contains(e.target)) els.popQty.classList.add('hidden');
   });
-  els.toastUndo.addEventListener('click', undoDelete);
+  els.toastUndo.addEventListener('click', handleUndo);
   els.toastClose.addEventListener('click', () => els.toast.classList.add('hidden'));
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closePopovers();
+      closeWlInlineForm();
       [els.modalUw, els.modalBulk, els.modalTest, els.modalDetail].forEach(closeModal);
       return;
     }

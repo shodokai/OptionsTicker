@@ -4,6 +4,7 @@ import {
   parseOsiSymbol,
   normalizeOptionTrade,
   normalizeFlowAlert,
+  normalizeWatchlistsState,
   getEffectiveRule,
   evaluatePrint
 } from '../lib/normalizer.js';
@@ -24,17 +25,19 @@ test('parseOsiSymbol parses standard and fractional strike OSI chains', () => {
   });
 });
 
-test('normalizeOptionTrade parses official UW option_trades WebSocket payload', () => {
+test('normalizeOptionTrade parses official UW option_trades WebSocket payload and all extended fields', () => {
   const sample = {
     id: 'a4dc6020-0611-4c23-b0bc-99944c7348ab',
     underlying_symbol: 'NVDA',
     executed_at: 1726670167412,
     nbbo_bid: '3.20',
     nbbo_ask: '3.35',
+    ewma_nbbo_bid: '3.21',
+    ewma_nbbo_ask: '3.34',
     size: 275,
     price: '3.35',
     option_symbol: 'NVDA241011C00124000',
-    report_flags: [],
+    report_flags: ['intermarket_sweep'],
     tags: ['ask_side', 'bullish'],
     expiry: '2024-10-11',
     option_type: 'call',
@@ -42,6 +45,12 @@ test('normalizeOptionTrade parses official UW option_trades WebSocket payload', 
     strike: '124.0000000000',
     premium: '92125.00',
     volume: 640,
+    ask_vol: 390,
+    bid_vol: 180,
+    mid_vol: 50,
+    multi_vol: 15,
+    stock_multi_vol: 5,
+    no_side_vol: 0,
     underlying_price: '124.85',
     implied_volatility: '0.523',
     delta: '0.512',
@@ -51,7 +60,8 @@ test('normalizeOptionTrade parses official UW option_trades WebSocket payload', 
     rho: '0.015',
     theo: '3.28',
     trade_code: 'slan,isoi',
-    exchange: 'XCBO'
+    exchange: 'XCBO',
+    canceled: false
   };
 
   const norm = normalizeOptionTrade(sample, 'uw:option_trades');
@@ -62,11 +72,25 @@ test('normalizeOptionTrade parses official UW option_trades WebSocket payload', 
   assert.equal(norm.dailyVol, 640);
   assert.equal(norm.oi, 120);
   assert.equal(norm.premium, 92125);
+  assert.equal(norm.askPrem, 92125);
+  assert.equal(norm.bidPrem, 0);
   assert.equal(norm.side, 'ASK');
   assert.equal(norm.exec, 'SWEEP');
+  assert.equal(norm.hasSweep, true);
+  assert.equal(norm.canceled, false);
   assert.equal(norm.isOpening, true);
   assert.equal(norm.ivPct, 52.3);
+  assert.equal(norm.ewmaBid, 3.21);
+  assert.equal(norm.ewmaAsk, 3.34);
+  assert.equal(norm.mid, 3.28);
+  assert.equal(norm.spread, 0.15);
   assert.equal(norm.greeks.delta, 0.512);
+  assert.equal(norm.netDelta, Math.round(275 * 100 * 0.512));
+  assert.equal(norm.sideVols.stockMulti, 5);
+  assert.equal(norm.sideVols.noSide, 0);
+  assert.deepEqual(norm.reportFlags, ['intermarket_sweep']);
+  assert.equal(typeof norm.otmPct, 'number');
+  assert.match(norm.dateStr, /^\d{4}-\d{2}-\d{2}$/);
 });
 
 test('normalizeFlowAlert parses official UW flow-alerts WebSocket payload using OSI fallback', () => {
@@ -112,10 +136,12 @@ test('normalizeFlowAlert parses official UW flow-alerts WebSocket payload using 
   assert.match(norm.timeStr, /^\d{2}:\d{2}:\d{2}\.\d{3}$/);
 });
 
-test('per-symbol volume overrides govern filtering while null inherits global default (and 0 is a valid override)', () => {
+test('per-symbol volume overrides govern filtering in watchlist and symbol scopes', () => {
   const config = {
     defaultVolume: 100,
     volumeBasis: 'size',
+    scope: 'watchlist',
+    focusedSymbol: '',
     portfolio: [
       { symbol: 'SPY', volumeOverride: 500, enabled: true },
       { symbol: 'AAPL', volumeOverride: null, enabled: true },
@@ -130,23 +156,45 @@ test('per-symbol volume overrides govern filtering while null inherits global de
 
   // SPY print of 350 fails SPY's 500 override even though it exceeds global default 100
   const spyPrint = { symbol: 'SPY', type: 'CALL', size: 350, dailyVol: 1200, premium: 50000, exec: 'BLOCK', isOpening: false };
-  assert.equal(evaluatePrint(spyPrint, config, { scope: 'portfolio' }).visible, false);
-  assert.equal(evaluatePrint(spyPrint, config, { scope: 'portfolio', showDimmed: true }).visible, true);
-  assert.equal(evaluatePrint(spyPrint, config, { scope: 'portfolio', showDimmed: true }).passesVolume, false);
+  assert.equal(evaluatePrint(spyPrint, config, { scope: 'watchlist' }).visible, false);
+  assert.equal(evaluatePrint(spyPrint, config, { scope: 'watchlist', showDimmed: true }).visible, true);
+  assert.equal(evaluatePrint(spyPrint, config, { scope: 'watchlist', showDimmed: true }).passesVolume, false);
 
   // Switching volumeBasis to 'volume' lets SPY's 1200 dailyVol pass >= 500
-  assert.equal(evaluatePrint(spyPrint, { ...config, volumeBasis: 'volume' }, { scope: 'portfolio' }).passesVolume, true);
+  assert.equal(evaluatePrint(spyPrint, { ...config, volumeBasis: 'volume' }, { scope: 'watchlist' }).passesVolume, true);
 
   // PLTR print of 5 passes PLTR's explicit 0 override despite global default 100
   const pltrPrint = { symbol: 'PLTR', type: 'PUT', size: 5, dailyVol: 20, premium: 500, exec: 'SINGLE', isOpening: false };
-  assert.equal(evaluatePrint(pltrPrint, config, { scope: 'portfolio' }).passesVolume, true);
+  assert.equal(evaluatePrint(pltrPrint, config, { scope: 'watchlist' }).passesVolume, true);
 
-  // Muted portfolio symbol is hidden
+  // Muted portfolio symbol is hidden in watchlist scope
   const metaPrint = { symbol: 'META', type: 'CALL', size: 1000, dailyVol: 2000, premium: 500000, exec: 'SWEEP', isOpening: true };
-  assert.equal(evaluatePrint(metaPrint, config, { scope: 'portfolio' }).visible, false);
+  assert.equal(evaluatePrint(metaPrint, config, { scope: 'watchlist' }).visible, false);
 
-  // Non-portfolio symbol hidden in portfolio scope, shown in all scope if passing default
+  // Non-watchlist symbol is hidden in watchlist scope, but visible when typed in SYMBOL scope
   const amdPrint = { symbol: 'AMD', type: 'CALL', size: 150, dailyVol: 400, premium: 30000, exec: 'BLOCK', isOpening: false };
-  assert.equal(evaluatePrint(amdPrint, config, { scope: 'portfolio' }).visible, false);
-  assert.equal(evaluatePrint(amdPrint, config, { scope: 'all' }).visible, true);
+  assert.equal(evaluatePrint(amdPrint, config, { scope: 'watchlist' }).visible, false);
+  assert.equal(evaluatePrint(amdPrint, config, { scope: 'symbol', focusedSymbol: 'AMD' }).visible, true);
+  assert.equal(evaluatePrint(pltrPrint, config, { scope: 'symbol', focusedSymbol: 'AMD' }).visible, false);
 });
+
+test('normalizeWatchlistsState migrates legacy portfolio and switches active named watchlists', () => {
+  const migrated = normalizeWatchlistsState({
+    fallbackPortfolio: [{ symbol: 'nvda', volumeOverride: 250, enabled: true }]
+  });
+  assert.equal(migrated.watchlists.length, 1);
+  assert.equal(migrated.watchlists[0].name, 'Main Watchlist');
+  assert.equal(migrated.portfolio[0].symbol, 'NVDA');
+
+  const multi = normalizeWatchlistsState({
+    watchlists: [
+      { id: 'wl_core', name: 'Core Tech', symbols: [{ symbol: 'NVDA', volumeOverride: 250, enabled: true }] },
+      { id: 'wl_semi', name: 'Semiconductors', symbols: [{ symbol: 'AMD', volumeOverride: 150, enabled: true }, { symbol: 'AVGO', volumeOverride: null, enabled: true }] }
+    ],
+    activeWatchlistId: 'wl_semi'
+  });
+  assert.equal(multi.watchlists.length, 2);
+  assert.equal(multi.activeWatchlistId, 'wl_semi');
+  assert.deepEqual(multi.portfolio.map(s => s.symbol), ['AMD', 'AVGO']);
+});
+

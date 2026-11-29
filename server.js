@@ -6,7 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { UnusualWhalesClient } from './lib/uwClient.js';
 import { FlowSimulator } from './lib/simulator.js';
-import { sanitizeSymbol, formatTimeMs } from './lib/normalizer.js';
+import {
+  sanitizeSymbol,
+  sanitizePortfolio,
+  normalizeWatchlistsState,
+  formatTimeMs,
+  formatDateIso
+} from './lib/normalizer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -26,57 +32,59 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
+const DEFAULT_PORTFOLIO = [
+  { symbol: 'NVDA', volumeOverride: 250, enabled: true },
+  { symbol: 'SPY',  volumeOverride: 500, enabled: true },
+  { symbol: 'AAPL', volumeOverride: null, enabled: true },
+  { symbol: 'TSLA', volumeOverride: 200, enabled: true },
+  { symbol: 'QQQ',  volumeOverride: 300, enabled: true },
+  { symbol: 'MSFT', volumeOverride: null, enabled: true },
+  { symbol: 'META', volumeOverride: null, enabled: true },
+  { symbol: 'AMZN', volumeOverride: null, enabled: true }
+];
+
 const DEFAULT_CONFIG = {
   defaultVolume: 100,
   volumeBasis: 'size', // 'size' | 'volume'
-  scope: 'portfolio',  // 'portfolio' | 'all'
+  scope: 'watchlist',  // 'watchlist' | 'symbol'
+  focusedSymbol: '',
   wsChannelMode: 'both', // 'option_trades' | 'flow-alerts' | 'both'
   mode: process.env.DEFAULT_FEED_MODE || (process.env.UW_API_KEY ? 'ws' : 'sim'),
   restPollIntervalMs: 5000,
-  portfolio: [
-    { symbol: 'NVDA', volumeOverride: 250, enabled: true },
-    { symbol: 'SPY',  volumeOverride: 500, enabled: true },
-    { symbol: 'AAPL', volumeOverride: null, enabled: true },
-    { symbol: 'TSLA', volumeOverride: 200, enabled: true },
-    { symbol: 'QQQ',  volumeOverride: 300, enabled: true },
-    { symbol: 'MSFT', volumeOverride: null, enabled: true },
-    { symbol: 'META', volumeOverride: null, enabled: true },
-    { symbol: 'AMZN', volumeOverride: null, enabled: true }
-  ]
+  activeWatchlistId: 'wl_main',
+  watchlists: [
+    {
+      id: 'wl_main',
+      name: 'Main Watchlist',
+      symbols: structuredClone(DEFAULT_PORTFOLIO)
+    }
+  ],
+  portfolio: structuredClone(DEFAULT_PORTFOLIO)
 };
 
 function loadConfig() {
   try {
     if (!fs.existsSync(PORTFOLIO_FILE)) return structuredClone(DEFAULT_CONFIG);
     const raw = JSON.parse(fs.readFileSync(PORTFOLIO_FILE, 'utf8'));
-    const merged = {
+    const wlState = normalizeWatchlistsState({
+      watchlists: raw.watchlists,
+      activeWatchlistId: raw.activeWatchlistId,
+      fallbackPortfolio: Array.isArray(raw.portfolio) ? raw.portfolio : DEFAULT_PORTFOLIO
+    });
+    const normalizedScope = raw.scope === 'symbol' ? 'symbol' : 'watchlist';
+    const focusedSymbol = sanitizeSymbol(raw.focusedSymbol || '');
+    return {
       ...structuredClone(DEFAULT_CONFIG),
-      ...raw
+      ...raw,
+      scope: normalizedScope,
+      focusedSymbol,
+      watchlists: wlState.watchlists,
+      activeWatchlistId: wlState.activeWatchlistId,
+      portfolio: wlState.portfolio
     };
-    if (Array.isArray(raw.portfolio)) {
-      merged.portfolio = sanitizePortfolio(raw.portfolio);
-    }
-    return merged;
   } catch {
     return structuredClone(DEFAULT_CONFIG);
   }
-}
-
-function sanitizePortfolio(list) {
-  const seen = new Set();
-  const out = [];
-  for (const item of list) {
-    const symbol = sanitizeSymbol(item?.symbol);
-    if (!symbol || seen.has(symbol)) continue;
-    seen.add(symbol);
-    const hasOvr = item.volumeOverride !== null && item.volumeOverride !== undefined && item.volumeOverride !== '';
-    out.push({
-      symbol,
-      volumeOverride: hasOvr ? Math.max(0, Math.floor(Number(item.volumeOverride) || 0)) : null,
-      enabled: item.enabled !== false
-    });
-  }
-  return out;
 }
 
 function saveConfig(cfg) {
@@ -130,12 +138,16 @@ if (process.env.UW_API_KEY) {
 }
 
 function syncUwConfig() {
-  const activeSymbols = config.portfolio.filter(p => p.enabled !== false).map(p => p.symbol);
+  const activeSymbols = (config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol);
+  const subSet = new Set(activeSymbols);
+  if (config.scope === 'symbol' && config.focusedSymbol) {
+    subSet.add(config.focusedSymbol);
+  }
   uwClient.configure({
     mode: config.mode,
     wsChannelMode: config.wsChannelMode,
     scope: config.scope,
-    symbols: activeSymbols,
+    symbols: Array.from(subSet),
     restPollIntervalMs: config.restPollIntervalMs
   });
 }
@@ -166,6 +178,27 @@ function runSimLoop() {
   }, 650 + Math.random() * 550);
 }
 
+function seedSimulatedPrintsForSymbols(symbols, countPerSym = 4) {
+  if (config.mode !== 'sim' || !Array.isArray(symbols) || symbols.length === 0) return;
+  const now = Date.now();
+  let step = 0;
+  for (const sym of symbols) {
+    const clean = sanitizeSymbol(sym);
+    if (!clean) continue;
+    const existingCnt = recentPrints.filter(x => x.symbol === clean).length;
+    const needed = Math.max(0, countPerSym - existingCnt);
+    for (let i = needed; i >= 1; i--) {
+      step++;
+      const p = simulator.generatePrint(config, { symbol: clean });
+      p.source = 'uw:option_trades';
+      p.timestamp = now - step * 320;
+      p.timeStr = formatTimeMs(p.timestamp);
+      p.dateStr = formatDateIso(p.timestamp);
+      recordPrint(p);
+    }
+  }
+}
+
 // Seed initial simulated ticks only when starting in sim mode
 if (config.mode === 'sim') {
   const now = Date.now();
@@ -173,6 +206,7 @@ if (config.mode === 'sim') {
     const p = simulator.generatePrint(config);
     p.timestamp = now - i * 1100 - Math.floor(Math.random() * 900);
     p.timeStr = formatTimeMs(p.timestamp);
+    p.dateStr = formatDateIso(p.timestamp);
     recentPrints.unshift(p);
     livePrices[p.symbol] = p.spot;
   }
@@ -231,6 +265,8 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/config' && req.method === 'PUT') {
       const body = await readJsonBody(req);
       const next = { ...config };
+      const prevWatchlistId = config.activeWatchlistId;
+      const prevFocused = config.focusedSymbol;
 
       if (body.defaultVolume !== undefined) {
         next.defaultVolume = Math.max(0, Math.floor(Number(body.defaultVolume) || 0));
@@ -238,8 +274,11 @@ const server = http.createServer(async (req, res) => {
       if (body.volumeBasis && ['size', 'volume'].includes(body.volumeBasis)) {
         next.volumeBasis = body.volumeBasis;
       }
-      if (body.scope && ['portfolio', 'all'].includes(body.scope)) {
-        next.scope = body.scope;
+      if (body.scope && ['watchlist', 'symbol', 'portfolio'].includes(body.scope)) {
+        next.scope = body.scope === 'symbol' ? 'symbol' : 'watchlist';
+      }
+      if (body.focusedSymbol !== undefined) {
+        next.focusedSymbol = sanitizeSymbol(body.focusedSymbol);
       }
       if (body.wsChannelMode && ['option_trades', 'flow-alerts', 'both'].includes(body.wsChannelMode)) {
         next.wsChannelMode = body.wsChannelMode;
@@ -250,13 +289,48 @@ const server = http.createServer(async (req, res) => {
       if (body.restPollIntervalMs !== undefined) {
         next.restPollIntervalMs = Math.min(60000, Math.max(2000, Math.round(Number(body.restPollIntervalMs) || 5000)));
       }
-      if (Array.isArray(body.portfolio)) {
-        next.portfolio = sanitizePortfolio(body.portfolio);
+
+      if (Array.isArray(body.watchlists)) {
+        const wlState = normalizeWatchlistsState({
+          watchlists: body.watchlists,
+          activeWatchlistId: body.activeWatchlistId ?? next.activeWatchlistId,
+          fallbackPortfolio: next.portfolio
+        });
+        next.watchlists = wlState.watchlists;
+        next.activeWatchlistId = wlState.activeWatchlistId;
+        next.portfolio = wlState.portfolio;
+      } else if (body.activeWatchlistId !== undefined) {
+        const wlState = normalizeWatchlistsState({
+          watchlists: next.watchlists,
+          activeWatchlistId: body.activeWatchlistId,
+          fallbackPortfolio: next.portfolio
+        });
+        next.watchlists = wlState.watchlists;
+        next.activeWatchlistId = wlState.activeWatchlistId;
+        next.portfolio = wlState.portfolio;
+      } else if (Array.isArray(body.portfolio)) {
+        const cleanPort = sanitizePortfolio(body.portfolio);
+        next.portfolio = cleanPort;
+        next.watchlists = (next.watchlists || []).map(w =>
+          w.id === next.activeWatchlistId ? { ...w, symbols: cleanPort } : w
+        );
       }
 
       config = next;
       saveConfig(config);
       syncUwConfig();
+
+      if (config.mode === 'sim') {
+        if (config.scope === 'symbol' && config.focusedSymbol && config.focusedSymbol !== prevFocused) {
+          seedSimulatedPrintsForSymbols([config.focusedSymbol], 6);
+          flushBatches();
+        } else if (config.activeWatchlistId !== prevWatchlistId) {
+          const activeSyms = config.portfolio.filter(p => p.enabled !== false).map(p => p.symbol);
+          seedSimulatedPrintsForSymbols(activeSyms.slice(0, 6), 3);
+          flushBatches();
+        }
+      }
+
       broadcast({ type: 'config', config, status: uwClient.getStatus() });
       return sendJson(res, 200, { config, status: uwClient.getStatus() });
     }
@@ -295,9 +369,12 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const source = body.source === 'recent-flows' ? 'recent-flows' : 'flow-alerts';
       const activeSymbols = config.portfolio.filter(p => p.enabled !== false).map(p => p.symbol);
+      const defaultTargets = (config.scope === 'symbol' && config.focusedSymbol)
+        ? [config.focusedSymbol]
+        : activeSymbols;
       const targetSymbols = Array.isArray(body.symbols) && body.symbols.length > 0
         ? body.symbols.map(sanitizeSymbol).filter(Boolean)
-        : activeSymbols;
+        : defaultTargets;
 
       const rows = await uwClient.backfill({
         symbols: targetSymbols,

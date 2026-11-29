@@ -51,19 +51,24 @@
       <div class="toolbar-left">
         <button id="btn-columns" type="button" class="btn-columns">COLUMNS</button>
 
-        <!-- Scope Switcher: SYMBOL | MARKET | WATCHLIST -->
+        <!-- Scope Switcher: SYMBOL | WATCHLIST -->
         <div class="scope-group" role="group" aria-label="Tape scope">
-          <button id="scope-symbol" type="button" class="scope-btn">SYMBOL</button>
-          <button id="scope-market" type="button" class="scope-btn">MARKET</button>
-          <button id="scope-watchlist" type="button" class="scope-btn active">WATCHLIST</button>
+          <button id="scope-symbol" type="button" class="scope-btn" title="Display trades for a single symbol">SYMBOL</button>
+          <button id="scope-watchlist" type="button" class="scope-btn active" title="Display trades for your active watchlist">WATCHLIST</button>
         </div>
 
-        <!-- Symbol Dropdown + Instant Filter Input -->
-        <select id="symbol-dropdown" class="tb-select" aria-label="Filter to single symbol">
-          <option value="">All</option>
-        </select>
+        <!-- Watchlist Mode Controls -->
+        <div id="watchlist-scope-controls" class="scope-sub-controls">
+          <select id="toolbar-watchlist-select" class="tb-select" aria-label="Active watchlist"></select>
+          <input id="tape-search" type="text" class="tb-input tb-search" placeholder="Filter list..." autocomplete="off" spellcheck="false" aria-label="Quick filter within watchlist" />
+        </div>
 
-        <input id="tape-search" type="text" class="tb-input tb-search" placeholder="Symbol..." autocomplete="off" spellcheck="false" aria-label="Quick search symbol" />
+        <!-- Symbol Mode Controls (type any ticker or pick from watchlist) -->
+        <div id="symbol-scope-controls" class="scope-sub-controls hidden">
+          <input id="symbol-focus-input" type="text" list="symbol-datalist" class="tb-input tb-symbol-focus" placeholder="Type symbol..." autocomplete="off" spellcheck="false" aria-label="Type symbol to display" />
+          <datalist id="symbol-datalist"></datalist>
+          <select id="symbol-dropdown" class="tb-select" aria-label="Pick symbol from active watchlist"></select>
+        </div>
 
         <!-- FILTERS: N indicator + Two-Line Filter Chips -->
         <div class="filters-indicator">
@@ -74,13 +79,13 @@
           <button id="btn-reset-filters" type="button" class="filter-chip-x" title="Reset tape filters">✕</button>
         </div>
 
-        <!-- SYMBOL Filter Chip -->
+        <!-- SYMBOL / WATCHLIST Filter Chip -->
         <div id="chip-symbol" class="filter-chip" title="Click to toggle Watchlist & Overrides dock">
           <div class="filter-chip-text">
-            <span class="filter-chip-label">SYMBOL</span>
-            <span id="chip-symbol-val" class="filter-chip-val">in Watchlist (8)</span>
+            <span id="chip-symbol-label" class="filter-chip-label">WATCHLIST</span>
+            <span id="chip-symbol-val" class="filter-chip-val">Main Watchlist (8)</span>
           </div>
-          <button id="chip-symbol-clear" type="button" class="filter-chip-x" title="Clear symbol selection">✕</button>
+          <button id="chip-symbol-clear" type="button" class="filter-chip-x hidden" title="Return to Watchlist view">✕</button>
         </div>
 
         <!-- QTY / Volume Rule Filter Chip -->
@@ -127,6 +132,28 @@
       <aside id="watchlist-dock" class="watchlist-dock">
         <div class="dock-section">
           <div class="dock-head">
+            <span class="dock-title">Watchlists</span>
+            <div class="wl-head-actions">
+              <button id="btn-wl-rename" type="button" class="link-btn" title="Name / rename current watchlist">Rename</button>
+              <button id="btn-wl-saveas" type="button" class="link-btn" title="Save current symbols as a new named watchlist">Save As</button>
+              <button id="btn-wl-new" type="button" class="link-btn" title="Create a new empty watchlist">+ New</button>
+              <button id="btn-wl-delete" type="button" class="link-btn del-link hidden" title="Delete current watchlist">Del</button>
+            </div>
+          </div>
+          <select id="dock-watchlist-select" class="tb-select" style="width:100%; height:26px;" aria-label="Select active watchlist"></select>
+
+          <form id="wl-inline-form" class="wl-inline-form hidden">
+            <div id="wl-inline-label" class="wl-inline-label">Watchlist Name</div>
+            <div style="display:flex; gap:4px;">
+              <input id="wl-inline-input" type="text" maxlength="40" placeholder="e.g. Core Tech, Earnings..." autocomplete="off" />
+              <button type="submit" class="btn-xs btn-xs-blue">Save</button>
+              <button id="btn-wl-cancel" type="button" class="btn-xs" title="Cancel">✕</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="dock-section">
+          <div class="dock-head">
             <span class="dock-title">Default Volume Rule</span>
             <button id="btn-bulk-edit" type="button" class="btn-xs">Bulk Edit</button>
           </div>
@@ -142,7 +169,7 @@
 
         <div class="dock-section">
           <form id="add-sym-form" class="add-sym-form">
-            <input id="add-sym-input" type="text" placeholder="Add: AMD, PLTR or SPY:500" autocomplete="off" spellcheck="false" aria-label="Add portfolio symbols" />
+            <input id="add-sym-input" type="text" placeholder="Add: AMD, PLTR or SPY:500" autocomplete="off" spellcheck="false" aria-label="Add watchlist symbols" />
             <button type="submit" class="btn-xs btn-xs-blue">+ Add</button>
           </form>
         </div>
@@ -178,7 +205,7 @@
           <div id="tape-empty" class="empty-overlay hidden">
             <h3>No option trades match your current filters</h3>
             <p>
-              Adjust your portfolio symbols, lower a symbol's Min Qty override, click <strong>DIMMED</strong> to inspect filtered prints, or click <strong>↻ Backfill REST</strong> to pull recent Unusual Whales flow alerts.
+              Adjust your watchlist symbols, type another ticker in <strong>SYMBOL</strong> view, lower Min Qty, click <strong>DIMMED</strong> to inspect filtered prints, or click <strong>↻ Backfill REST</strong>.
             </p>
             <div style="display:flex; justify-content:center; gap:8px;">
               <button id="btn-empty-backfill" type="button" class="btn-xs btn-xs-blue">↻ Backfill REST</button>
@@ -211,10 +238,20 @@
     </footer>
   </div>
 
-  <!-- Columns Visibility Popover -->
-  <div id="popover-columns" class="popover hidden">
-    <div style="font-size:11px; font-weight:700; color:var(--amber); margin-bottom:6px; text-transform:uppercase;">Visible Columns</div>
-    <div id="columns-checklist"></div>
+  <!-- Columns Visibility Popover (All UW Real-Time Option Trade Fields) -->
+  <div id="popover-columns" class="popover popover-columns hidden">
+    <div class="pop-col-head">
+      <div>
+        <div class="pop-col-title">UW Real-Time Option Trade Fields</div>
+        <div id="columns-active-count" class="pop-col-sub mono">12 visible</div>
+      </div>
+      <div style="display:flex; gap:5px;">
+        <button id="btn-cols-default" type="button" class="btn-xs">Default</button>
+        <button id="btn-cols-all" type="button" class="btn-xs">All Fields</button>
+      </div>
+    </div>
+    <input id="columns-search" type="text" class="tb-input" placeholder="Search UW fields (e.g. delta, gamma, ask_vol, tags, dte)..." autocomplete="off" spellcheck="false" style="width:100%; height:26px; margin-bottom:8px;" />
+    <div id="columns-checklist" class="columns-checklist-scroll"></div>
   </div>
 
   <!-- Quick Qty Filter Popover -->
@@ -302,17 +339,27 @@
     <div class="modal">
       <div class="modal-head">
         <div>
-          <h3>Bulk Edit Portfolio Watchlist</h3>
-          <p>Paste symbols separated by commas, spaces, or new lines</p>
+          <h3>Bulk Edit Watchlist</h3>
+          <p>Name your watchlist and paste symbols separated by commas, spaces, or new lines</p>
         </div>
         <button data-close="modal-bulk" type="button" class="row-icon-btn" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
+        <div class="field">
+          <label for="bulk-wl-name">Watchlist Name</label>
+          <div style="display:flex; gap:10px; align-items:center;">
+            <input id="bulk-wl-name" type="text" maxlength="40" class="tb-input" placeholder="e.g. Main Watchlist" style="flex:1;" />
+            <label style="display:inline-flex; align-items:center; gap:5px; font-size:11px; color:var(--text); text-transform:none; margin:0; white-space:nowrap; cursor:pointer;">
+              <input id="bulk-save-new" type="checkbox" style="accent-color:var(--blue); margin:0;" />
+              <span>Save as new watchlist</span>
+            </label>
+          </div>
+        </div>
         <div class="info-box">
           Use <code class="mono" style="color:var(--amber);">SYMBOL:QTY</code> (e.g. <code class="mono" style="color:var(--text);">SPY:500</code>) to set a per-symbol volume override. Omit the colon to inherit the global default.
         </div>
         <div class="field">
-          <textarea id="bulk-textarea" rows="9" class="mono" spellcheck="false" placeholder="NVDA:250&#10;SPY:500&#10;AAPL&#10;TSLA:200"></textarea>
+          <textarea id="bulk-textarea" rows="8" class="mono" spellcheck="false" placeholder="NVDA:250&#10;SPY:500&#10;AAPL&#10;TSLA:200"></textarea>
         </div>
         <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px;">
           <div style="display:flex; gap:10px;">
