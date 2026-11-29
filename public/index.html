@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Options Ticker · Trade Tape</title>
+  <meta name="description" content="Real-time Unusual Whales Trade Tape options ticker with portfolio watchlist, default volume thresholds, and per-symbol overrides." />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 1. Top Terminal Tab Strip -->
+    <header class="top-tabs-bar">
+      <div class="tabs-left">
+        <button id="tab-tape" type="button" class="tab-item active">
+          <span>Trade Tape</span>
+        </button>
+        <button id="tab-watchlist" type="button" class="tab-item" title="Toggle Portfolio & Volume Overrides dock">
+          <span>Watchlist &amp; Overrides</span>
+          <span id="tab-watchlist-count" class="tab-count mono">0</span>
+        </button>
+      </div>
+
+      <div class="tabs-right">
+        <button id="btn-backfill" type="button" class="mini-top-btn" title="Backfill recent flow alerts from Unusual Whales REST API">
+          ↻ Backfill REST
+        </button>
+        <button id="btn-test-print" type="button" class="mini-top-btn" title="Inject a test print to verify volume overrides">
+          + Test Print
+        </button>
+        <button id="btn-sound" type="button" class="mini-top-btn" title="Toggle audio chime on qualifying prints">🔇</button>
+        <button id="btn-status" type="button" class="status-btn sim" title="Configure Unusual Whales WebSocket / REST API">
+          <span class="status-dot"></span>
+          <span id="status-text">Demo · Sim</span>
+          <span id="status-rate" class="mono"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- API Error Strip (shown on 401/403/429 or WS disconnect) -->
+    <div id="error-strip" class="error-strip hidden" role="alert">
+      <span id="error-strip-text"></span>
+      <div style="display:flex; gap:6px; flex-shrink:0;">
+        <button id="btn-err-rest" type="button" class="mini-top-btn hidden">Switch to REST Poll</button>
+        <button id="btn-err-settings" type="button" class="mini-top-btn">UW Settings</button>
+      </div>
+    </div>
+
+    <!-- 2. LiveVol-Style Dense Filter Toolbar -->
+    <div class="tape-toolbar">
+      <div class="toolbar-left">
+        <button id="btn-columns" type="button" class="btn-columns">COLUMNS</button>
+
+        <!-- Scope Switcher: SYMBOL | MARKET | WATCHLIST -->
+        <div class="scope-group" role="group" aria-label="Tape scope">
+          <button id="scope-symbol" type="button" class="scope-btn">SYMBOL</button>
+          <button id="scope-market" type="button" class="scope-btn">MARKET</button>
+          <button id="scope-watchlist" type="button" class="scope-btn active">WATCHLIST</button>
+        </div>
+
+        <!-- Symbol Dropdown + Instant Filter Input -->
+        <select id="symbol-dropdown" class="tb-select" aria-label="Filter to single symbol">
+          <option value="">All</option>
+        </select>
+
+        <input id="tape-search" type="text" class="tb-input tb-search" placeholder="Symbol..." autocomplete="off" spellcheck="false" aria-label="Quick search symbol" />
+
+        <!-- FILTERS: N indicator + Two-Line Filter Chips -->
+        <div class="filters-indicator">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+          </svg>
+          <span>FILTERS: <strong id="filters-count">2</strong></span>
+          <button id="btn-reset-filters" type="button" class="filter-chip-x" title="Reset tape filters">✕</button>
+        </div>
+
+        <!-- SYMBOL Filter Chip -->
+        <div id="chip-symbol" class="filter-chip" title="Click to toggle Watchlist & Overrides dock">
+          <div class="filter-chip-text">
+            <span class="filter-chip-label">SYMBOL</span>
+            <span id="chip-symbol-val" class="filter-chip-val">in Watchlist (8)</span>
+          </div>
+          <button id="chip-symbol-clear" type="button" class="filter-chip-x" title="Clear symbol selection">✕</button>
+        </div>
+
+        <!-- QTY / Volume Rule Filter Chip -->
+        <div id="chip-qty" class="filter-chip" title="Click to adjust Default Min Qty or per-symbol overrides">
+          <div class="filter-chip-text">
+            <span id="chip-qty-label" class="filter-chip-label">QTY</span>
+            <span id="chip-qty-val" class="filter-chip-val">&ge; 100 (3 ovr)</span>
+          </div>
+          <button id="chip-qty-clear" type="button" class="filter-chip-x" title="Set Default Min Qty to 0">✕</button>
+        </div>
+
+        <!-- Compact Type & Flag Toggles -->
+        <div class="scope-group" role="group" aria-label="Call or Put filter">
+          <button data-type="ALL" type="button" class="scope-btn type-btn active-blue">ALL</button>
+          <button data-type="CALL" type="button" class="scope-btn type-btn">C</button>
+          <button data-type="PUT" type="button" class="scope-btn type-btn">P</button>
+        </div>
+
+        <button id="btn-sweeps" type="button" class="flag-btn" title="Show Intermarket Sweeps only">SWEEP</button>
+        <button id="btn-dimmed" type="button" class="flag-btn" title="Reveal dimmed prints below your volume threshold">DIMMED</button>
+      </div>
+
+      <div class="toolbar-right">
+        <label id="btn-autoscroll" class="switch-wrap" title="Auto Scroll / Live Updates (Space to pause)">
+          <span>Auto Scroll</span>
+          <span id="autoscroll-track" class="switch-track on"><span class="switch-thumb"></span></span>
+          <span id="queued-count" class="mono hidden" style="color:var(--amber); font-weight:700;">(+0)</span>
+        </label>
+
+        <select id="rows-select" class="tb-select" aria-label="Max visible rows">
+          <option value="100" selected>100 rows</option>
+          <option value="250">250 rows</option>
+          <option value="500">500 rows</option>
+        </select>
+
+        <button id="btn-clear-tape" type="button" class="btn-export" title="Clear tape buffer">CLEAR</button>
+        <button id="btn-export-csv" type="button" class="btn-export" title="Export visible filtered rows to CSV">EXPORT ▾</button>
+      </div>
+    </div>
+
+    <!-- 3. Main Split: Collapsible Portfolio/Overrides Dock + Full-Bleed Trade Tape -->
+    <div class="main-split">
+      <!-- Left Collapsible Watchlist & Volume Overrides Dock -->
+      <aside id="watchlist-dock" class="watchlist-dock">
+        <div class="dock-section">
+          <div class="dock-head">
+            <span class="dock-title">Default Volume Rule</span>
+            <button id="btn-bulk-edit" type="button" class="btn-xs">Bulk Edit</button>
+          </div>
+          <div class="default-vol-row">
+            <label for="default-vol-input">Default &ge;</label>
+            <input id="default-vol-input" type="number" min="0" step="10" value="100" class="num-input" aria-label="Global default minimum volume" />
+            <select id="volume-basis-select" class="dock-select" aria-label="Volume metric">
+              <option value="size">Print Qty</option>
+              <option value="volume">Daily Vol</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="dock-section">
+          <form id="add-sym-form" class="add-sym-form">
+            <input id="add-sym-input" type="text" placeholder="Add: AMD, PLTR or SPY:500" autocomplete="off" spellcheck="false" aria-label="Add portfolio symbols" />
+            <button type="submit" class="btn-xs btn-xs-blue">+ Add</button>
+          </form>
+        </div>
+
+        <div class="dock-col-head">
+          <span></span>
+          <span>SYM</span>
+          <span style="text-align:right;">SPOT</span>
+          <span style="text-align:right;">MIN QTY</span>
+          <span></span>
+        </div>
+
+        <div id="dock-list" class="dock-list"></div>
+
+        <div class="dock-footer">
+          <span id="dock-status">0 active</span>
+          <div style="display:flex; gap:8px;">
+            <button id="btn-reset-overrides" type="button" class="link-btn hidden">Reset ovr</button>
+            <button id="btn-copy-portfolio" type="button" class="link-btn">Copy</button>
+            <button id="btn-hide-dock" type="button" class="link-btn" style="color:var(--text-muted);">Hide</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right Full-Bleed Trade Tape -->
+      <main class="tape-pane">
+        <div id="tape-scroll" class="tape-scroll">
+          <table class="tape-table">
+            <thead id="tape-thead"></thead>
+            <tbody id="tape-tbody"></tbody>
+          </table>
+
+          <div id="tape-empty" class="empty-overlay hidden">
+            <h3>No option trades match your current filters</h3>
+            <p>
+              Adjust your portfolio symbols, lower a symbol's Min Qty override, click <strong>DIMMED</strong> to inspect filtered prints, or click <strong>↻ Backfill REST</strong> to pull recent Unusual Whales flow alerts.
+            </p>
+            <div style="display:flex; justify-content:center; gap:8px;">
+              <button id="btn-empty-backfill" type="button" class="btn-xs btn-xs-blue">↻ Backfill REST</button>
+              <button id="btn-empty-reset" type="button" class="btn-xs">Reset Filters</button>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- 4. Bottom Compact Terminal Status Bar -->
+    <footer class="status-footer">
+      <div class="footer-metrics mono">
+        <span id="foot-shown">0 rows</span>
+        <span id="foot-filtered" style="color:var(--text-dim);">0 filtered</span>
+        <span id="foot-ask-bid">
+          <span style="color:var(--green-tape);" id="foot-ask-cnt">0 Ask</span> /
+          <span style="color:var(--red-tape);" id="foot-bid-cnt">0 Bid</span> /
+          <span id="foot-mid-cnt">0 Mid</span>
+        </span>
+        <span id="foot-prem">Prem: $0</span>
+        <span id="foot-ovr" style="color:var(--amber);">0 overrides</span>
+      </div>
+      <div class="mono" style="white-space:nowrap;">
+        <span style="color:var(--green-tape);">■ Ask</span>
+        <span style="color:var(--red-tape); margin-left:8px;">■ Bid</span>
+        <span style="color:var(--text-bright); margin-left:8px;">■ Mid</span>
+        <span style="color:var(--amber); margin-left:8px;">● Override</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Columns Visibility Popover -->
+  <div id="popover-columns" class="popover hidden">
+    <div style="font-size:11px; font-weight:700; color:var(--amber); margin-bottom:6px; text-transform:uppercase;">Visible Columns</div>
+    <div id="columns-checklist"></div>
+  </div>
+
+  <!-- Quick Qty Filter Popover -->
+  <div id="popover-qty" class="popover hidden">
+    <div style="font-size:11px; font-weight:700; color:var(--amber); margin-bottom:7px; text-transform:uppercase;">Default Min Volume</div>
+    <div style="display:flex; gap:6px; align-items:center; margin-bottom:8px;">
+      <input id="pop-default-vol" type="number" min="0" step="10" class="num-input" style="flex:1; width:90px;" />
+      <select id="pop-vol-basis" class="dock-select">
+        <option value="size">Print Qty</option>
+        <option value="volume">Daily Vol</option>
+      </select>
+    </div>
+    <div style="display:flex; gap:4px; margin-bottom:8px;">
+      <button type="button" class="btn-xs pop-qty-preset" data-val="15">15</button>
+      <button type="button" class="btn-xs pop-qty-preset" data-val="50">50</button>
+      <button type="button" class="btn-xs pop-qty-preset" data-val="100">100</button>
+      <button type="button" class="btn-xs pop-qty-preset" data-val="250">250</button>
+      <button type="button" class="btn-xs pop-qty-preset" data-val="500">500</button>
+    </div>
+    <button id="pop-open-overrides" type="button" class="btn-xs btn-xs-blue" style="width:100%;">Edit Per-Symbol Overrides</button>
+  </div>
+
+  <!-- Unusual Whales Connection Modal -->
+  <div id="modal-uw" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3>Unusual Whales WebSocket &amp; API</h3>
+          <p>Connect your Unusual Whales API subscription token</p>
+        </div>
+        <button data-close="modal-uw" type="button" class="row-icon-btn" aria-label="Close">✕</button>
+      </div>
+      <form id="uw-form" class="modal-body">
+        <div class="field">
+          <label for="uw-api-key">Unusual Whales API Token (UUID)</label>
+          <input id="uw-api-key" type="password" class="tb-input mono" placeholder="Paste token from unusualwhales.com/dashboard/api" autocomplete="off" />
+          <div id="uw-key-hint" style="margin-top:4px; font-size:11px; color:var(--text-muted);"></div>
+        </div>
+
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+          <input id="uw-persist-env" type="checkbox" checked style="accent-color:var(--blue);" />
+          <span>Save token to local <code class="mono">.env</code> (gitignored)</span>
+        </label>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="uw-mode">Feed Transport</label>
+            <select id="uw-mode" class="tb-select">
+              <option value="ws">Live WebSocket (Advanced tier)</option>
+              <option value="rest">Live REST Polling (All API tiers)</option>
+              <option value="sim">Demo / Simulated</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="uw-channels">WebSocket Channels</label>
+            <select id="uw-channels" class="tb-select">
+              <option value="both">option_trades:SYM + flow-alerts</option>
+              <option value="option_trades">option_trades:SYM only</option>
+              <option value="flow-alerts">flow-alerts only</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field hidden" id="uw-rest-row">
+          <label for="uw-rest-sec">REST Poll Interval (seconds)</label>
+          <input id="uw-rest-sec" type="number" min="2" max="60" value="5" class="tb-input mono" />
+        </div>
+
+        <div class="info-box">
+          <div id="uw-telemetry" class="mono" style="color:var(--text); margin-bottom:5px;">Status: simulated</div>
+          <div id="uw-chan-list"></div>
+        </div>
+
+        <div class="modal-foot" style="margin: 2px -14px -14px;">
+          <button id="btn-uw-reconnect" type="button" class="btn-xs">Reconnect</button>
+          <button data-close="modal-uw" type="button" class="btn-xs">Cancel</button>
+          <button type="submit" class="btn-xs btn-xs-blue">Save &amp; Connect</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Bulk Portfolio Editor Modal -->
+  <div id="modal-bulk" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3>Bulk Edit Portfolio Watchlist</h3>
+          <p>Paste symbols separated by commas, spaces, or new lines</p>
+        </div>
+        <button data-close="modal-bulk" type="button" class="row-icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-box">
+          Use <code class="mono" style="color:var(--amber);">SYMBOL:QTY</code> (e.g. <code class="mono" style="color:var(--text);">SPY:500</code>) to set a per-symbol volume override. Omit the colon to inherit the global default.
+        </div>
+        <div class="field">
+          <textarea id="bulk-textarea" rows="9" class="mono" spellcheck="false" placeholder="NVDA:250&#10;SPY:500&#10;AAPL&#10;TSLA:200"></textarea>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px;">
+          <div style="display:flex; gap:10px;">
+            <button id="btn-preset-mega" type="button" class="link-btn">Mega-Cap Preset</button>
+            <button id="btn-preset-semi" type="button" class="link-btn">Semis &amp; ETFs</button>
+          </div>
+          <span id="bulk-count" class="mono" style="color:var(--text-muted);">0 symbols</span>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button data-close="modal-bulk" type="button" class="btn-xs">Cancel</button>
+        <button id="btn-save-bulk" type="button" class="btn-xs btn-xs-blue">Save Watchlist</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Test Print Modal -->
+  <div id="modal-test" class="modal-backdrop hidden">
+    <div class="modal" style="max-width:400px;">
+      <div class="modal-head">
+        <div>
+          <h3>Inject Test Trade Print</h3>
+          <p>Verify default volume &amp; per-symbol override filtering</p>
+        </div>
+        <button data-close="modal-test" type="button" class="row-icon-btn" aria-label="Close">✕</button>
+      </div>
+      <form id="test-form" class="modal-body">
+        <div class="grid-2">
+          <div class="field">
+            <label for="test-sym">Symbol</label>
+            <input id="test-sym" type="text" required value="NVDA" class="tb-input mono" style="text-transform:uppercase;" />
+          </div>
+          <div class="field">
+            <label for="test-type">Call / Put</label>
+            <select id="test-type" class="tb-select">
+              <option value="CALL">Call</option>
+              <option value="PUT">Put</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="test-qty">Qty (Contracts)</label>
+            <input id="test-qty" type="number" min="1" required value="300" class="tb-input mono" />
+          </div>
+          <div class="field">
+            <label for="test-exec">Execution</label>
+            <select id="test-exec" class="tb-select">
+              <option value="SWEEP">IntermarketSweep (Ask)</option>
+              <option value="BLOCK">Block</option>
+              <option value="MULTI">MultLegAutoEx</option>
+              <option value="SINGLE">Single</option>
+            </select>
+          </div>
+        </div>
+        <div id="test-preview" class="info-box"></div>
+        <div class="modal-foot" style="margin: 2px -14px -14px;">
+          <button data-close="modal-test" type="button" class="btn-xs">Cancel</button>
+          <button type="submit" class="btn-xs btn-xs-blue">Inject Print</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Trade Detail & Quick Override Modal -->
+  <div id="modal-detail" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3 id="detail-title" class="mono">NVDA</h3>
+          <p id="detail-sub"></p>
+        </div>
+        <button data-close="modal-detail" type="button" class="row-icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div id="detail-body" class="modal-body"></div>
+      <div class="modal-foot" style="justify-content:space-between;">
+        <button id="detail-filter-sym" type="button" class="link-btn">Filter tape to this symbol</button>
+        <button data-close="modal-detail" type="button" class="btn-xs">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden">
+    <span id="toast-msg"></span>
+    <button id="toast-undo" type="button" class="link-btn hidden">Undo</button>
+    <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
