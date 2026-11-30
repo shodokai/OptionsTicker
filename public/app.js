@@ -1,78 +1,88 @@
 (() => {
   'use strict';
 
-  const MAX_BUFFER = 600;
+  const MAX_BUFFER = 60000;
+  const RENDER_CHUNK = 400;
   const UI_PREFS_KEY = 'uw_livevol_tape_prefs_v2';
+  const PREFS_SCHEMA_VERSION = 3;
 
   // Complete catalog of Unusual Whales real-time option trade fields
   const ALL_COLUMNS = [
     // 1. Contract & Time
-    { key: 'time',          label: 'TIME',          uwField: 'executed_at',         group: 'Contract & Time',       num: false, filterIcon: true,  defaultOn: true },
-    { key: 'date',          label: 'DATE',          uwField: 'executed_at',         group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
-    { key: 'symbol',        label: 'SYMBOL',        uwField: 'underlying_symbol',   group: 'Contract & Time',       num: false, filterIcon: true,  defaultOn: true },
-    { key: 'option',        label: 'OPTION',        uwField: 'contract',            group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: true },
-    { key: 'optionChain',   label: 'OSI SYMBOL',    uwField: 'option_symbol',       group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
-    { key: 'optionType',    label: 'TYPE',          uwField: 'option_type',         group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
-    { key: 'strike',        label: 'STRIKE',        uwField: 'strike',              group: 'Contract & Time',       num: true,  filterIcon: false, defaultOn: false },
-    { key: 'expiry',        label: 'EXPIRY',        uwField: 'expiry',              group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
-    { key: 'dte',           label: 'DTE',           uwField: 'dte',                 group: 'Contract & Time',       num: true,  filterIcon: false, defaultOn: false },
+    { key: 'time',          label: 'TIME',          uwField: 'executed_at',               group: 'Contract & Time',       num: false, filterIcon: true,  defaultOn: true },
+    { key: 'date',          label: 'DATE',          uwField: 'executed_at',               group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
+    { key: 'symbol',        label: 'SYMBOL',        uwField: 'underlying_symbol',         group: 'Contract & Time',       num: false, filterIcon: true,  defaultOn: true },
+    { key: 'option',        label: 'OPTION',        uwField: 'contract',                  group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: true },
+    { key: 'optionChain',   label: 'OSI SYMBOL',    uwField: 'option_chain_id',           group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
+    { key: 'optionType',    label: 'TYPE',          uwField: 'option_type',               group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
+    { key: 'strike',        label: 'STRIKE',        uwField: 'strike',                    group: 'Contract & Time',       num: true,  filterIcon: false, defaultOn: false },
+    { key: 'expiry',        label: 'EXPIRY',        uwField: 'expiry',                    group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
+    { key: 'dte',           label: 'DTE',           uwField: 'dte',                       group: 'Contract & Time',       num: true,  filterIcon: false, defaultOn: false },
 
     // 2. Execution & Quotes
-    { key: 'qty',           label: 'QTY',           uwField: 'size',                group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'price',         label: 'PRICE',         uwField: 'price',               group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'premium',       label: 'PREMIUM',       uwField: 'premium',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
-    { key: 'side',          label: 'SIDE',          uwField: 'tags / side',         group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: false },
-    { key: 'exec',          label: 'EXEC TYPE',     uwField: 'exec',                group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: false },
-    { key: 'theo',          label: 'THEO',          uwField: 'theo',                group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'market',        label: 'MARKET',        uwField: 'nbbo_bid×ask',        group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: true },
-    { key: 'bid',           label: 'NBBO BID',      uwField: 'nbbo_bid',            group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
-    { key: 'ask',           label: 'NBBO ASK',      uwField: 'nbbo_ask',            group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
-    { key: 'mid',           label: 'NBBO MID',      uwField: 'mid',                 group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
-    { key: 'spread',        label: 'SPREAD',        uwField: 'ask-bid',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
-    { key: 'ewmaBid',       label: 'EWMA BID',      uwField: 'ewma_nbbo_bid',       group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
-    { key: 'ewmaAsk',       label: 'EWMA ASK',      uwField: 'ewma_nbbo_ask',       group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
-    { key: 'underlying',    label: 'UNDERLYING',    uwField: 'underlying_price',    group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'otmPct',        label: '% OTM',         uwField: 'otm_pct',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'qty',           label: 'QTY',           uwField: 'size',                      group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'price',         label: 'PRICE',         uwField: 'price',                     group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'premium',       label: 'PREMIUM',       uwField: 'premium',                   group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'side',          label: 'SIDE',          uwField: 'tags / side',               group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: false },
+    { key: 'exec',          label: 'EXEC TYPE',     uwField: 'exec',                      group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: false },
+    { key: 'theo',          label: 'THEO',          uwField: 'theo',                      group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'market',        label: 'MARKET',        uwField: 'nbbo_bid×ask',              group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: true },
+    { key: 'bid',           label: 'NBBO BID',      uwField: 'nbbo_bid',                  group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'ask',           label: 'NBBO ASK',      uwField: 'nbbo_ask',                  group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'nbboBidSize',   label: 'BID SIZE',      uwField: 'nbbo_bid_size',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'nbboAskSize',   label: 'ASK SIZE',      uwField: 'nbbo_ask_size',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'mid',           label: 'NBBO MID',      uwField: 'mid',                       group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'spread',        label: 'SPREAD',        uwField: 'ask-bid',                   group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'ewmaBid',       label: 'EWMA BID',      uwField: 'ewma_nbbo_bid',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'ewmaAsk',       label: 'EWMA ASK',      uwField: 'ewma_nbbo_ask',             group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
+    { key: 'underlying',    label: 'UNDERLYING',    uwField: 'underlying_price',          group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'otmPct',        label: '% OTM',         uwField: 'otm_pct',                   group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
 
     // 3. IV & Greeks
-    { key: 'tradeIv',       label: 'TRADE IV',      uwField: 'implied_volatility',  group: 'IV & Greeks',           num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'delta',         label: 'DELTA',         uwField: 'delta',               group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'gamma',         label: 'GAMMA',         uwField: 'gamma',               group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'theta',         label: 'THETA',         uwField: 'theta',               group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'vega',          label: 'VEGA',          uwField: 'vega',                group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'rho',           label: 'RHO',           uwField: 'rho',                 group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'netDelta',      label: 'NET DELTA',     uwField: 'size×100×delta',      group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'tradeIv',       label: 'TRADE IV',      uwField: 'implied_volatility',        group: 'IV & Greeks',           num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'delta',         label: 'DELTA',         uwField: 'delta',                     group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'gamma',         label: 'GAMMA',         uwField: 'gamma',                     group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'theta',         label: 'THETA',         uwField: 'theta',                     group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'vega',          label: 'VEGA',          uwField: 'vega',                      group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'rho',           label: 'RHO',           uwField: 'rho',                       group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'netDelta',      label: 'NET DELTA',     uwField: 'size×100×delta',            group: 'IV & Greeks',           num: true,  filterIcon: false, defaultOn: false },
 
     // 4. Volume & Open Interest
-    { key: 'dailyVol',      label: 'DAILY VOL',     uwField: 'volume',              group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'oi',            label: 'OPEN INT',      uwField: 'open_interest',       group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'volOi',         label: 'VOL / OI',      uwField: 'volume/oi',           group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'volOiRatio',    label: 'VOL/OI RATIO',  uwField: 'volume_oi_ratio',     group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'tradesCnt',     label: 'TRADES COUNT',  uwField: 'trade_count',         group: 'Volume & OI',           num: true,  filterIcon: true,  defaultOn: true },
-    { key: 'askVol',        label: 'ASK VOL',       uwField: 'ask_vol',             group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'bidVol',        label: 'BID VOL',       uwField: 'bid_vol',             group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'midVol',        label: 'MID VOL',       uwField: 'mid_vol',             group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'multiVol',      label: 'MULTI VOL',     uwField: 'multi_vol',           group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'stockMultiVol', label: 'STK MULTI VOL', uwField: 'stock_multi_vol',     group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'noSideVol',     label: 'NO-SIDE VOL',   uwField: 'no_side_vol',         group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'askPrem',       label: 'ASK PREM',      uwField: 'total_ask_side_prem', group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
-    { key: 'bidPrem',       label: 'BID PREM',      uwField: 'total_bid_side_prem', group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'dailyVol',      label: 'DAILY VOL',     uwField: 'volume',                    group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'oi',            label: 'OPEN INT',      uwField: 'open_interest',             group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'volOi',         label: 'VOL / OI',      uwField: 'volume/oi',                 group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'volOiRatio',    label: 'VOL/OI RATIO',  uwField: 'volume_oi_ratio',           group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'tradesCnt',     label: 'TRADES COUNT',  uwField: 'trade_count',               group: 'Volume & OI',           num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'askVol',        label: 'ASK VOL',       uwField: 'ask_vol',                   group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'bidVol',        label: 'BID VOL',       uwField: 'bid_vol',                   group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'midVol',        label: 'MID VOL',       uwField: 'mid_vol',                   group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'multiVol',      label: 'MULTI VOL',     uwField: 'multi_vol',                 group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'stockMultiVol', label: 'STK MULTI VOL', uwField: 'stock_multi_vol',           group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'noSideVol',     label: 'NO-SIDE VOL',   uwField: 'no_side_vol',               group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'askPrem',       label: 'ASK PREM',      uwField: 'total_ask_side_prem',       group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
+    { key: 'bidPrem',       label: 'BID PREM',      uwField: 'total_bid_side_prem',       group: 'Volume & OI',           num: true,  filterIcon: false, defaultOn: false },
 
-    // 5. Venue, Flags & UW Rules
-    { key: 'exchange',      label: 'EXCHANGE',      uwField: 'exchange',            group: 'Venue, Flags & Rules',  num: false, filterIcon: true,  defaultOn: true },
-    { key: 'condition',     label: 'CONDITION',     uwField: 'condition',           group: 'Venue, Flags & Rules',  num: false, filterIcon: true,  defaultOn: true },
-    { key: 'tradeCode',     label: 'TRADE CODE',    uwField: 'trade_code',          group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'reportFlags',   label: 'REPORT FLAGS',  uwField: 'report_flags',        group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'tags',          label: 'UW TAGS',       uwField: 'tags',                group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'opening',       label: 'OPENING',       uwField: 'all_opening_trades',  group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'hasSweep',      label: 'SWEEP FLAG',    uwField: 'has_sweep',           group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'hasFloor',      label: 'FLOOR FLAG',    uwField: 'has_floor',           group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'hasMultileg',   label: 'MULTILEG FLAG', uwField: 'has_multileg',        group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'canceled',      label: 'CANCELED',      uwField: 'canceled',            group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'alertRule',     label: 'ALERT RULE',    uwField: 'rule_name',           group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'source',        label: 'CHANNEL',       uwField: 'channel',             group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'tradeId',       label: 'TRADE ID',      uwField: 'id',                  group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
-    { key: 'rule',          label: 'MIN RULE',      uwField: 'override',            group: 'Venue, Flags & Rules',  num: true,  filterIcon: false, defaultOn: false }
+    // 5. Venue, Flags, Company & UW Rules
+    { key: 'exchange',      label: 'EXCHANGE',      uwField: 'exchange',                  group: 'Venue, Flags & Rules',  num: false, filterIcon: true,  defaultOn: true },
+    { key: 'condition',     label: 'CONDITION',     uwField: 'upstream_condition_detail', group: 'Venue, Flags & Rules',  num: false, filterIcon: true,  defaultOn: true },
+    { key: 'tradeCode',     label: 'TRADE CODE',    uwField: 'trade_code',                group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'reportFlags',   label: 'REPORT FLAGS',  uwField: 'report_flags',              group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'tags',          label: 'UW TAGS',       uwField: 'tags',                      group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'opening',       label: 'OPENING',       uwField: 'all_opening_trades',        group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'hasSweep',      label: 'SWEEP FLAG',    uwField: 'has_sweep',                 group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'hasFloor',      label: 'FLOOR FLAG',    uwField: 'has_floor',                 group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'hasMultileg',   label: 'MULTILEG FLAG', uwField: 'has_multileg',              group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'canceled',      label: 'CANCELED',      uwField: 'canceled',                  group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'alertRule',     label: 'ALERT RULE',    uwField: 'rule_name',                 group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'fullName',      label: 'COMPANY',       uwField: 'full_name',                 group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'sector',        label: 'SECTOR',        uwField: 'sector',                    group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'industry',      label: 'INDUSTRY',      uwField: 'industry_type',             group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'marketcap',     label: 'MARKET CAP',    uwField: 'marketcap',                 group: 'Venue, Flags & Rules',  num: true,  filterIcon: false, defaultOn: false },
+    { key: 'earningsDate',  label: 'NEXT EARNINGS', uwField: 'next_earnings_date',        group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'issueType',     label: 'ISSUE TYPE',    uwField: 'issue_type',                group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'source',        label: 'CHANNEL',       uwField: 'channel',                   group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'tradeId',       label: 'TRADE ID',      uwField: 'id',                        group: 'Venue, Flags & Rules',  num: false, filterIcon: false, defaultOn: false },
+    { key: 'rule',          label: 'MIN RULE',      uwField: 'override',                  group: 'Venue, Flags & Rules',  num: true,  filterIcon: false, defaultOn: false }
   ];
 
   const VALID_COL_KEYS = new Set(ALL_COLUMNS.map(c => c.key));
@@ -88,7 +98,7 @@
     restPollIntervalMs: 5000,
     activeWatchlistId: 'wl_main',
     watchlists: [
-      { id: 'wl_main', name: 'Main Watchlist', symbols: [] }
+      { id: 'wl_main', name: '', symbols: [] }
     ],
     portfolio: []
   };
@@ -107,14 +117,17 @@
   };
 
   let prefs = loadPrefs();
-  let rawPrints = [];
+  let rawPrints = []; // Always sorted newest -> oldest (timestamp desc) for the active trading day
+  const seenClientIds = new Set();
+  let renderedRowCount = RENDER_CHUNK;
+  let lastMatchedCache = [];
   let pausedQueue = [];
   let livePrices = {};
   let autoScroll = true;
-  let sortCol = 'time';
+  let sortCol = 'time'; // Default sort: time descending (most recent at top -> backwards to start of day)
   let sortDir = 'desc';
   let lastUndo = null;
-  let wlInlineMode = null; // 'rename' | 'saveas' | 'new' | null
+  let wlModalMode = 'new'; // 'new' | 'rename'
   let colSearchQuery = '';
   let toastTimer = null;
   let configSaveTimer = null;
@@ -123,18 +136,28 @@
 
   function loadPrefs() {
     const defaults = {
+      schemaVersion: PREFS_SCHEMA_VERSION,
       symbolSearch: '',
       type: 'ALL',
       sweepsOnly: false,
       showDimmed: false,
       soundEnabled: false,
-      maxRows: 100,
+      maxRows: 0, // 0 = All Day (from most recent back to start of trading day)
       dockOpen: true,
       visibleCols: [...DEFAULT_COL_KEYS]
     };
     try {
       const parsed = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}');
       const merged = { ...defaults, ...parsed };
+      if ((parsed.schemaVersion || 0) < PREFS_SCHEMA_VERSION) {
+        merged.maxRows = 0;
+        merged.schemaVersion = PREFS_SCHEMA_VERSION;
+      }
+      if (![0, 250, 500, 1000].includes(Number(merged.maxRows))) {
+        merged.maxRows = 0;
+      } else {
+        merged.maxRows = Number(merged.maxRows);
+      }
       if (Array.isArray(merged.visibleCols)) {
         const cleaned = merged.visibleCols.filter(k => VALID_COL_KEYS.has(k));
         merged.visibleCols = cleaned.length >= 3 ? cleaned : [...DEFAULT_COL_KEYS];
@@ -169,7 +192,7 @@
     }
     return [{
       id: serverConfig.activeWatchlistId || 'wl_main',
-      name: 'Main Watchlist',
+      name: '',
       symbols: serverConfig.portfolio || []
     }];
   }
@@ -177,6 +200,20 @@
   function getActiveWatchlist() {
     const lists = getWatchlists();
     return lists.find(w => w.id === serverConfig.activeWatchlistId) || lists[0];
+  }
+
+  function isWatchlistNamed(wl) {
+    return Boolean(wl && String(wl.name || '').trim().length > 0);
+  }
+
+  function getWatchlistDisplayName(wl, idx = null) {
+    if (isWatchlistNamed(wl)) return String(wl.name).trim();
+    const lists = getWatchlists();
+    if (lists.length > 1) {
+      const pos = idx !== null ? idx : Math.max(0, lists.findIndex(w => w.id === wl?.id));
+      return `Untitled Watchlist ${pos + 1}`;
+    }
+    return 'Watchlist';
   }
 
   function isSymbolScope() {
@@ -270,6 +307,7 @@
   const els = {
     tabTape: $('tab-tape'),
     tabWatchlist: $('tab-watchlist'),
+    tabWatchlistLabel: $('tab-watchlist-label'),
     tabWatchlistCount: $('tab-watchlist-count'),
     btnBackfill: $('btn-backfill'),
     btnTestPrint: $('btn-test-print'),
@@ -289,6 +327,8 @@
 
     watchlistScopeControls: $('watchlist-scope-controls'),
     toolbarWatchlistSelect: $('toolbar-watchlist-select'),
+    btnTbNameWl: $('btn-tb-name-wl'),
+    btnTbNewWl: $('btn-tb-new-wl'),
     tapeSearch: $('tape-search'),
 
     symbolScopeControls: $('symbol-scope-controls'),
@@ -318,15 +358,14 @@
     btnExportCsv: $('btn-export-csv'),
 
     dock: $('watchlist-dock'),
+    dockWlHeading: $('dock-wl-heading'),
+    dockWlSwitcherRow: $('dock-wl-switcher-row'),
     dockWatchlistSelect: $('dock-watchlist-select'),
-    btnWlRename: $('btn-wl-rename'),
-    btnWlSaveAs: $('btn-wl-saveas'),
     btnWlNew: $('btn-wl-new'),
     btnWlDelete: $('btn-wl-delete'),
-    wlInlineForm: $('wl-inline-form'),
-    wlInlineLabel: $('wl-inline-label'),
-    wlInlineInput: $('wl-inline-input'),
-    btnWlCancel: $('btn-wl-cancel'),
+    dockNameForm: $('dock-name-form'),
+    dockWlNameInput: $('dock-wl-name-input'),
+    btnDockSaveName: $('btn-dock-save-name'),
 
     defaultVolInput: $('default-vol-input'),
     volumeBasisSelect: $('volume-basis-select'),
@@ -397,6 +436,15 @@
     detailSub: $('detail-sub'),
     detailBody: $('detail-body'),
     detailFilterSym: $('detail-filter-sym'),
+
+    modalWatchlist: $('modal-watchlist'),
+    wlModalTitle: $('wl-modal-title'),
+    wlModalSub: $('wl-modal-sub'),
+    wlModalForm: $('wl-modal-form'),
+    wlModalName: $('wl-modal-name'),
+    wlModalSeedRow: $('wl-modal-seed-row'),
+    wlModalCopyLabel: $('wl-modal-copy-label'),
+    wlModalSubmit: $('wl-modal-submit'),
 
     toast: $('toast'),
     toastMsg: $('toast-msg'),
@@ -516,6 +564,8 @@
   function renderToolbar() {
     const watchlists = getWatchlists();
     const activeWl = getActiveWatchlist();
+    const wlNamed = isWatchlistNamed(activeWl);
+    const wlDisplay = getWatchlistDisplayName(activeWl);
     const portfolio = serverConfig.portfolio || [];
     const activePort = portfolio.filter(p => p.enabled !== false);
     const ovrCount = portfolio.filter(p => p.volumeOverride !== null && p.volumeOverride !== undefined).length;
@@ -533,21 +583,32 @@
     els.btnDimmed.classList.toggle('active', prefs.showDimmed);
     els.btnColumns.textContent = `COLUMNS (${prefs.visibleCols.length})`;
 
-    // Scope buttons: SYMBOL | WATCHLIST (no MARKET)
+    // Scope buttons: SYMBOL | <Named Watchlist or WATCHLIST>
     els.scopeSymbol.classList.toggle('active', symMode);
     els.scopeWatchlist.classList.toggle('active', !symMode);
+    els.scopeWatchlist.textContent = wlNamed ? wlDisplay : 'WATCHLIST';
     els.symbolScopeControls.classList.toggle('hidden', !symMode);
     els.watchlistScopeControls.classList.toggle('hidden', symMode);
 
     // Watchlist dropdowns (top toolbar + left dock)
-    const wlOptionsHtml = watchlists.map(w => {
+    const wlOptionsHtml = watchlists.map((w, i) => {
       const cnt = (w.symbols || []).length;
       const sel = w.id === activeWl.id ? 'selected' : '';
-      return `<option value="${escHtml(w.id)}" ${sel}>${escHtml(w.name)} (${cnt})</option>`;
+      return `<option value="${escHtml(w.id)}" ${sel}>${escHtml(getWatchlistDisplayName(w, i))} (${cnt})</option>`;
     }).join('');
     els.toolbarWatchlistSelect.innerHTML = wlOptionsHtml;
+    els.toolbarWatchlistSelect.classList.toggle('hidden', watchlists.length <= 1 && !wlNamed);
     els.dockWatchlistSelect.innerHTML = wlOptionsHtml;
+    els.dockWlSwitcherRow.classList.toggle('hidden', watchlists.length <= 1);
     els.btnWlDelete.classList.toggle('hidden', watchlists.length <= 1);
+    els.btnTbNameWl.textContent = wlNamed ? '✎ Rename' : 'Name Watchlist';
+
+    // Dock Watchlist Name Heading & Input
+    els.dockWlHeading.textContent = wlNamed ? wlDisplay : 'Current Watchlist';
+    if (document.activeElement !== els.dockWlNameInput) {
+      els.dockWlNameInput.value = activeWl.name || '';
+    }
+    els.btnDockSaveName.textContent = wlNamed ? 'Rename' : 'Save Name';
 
     // Symbol mode controls (input + datalist + watchlist symbol dropdown)
     if (document.activeElement !== els.symbolFocusInput) {
@@ -581,12 +642,12 @@
       els.chipSymbolClear.title = 'Return to Watchlist view';
     } else if (prefs.symbolSearch) {
       els.chipSymbolLabel.textContent = 'WATCHLIST';
-      els.chipSymbolVal.textContent = `${activeWl.name} (~${prefs.symbolSearch})`;
+      els.chipSymbolVal.textContent = `${wlDisplay} (~${prefs.symbolSearch})`;
       els.chipSymbolClear.classList.remove('hidden');
       els.chipSymbolClear.title = 'Clear watchlist filter';
     } else {
       els.chipSymbolLabel.textContent = 'WATCHLIST';
-      els.chipSymbolVal.textContent = `${activeWl.name} (${activePort.length})`;
+      els.chipSymbolVal.textContent = `${wlDisplay} (${activePort.length})`;
       els.chipSymbolClear.classList.add('hidden');
     }
 
@@ -599,7 +660,8 @@
     if (prefs.sweepsOnly) filterCount++;
 
     els.filtersCount.textContent = filterCount;
-    els.tabWatchlistCount.textContent = `${activeWl.name} (${portfolio.length})`;
+    els.tabWatchlistLabel.textContent = wlNamed ? wlDisplay : 'Watchlist';
+    els.tabWatchlistCount.textContent = `${portfolio.length}`;
     els.footOvr.textContent = `${ovrCount} override${ovrCount === 1 ? '' : 's'}`;
   }
 
@@ -675,7 +737,7 @@
     els.dockStatus.textContent = `${enabledCount}/${portfolio.length} active`;
 
     if (portfolio.length === 0) {
-      els.dockList.innerHTML = `<div style="padding:20px 10px; text-align:center; color:var(--text-muted);">No symbols in <strong>${escHtml(getActiveWatchlist().name)}</strong> yet.<br/>Add tickers above or use Bulk Edit.</div>`;
+      els.dockList.innerHTML = `<div style="padding:20px 10px; text-align:center; color:var(--text-muted);">No symbols in <strong>${escHtml(getWatchlistDisplayName(getActiveWatchlist()))}</strong> yet.<br/>Add tickers above or use Bulk Edit.</div>`;
       return;
     }
 
@@ -799,6 +861,10 @@
         return `<td class="num num-font">${fmtOptNum(p.bid, 2)}</td>`;
       case 'ask':
         return `<td class="num num-font">${fmtOptNum(p.ask, 2)}</td>`;
+      case 'nbboBidSize':
+        return `<td class="num num-font">${fmtOptInt(p.nbboBidSize)}</td>`;
+      case 'nbboAskSize':
+        return `<td class="num num-font">${fmtOptInt(p.nbboAskSize)}</td>`;
       case 'mid': {
         const midVal = p.mid ?? ((p.bid !== null && p.ask !== null) ? (Number(p.bid) + Number(p.ask)) / 2 : null);
         return `<td class="num num-font">${fmtOptNum(midVal, 2)}</td>`;
@@ -884,6 +950,18 @@
         return `<td class="mono" style="color:${p.canceled ? 'var(--red-tape)' : 'var(--text-dim)'};">${p.canceled ? 'CANCELED' : '—'}</td>`;
       case 'alertRule':
         return `<td class="mono" style="color:var(--amber);">${escHtml(p.alertRule || '—')}</td>`;
+      case 'fullName':
+        return `<td>${escHtml(p.fullName || '—')}</td>`;
+      case 'sector':
+        return `<td>${escHtml(p.sector || '—')}</td>`;
+      case 'industry':
+        return `<td>${escHtml(p.industry || '—')}</td>`;
+      case 'marketcap':
+        return `<td class="num num-font">${p.marketcap ? fmtPremium(p.marketcap) : '—'}</td>`;
+      case 'earningsDate':
+        return `<td class="mono">${escHtml(p.nextEarningsDate ? `${p.nextEarningsDate}${p.erTime && p.erTime !== 'unknown' ? ` (${p.erTime})` : ''}` : '—')}</td>`;
+      case 'issueType':
+        return `<td>${escHtml(p.issueType || '—')}</td>`;
       case 'source':
         return `<td class="mono" style="color:var(--text-muted);">${escHtml(p.source || '—')}</td>`;
       case 'tradeId':
@@ -924,6 +1002,8 @@
       case 'theo': return p.greeks?.theo ?? -1;
       case 'bid': return p.bid ?? -1;
       case 'ask': return p.ask ?? -1;
+      case 'nbboBidSize': return p.nbboBidSize ?? -1;
+      case 'nbboAskSize': return p.nbboAskSize ?? -1;
       case 'mid': return p.mid ?? -1;
       case 'spread': return p.spread ?? -1;
       case 'ewmaBid': return p.ewmaBid ?? -1;
@@ -961,11 +1041,86 @@
       case 'hasMultileg': return p.hasMultileg ? 1 : 0;
       case 'canceled': return p.canceled ? 1 : 0;
       case 'alertRule': return p.alertRule || '';
+      case 'fullName': return p.fullName || '';
+      case 'sector': return p.sector || '';
+      case 'industry': return p.industry || '';
+      case 'marketcap': return p.marketcap ?? -1;
+      case 'earningsDate': return p.nextEarningsDate || '';
+      case 'issueType': return p.issueType || '';
       case 'source': return p.source || '';
       case 'tradeId': return p.id || '';
       case 'rule': return getEffectiveRule(p.symbol).threshold;
       default: return p.timestamp || 0;
     }
+  }
+
+  // Binary-search insert into rawPrints so rawPrints is strictly ordered newest -> oldest (timestamp desc)
+  function insertRawPrintSorted(p) {
+    if (!p || !p.id || seenClientIds.has(p.id)) return false;
+    if (rawPrints.length > 0 && rawPrints[0].dateStr && p.dateStr && p.dateStr < rawPrints[0].dateStr) {
+      return false;
+    }
+    seenClientIds.add(p.id);
+
+    if (rawPrints.length === 0 || p.timestamp >= rawPrints[0].timestamp) {
+      rawPrints.unshift(p);
+    } else if (p.timestamp <= rawPrints[rawPrints.length - 1].timestamp) {
+      rawPrints.push(p);
+    } else {
+      let lo = 0;
+      let hi = rawPrints.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        if (rawPrints[mid].timestamp >= p.timestamp) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      rawPrints.splice(lo, 0, p);
+    }
+
+    // Prune older trading session days from tail and enforce MAX_BUFFER
+    const activeDay = rawPrints[0]?.dateStr;
+    if (activeDay) {
+      while (rawPrints.length > 0 && rawPrints[rawPrints.length - 1].dateStr && rawPrints[rawPrints.length - 1].dateStr < activeDay) {
+        const removed = rawPrints.pop();
+        seenClientIds.delete(removed.id);
+      }
+    }
+    enforceClientBufferCap();
+    return true;
+  }
+
+  // When over MAX_BUFFER: drop prints below their symbol's volume threshold first, then oldest
+  function enforceClientBufferCap() {
+    if (rawPrints.length <= MAX_BUFFER) return;
+    const kept = [];
+    for (const p of rawPrints) {
+      const metric = serverConfig.volumeBasis === 'volume' ? p.dailyVol : p.size;
+      if (Number(metric || 0) >= getEffectiveRule(p.symbol).threshold) kept.push(p);
+      else seenClientIds.delete(p.id);
+    }
+    rawPrints = kept;
+    const target = Math.floor(MAX_BUFFER * 0.95);
+    while (rawPrints.length > target) {
+      const removed = rawPrints.pop();
+      seenClientIds.delete(removed.id);
+    }
+  }
+
+  function mergePrintsFromBatch(list) {
+    if (!Array.isArray(list) || list.length === 0) return 0;
+    const activeDay = rawPrints[0]?.dateStr || list[0]?.dateStr || null;
+    let added = 0;
+    for (const p of list) {
+      if (!p || !p.id || seenClientIds.has(p.id)) continue;
+      if (activeDay && p.dateStr && p.dateStr < activeDay) continue;
+      if (insertRawPrintSorted(p)) added++;
+    }
+    return added;
+  }
+
+  function resetRawPrintsFromInit(list) {
+    if (!Array.isArray(list) || list.length === 0) return;
+    mergePrintsFromBatch(list);
   }
 
   function getFilteredRows() {
@@ -997,7 +1152,15 @@
       }
     }
 
-    if (sortCol !== 'time' || sortDir !== 'desc') {
+    if (sortCol === 'time' && sortDir === 'desc') {
+      // rawPrints is already sorted newest -> oldest; guarantee exact descending timestamp order
+      for (let i = 1; i < matched.length; i++) {
+        if ((matched[i].p.timestamp || 0) > (matched[i - 1].p.timestamp || 0)) {
+          matched.sort((a, b) => (b.p.timestamp || 0) - (a.p.timestamp || 0));
+          break;
+        }
+      }
+    } else {
       matched.sort((a, b) => {
         const va = sortValue(a.p, sortCol);
         const vb = sortValue(b.p, sortCol);
@@ -1009,21 +1172,55 @@
     return { matched, filteredOut, askCnt, bidCnt, midCnt, totalPrem };
   }
 
-  function renderTapeFull() {
+  function updateFooterStats(matched, sliceLen, filteredOut, askCnt, bidCnt, midCnt, totalPrem) {
+    if (matched.length > 0 && sortCol === 'time' && sortDir === 'desc') {
+      const newestTime = (matched[0].p.timeStr || '').slice(0, 8);
+      const oldestTime = (matched[matched.length - 1].p.timeStr || '').slice(0, 8);
+      const countText = prefs.maxRows > 0 && matched.length > prefs.maxRows
+        ? `${sliceLen.toLocaleString()} / ${matched.length.toLocaleString()} trades`
+        : `${matched.length.toLocaleString()} trades`;
+      els.footShown.textContent = `${countText} (${newestTime} → ${oldestTime} ET)`;
+    } else {
+      els.footShown.textContent = `${sliceLen.toLocaleString()} / ${matched.length.toLocaleString()} rows`;
+    }
+    els.footFiltered.textContent = `${filteredOut.toLocaleString()} filtered`;
+    els.footAskCnt.textContent = `${askCnt.toLocaleString()} Ask`;
+    els.footBidCnt.textContent = `${bidCnt.toLocaleString()} Bid`;
+    els.footMidCnt.textContent = `${midCnt.toLocaleString()} Mid`;
+    els.footPrem.textContent = `Prem: ${fmtPremium(totalPrem)}`;
+  }
+
+  function getEffectiveDomLimit(totalMatched) {
+    const cap = Number(prefs.maxRows) > 0 ? Number(prefs.maxRows) : totalMatched;
+    return Math.min(cap, Math.max(RENDER_CHUNK, renderedRowCount));
+  }
+
+  function renderTapeFull(resetScrollChunk = false) {
+    if (resetScrollChunk) renderedRowCount = RENDER_CHUNK;
     const { matched, filteredOut, askCnt, bidCnt, midCnt, totalPrem } = getFilteredRows();
-    const limit = Number(prefs.maxRows || 100);
-    const slice = matched.slice(0, limit);
+    lastMatchedCache = matched;
+    const domLimit = getEffectiveDomLimit(matched.length);
+    const slice = matched.slice(0, domLimit);
 
     els.tapeTbody.innerHTML = slice.map(({ p, ev }) => buildRowHTML(p, ev, false)).join('');
     els.tapeEmpty.classList.toggle('hidden', slice.length > 0);
 
-    els.footShown.textContent = `${slice.length} / ${matched.length} rows`;
-    els.footFiltered.textContent = `${filteredOut} filtered`;
-    els.footAskCnt.textContent = `${askCnt} Ask`;
-    els.footBidCnt.textContent = `${bidCnt} Bid`;
-    els.footMidCnt.textContent = `${midCnt} Mid`;
-    els.footPrem.textContent = `Prem: ${fmtPremium(totalPrem)}`;
+    const effectiveTotalShown = Number(prefs.maxRows) > 0 ? Math.min(matched.length, Number(prefs.maxRows)) : matched.length;
+    updateFooterStats(matched, effectiveTotalShown, filteredOut, askCnt, bidCnt, midCnt, totalPrem);
     updateDockLiveNumbers();
+  }
+
+  function appendMoreRowsOnScroll() {
+    const maxCap = Number(prefs.maxRows) > 0 ? Math.min(lastMatchedCache.length, Number(prefs.maxRows)) : lastMatchedCache.length;
+    const currentDomLen = els.tapeTbody.children.length;
+    if (currentDomLen >= maxCap) return;
+
+    const nextEnd = Math.min(maxCap, currentDomLen + RENDER_CHUNK);
+    renderedRowCount = Math.max(renderedRowCount, nextEnd);
+    const chunk = lastMatchedCache.slice(currentDomLen, nextEnd);
+    if (chunk.length > 0) {
+      els.tapeTbody.insertAdjacentHTML('beforeend', chunk.map(({ p, ev }) => buildRowHTML(p, ev, false)).join(''));
+    }
   }
 
   function ingestBatch(batch) {
@@ -1031,48 +1228,70 @@
 
     if (!autoScroll) {
       for (const p of batch) {
-        pausedQueue.unshift(p);
-        if (pausedQueue.length > 300) pausedQueue.pop();
+        if (p && p.id && !seenClientIds.has(p.id)) {
+          pausedQueue.push(p);
+          if (pausedQueue.length > 5000) pausedQueue.shift();
+        }
       }
       els.queuedCount.textContent = `(+${pausedQueue.length})`;
       els.queuedCount.classList.remove('hidden');
       return;
     }
 
-    let prepended = '';
-    let lastSide = null;
-    const fastPrepend = sortCol === 'time' && sortDir === 'desc';
+    const prevNewestTs = rawPrints[0]?.timestamp || 0;
+    const newlyInserted = [];
+    let hasHistoricalInsert = false;
 
     for (const p of batch) {
-      rawPrints.unshift(p);
-      if (rawPrints.length > MAX_BUFFER) rawPrints.pop();
-      if (p.spot !== null && p.spot !== undefined) livePrices[p.symbol] = p.spot;
-
-      const ev = evaluatePrint(p);
-      if (ev.visible) {
-        if (fastPrepend) prepended = buildRowHTML(p, ev, true) + prepended;
-        if (ev.passesVolume) lastSide = p.side;
+      if (!p) continue;
+      if (p.spot !== null && p.spot !== undefined) {
+        if (livePrices[p.symbol] === undefined || p.timestamp >= prevNewestTs - 60000) {
+          livePrices[p.symbol] = p.spot;
+        }
+      }
+      if (insertRawPrintSorted(p)) {
+        newlyInserted.push(p);
+        if (p.timestamp < prevNewestTs) {
+          hasHistoricalInsert = true;
+        }
       }
     }
 
-    if (fastPrepend && prepended) {
-      els.tapeEmpty.classList.add('hidden');
-      els.tapeTbody.insertAdjacentHTML('afterbegin', prepended);
-      const limit = Number(prefs.maxRows || 100);
-      while (els.tapeTbody.children.length > limit) {
-        els.tapeTbody.removeChild(els.tapeTbody.lastElementChild);
+    if (newlyInserted.length === 0) return;
+
+    const isDefaultTimeDesc = sortCol === 'time' && sortDir === 'desc';
+    let lastSide = null;
+    const visibleNew = [];
+    for (const p of newlyInserted) {
+      const ev = evaluatePrint(p);
+      if (ev.visible) {
+        visibleNew.push({ p, ev });
+        if (ev.passesVolume && p.timestamp >= prevNewestTs) lastSide = p.side;
       }
+    }
+
+    // Fast top-prepend ONLY when all new visible prints are strictly newer than existing top row
+    if (isDefaultTimeDesc && !hasHistoricalInsert && visibleNew.length > 0 && visibleNew.length <= 80) {
+      visibleNew.sort((a, b) => (b.p.timestamp || 0) - (a.p.timestamp || 0));
+      const html = visibleNew.map(({ p, ev }) => buildRowHTML(p, ev, true)).join('');
+      els.tapeEmpty.classList.add('hidden');
+      els.tapeTbody.insertAdjacentHTML('afterbegin', html);
+
+      if (Number(prefs.maxRows) > 0) {
+        const cap = Number(prefs.maxRows);
+        while (els.tapeTbody.children.length > cap) {
+          els.tapeTbody.removeChild(els.tapeTbody.lastElementChild);
+        }
+      }
+
       if (lastSide) playChime(lastSide);
       const { matched, filteredOut, askCnt, bidCnt, midCnt, totalPrem } = getFilteredRows();
-      els.footShown.textContent = `${Math.min(matched.length, limit)} / ${matched.length} rows`;
-      els.footFiltered.textContent = `${filteredOut} filtered`;
-      els.footAskCnt.textContent = `${askCnt} Ask`;
-      els.footBidCnt.textContent = `${bidCnt} Bid`;
-      els.footMidCnt.textContent = `${midCnt} Mid`;
-      els.footPrem.textContent = `Prem: ${fmtPremium(totalPrem)}`;
+      lastMatchedCache = matched;
+      const effectiveTotalShown = Number(prefs.maxRows) > 0 ? Math.min(matched.length, Number(prefs.maxRows)) : matched.length;
+      updateFooterStats(matched, effectiveTotalShown, filteredOut, askCnt, bidCnt, midCnt, totalPrem);
       updateDockLiveNumbers();
     } else {
-      renderTapeFull();
+      renderTapeFull(false);
       if (lastSide) playChime(lastSide);
     }
   }
@@ -1116,7 +1335,7 @@
       </div>
 
       <div class="info-box" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-        <span style="color:var(--text);">Quick override <strong class="mono">${escHtml(p.symbol)}</strong> Min Qty in <strong>${escHtml(getActiveWatchlist().name)}</strong>:</span>
+        <span style="color:var(--text);">Quick override <strong class="mono">${escHtml(p.symbol)}</strong> Min Qty in <strong>${escHtml(getWatchlistDisplayName(getActiveWatchlist()))}</strong>:</span>
         <div style="display:flex; align-items:center; gap:5px;">
           <input id="detail-ovr-input" type="number" min="0" step="10" value="${rule.isOverride ? rule.threshold : ''}" placeholder="${serverConfig.defaultVolume}" class="num-input" />
           <button id="detail-ovr-save" type="button" class="btn-xs btn-xs-blue">Apply</button>
@@ -1170,6 +1389,8 @@
       case 'market': return (p.bid !== null && p.ask !== null) ? `${p.bid} x ${p.ask}` : '';
       case 'bid': return p.bid ?? '';
       case 'ask': return p.ask ?? '';
+      case 'nbboBidSize': return p.nbboBidSize ?? '';
+      case 'nbboAskSize': return p.nbboAskSize ?? '';
       case 'mid': return p.mid ?? '';
       case 'spread': return p.spread ?? '';
       case 'ewmaBid': return p.ewmaBid ?? '';
@@ -1207,6 +1428,12 @@
       case 'hasMultileg': return p.hasMultileg ? 'true' : 'false';
       case 'canceled': return p.canceled ? 'true' : 'false';
       case 'alertRule': return p.alertRule ?? '';
+      case 'fullName': return p.fullName ?? '';
+      case 'sector': return p.sector ?? '';
+      case 'industry': return p.industry ?? '';
+      case 'marketcap': return p.marketcap ?? '';
+      case 'earningsDate': return p.nextEarningsDate ?? '';
+      case 'issueType': return p.issueType ?? '';
       case 'source': return p.source ?? '';
       case 'tradeId': return p.id ?? '';
       case 'rule': return ev.rule.threshold;
@@ -1216,7 +1443,7 @@
 
   function exportVisibleCsv() {
     const { matched } = getFilteredRows();
-    const rows = matched.slice(0, Number(prefs.maxRows || 100));
+    const rows = Number(prefs.maxRows) > 0 ? matched.slice(0, Number(prefs.maxRows)) : matched;
     const visCols = ALL_COLUMNS.filter(c => prefs.visibleCols.includes(c.key));
     const header = visCols.map(c => `"${c.label.replace(/"/g, '""')}"`);
     const lines = [header.join(',')];
@@ -1275,30 +1502,51 @@
     }
   }
 
-  // Watchlist Manager Inline Form Helpers
-  function openWlInlineForm(mode) {
-    wlInlineMode = mode;
-    const activeWl = getActiveWatchlist();
-    if (mode === 'rename') {
-      els.wlInlineLabel.textContent = 'Rename Active Watchlist';
-      els.wlInlineInput.value = activeWl.name;
-    } else if (mode === 'saveas') {
-      els.wlInlineLabel.textContent = `Save Current (${(serverConfig.portfolio || []).length} symbols) As`;
-      els.wlInlineInput.value = `${activeWl.name} Copy`;
-    } else if (mode === 'new') {
-      els.wlInlineLabel.textContent = 'New Empty Watchlist Name';
-      els.wlInlineInput.value = '';
+  // Name Current Watchlist & Create New Watchlist Helpers
+  function saveCurrentWatchlistName(rawName) {
+    const cleanName = String(rawName || '').trim().slice(0, 40);
+    if (!cleanName) {
+      showToast('Enter a name for the watchlist');
+      return false;
     }
-    els.wlInlineForm.classList.remove('hidden');
-    setTimeout(() => {
-      els.wlInlineInput.focus();
-      els.wlInlineInput.select();
-    }, 20);
+    const active = getActiveWatchlist();
+    const nextLists = getWatchlists().map(w => w.id === active.id ? { ...w, name: cleanName } : w);
+    serverConfig.watchlists = nextLists;
+    serverConfig.scope = 'watchlist';
+    persistServerConfig({ watchlists: nextLists, activeWatchlistId: active.id, scope: 'watchlist' }, true);
+    renderToolbar();
+    renderTableHeader();
+    renderDock();
+    renderTapeFull();
+    showToast(`Active watchlist named "${cleanName}"`);
+    return true;
   }
 
-  function closeWlInlineForm() {
-    wlInlineMode = null;
-    els.wlInlineForm.classList.add('hidden');
+  function openWatchlistModal(mode) {
+    wlModalMode = mode; // 'rename' | 'new'
+    const active = getActiveWatchlist();
+    const curCount = (serverConfig.portfolio || []).length;
+    if (mode === 'rename') {
+      els.wlModalTitle.textContent = isWatchlistNamed(active) ? 'Rename Current Watchlist' : 'Name Current Watchlist';
+      els.wlModalSub.textContent = `Name this watchlist (${curCount} symbol${curCount === 1 ? '' : 's'}) — its name will be displayed across the bar`;
+      els.wlModalName.value = active.name || '';
+      els.wlModalSeedRow.classList.add('hidden');
+      els.wlModalSubmit.textContent = 'Save Watchlist Name';
+    } else {
+      els.wlModalTitle.textContent = 'Create New Watchlist';
+      els.wlModalSub.textContent = 'Create another watchlist and switch to it';
+      els.wlModalName.value = '';
+      els.wlModalSeedRow.classList.remove('hidden');
+      els.wlModalCopyLabel.textContent = `Copy symbols from ${getWatchlistDisplayName(active)} (${curCount})`;
+      const emptyRadio = els.wlModalForm.querySelector('input[name="wl-seed"][value="empty"]');
+      if (emptyRadio) emptyRadio.checked = true;
+      els.wlModalSubmit.textContent = 'Create Watchlist';
+    }
+    openModal(els.modalWatchlist);
+    setTimeout(() => {
+      els.wlModalName.focus();
+      els.wlModalName.select();
+    }, 30);
   }
 
   // Portfolio Symbol Helpers
@@ -1326,7 +1574,7 @@
       renderTableHeader();
       renderDock();
       renderTapeFull();
-      showToast(added.length > 0 ? `Added ${added.join(', ')} to ${getActiveWatchlist().name}` : `Updated ${updated.join(', ')}`);
+      showToast(added.length > 0 ? `Added ${added.join(', ')} to ${getWatchlistDisplayName(getActiveWatchlist())}` : `Updated ${updated.join(', ')}`);
     } else {
       showToast('Symbol already in watchlist or invalid');
     }
@@ -1348,7 +1596,7 @@
     renderTableHeader();
     renderDock();
     renderTapeFull();
-    showToast(`Removed ${sym} from ${getActiveWatchlist().name}`, true);
+    showToast(`Removed ${sym} from ${getWatchlistDisplayName(getActiveWatchlist())}`, true);
   }
 
   function handleUndo() {
@@ -1388,7 +1636,7 @@
     autoScroll = !autoScroll;
     els.autoscrollTrack.classList.toggle('on', autoScroll);
     if (autoScroll && pausedQueue.length > 0) {
-      const flush = pausedQueue.reverse();
+      const flush = pausedQueue;
       pausedQueue = [];
       els.queuedCount.classList.add('hidden');
       ingestBatch(flush);
@@ -1398,26 +1646,53 @@
   async function triggerBackfill() {
     if (!uwStatus.hasApiKey) {
       openUwModal();
-      showToast('Enter your Unusual Whales API token to backfill live flow');
+      showToast('Enter your Unusual Whales API token to backfill the last hour of trades');
       return;
     }
     els.btnBackfill.disabled = true;
-    els.btnBackfill.textContent = '↻ Loading...';
+    els.btnBackfill.textContent = '↻ Loading 1h...';
     try {
       const symbols = isSymbolScope() && serverConfig.focusedSymbol ? [serverConfig.focusedSymbol] : undefined;
       const res = await fetch('/api/backfill', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'flow-alerts', limit: 100, symbols })
+        body: JSON.stringify({ source: 'day-trades', symbols })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Backfill failed');
-      showToast(`Backfilled ${data.added} new prints (${data.fetched} fetched)`);
+      await loadInitialStateFromHttp();
+      showToast(`Backfilled ${data.added.toLocaleString()} new prints (${data.fetched.toLocaleString()} scanned from the last hour)`);
     } catch (err) {
       showToast(err.message);
     } finally {
       els.btnBackfill.disabled = false;
-      els.btnBackfill.textContent = '↻ Backfill REST';
+      els.btnBackfill.textContent = '↻ Backfill 1h';
+    }
+  }
+
+  let isFetchingHttpState = false;
+  async function loadInitialStateFromHttp() {
+    if (isFetchingHttpState) return;
+    isFetchingHttpState = true;
+    try {
+      const res = await fetch('/api/state', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.config) serverConfig = data.config;
+      if (data.status) uwStatus = data.status;
+      if (data.prices) Object.assign(livePrices, data.prices);
+      if (Array.isArray(data.prints) && data.prints.length > 0) {
+        mergePrintsFromBatch(data.prints);
+      }
+      renderStatus();
+      renderToolbar();
+      renderTableHeader();
+      renderDock();
+      renderTapeFull(true);
+    } catch (err) {
+      console.warn('HTTP state fetch failed:', err.message);
+    } finally {
+      isFetchingHttpState = false;
     }
   }
 
@@ -1453,12 +1728,12 @@
         serverConfig = msg.config;
         uwStatus = msg.status;
         livePrices = { ...livePrices, ...(msg.prices || {}) };
-        rawPrints = Array.isArray(msg.prints) ? msg.prints : [];
+        resetRawPrintsFromInit(msg.prints);
         renderStatus();
         renderToolbar();
         renderTableHeader();
         renderDock();
-        renderTapeFull();
+        renderTapeFull(true);
       } else if (msg.type === 'config') {
         serverConfig = msg.config;
         if (msg.status) uwStatus = msg.status;
@@ -1466,7 +1741,7 @@
         renderToolbar();
         renderTableHeader();
         renderDock();
-        renderTapeFull();
+        renderTapeFull(true);
       } else if (msg.type === 'status') {
         uwStatus = msg.status;
         renderStatus();
@@ -1477,9 +1752,10 @@
         updateDockLiveNumbers();
       } else if (msg.type === 'clear') {
         rawPrints = [];
+        seenClientIds.clear();
         pausedQueue = [];
         els.queuedCount.classList.add('hidden');
-        renderTapeFull();
+        renderTapeFull(true);
       }
     };
 
@@ -1573,80 +1849,76 @@
 
   // Watchlist Selection (Top Toolbar & Left Dock)
   els.toolbarWatchlistSelect.addEventListener('change', (e) => {
-    closeWlInlineForm();
     switchToWatchlistScope(e.target.value);
-    showToast(`Switched to watchlist: ${getActiveWatchlist().name}`);
+    showToast(`Displaying watchlist: ${getWatchlistDisplayName(getActiveWatchlist())}`);
   });
 
   els.dockWatchlistSelect.addEventListener('change', (e) => {
-    closeWlInlineForm();
     const targetWl = getWatchlists().find(w => w.id === e.target.value);
     if (!targetWl) return;
     serverConfig.activeWatchlistId = targetWl.id;
     serverConfig.portfolio = targetWl.symbols || [];
-    persistServerConfig({ activeWatchlistId: targetWl.id, scope: 'watchlist' }, true);
     serverConfig.scope = 'watchlist';
+    persistServerConfig({ activeWatchlistId: targetWl.id, scope: 'watchlist' }, true);
     renderToolbar();
     renderTableHeader();
     renderDock();
     renderTapeFull();
-    showToast(`Active watchlist: ${targetWl.name}`);
+    showToast(`Displaying watchlist: ${getWatchlistDisplayName(targetWl)}`);
   });
 
-  // Watchlist Management Buttons (Rename / Save As / + New / Delete)
-  els.btnWlRename.addEventListener('click', () => openWlInlineForm('rename'));
-  els.btnWlSaveAs.addEventListener('click', () => openWlInlineForm('saveas'));
-  els.btnWlNew.addEventListener('click', () => openWlInlineForm('new'));
-  els.btnWlCancel.addEventListener('click', closeWlInlineForm);
+  // Name Current Watchlist & Create New Watchlist Controls (Top Toolbar + Left Dock + Modal)
+  els.btnTbNameWl.addEventListener('click', () => openWatchlistModal('rename'));
+  els.btnTbNewWl.addEventListener('click', () => openWatchlistModal('new'));
+  els.btnWlNew.addEventListener('click', () => openWatchlistModal('new'));
 
-  els.wlInlineForm.addEventListener('submit', (e) => {
+  els.dockNameForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const name = els.wlInlineInput.value.trim().slice(0, 40);
-    if (!name) {
-      showToast('Enter a watchlist name');
+    if (saveCurrentWatchlistName(els.dockWlNameInput.value)) {
+      els.dockWlNameInput.blur();
+    }
+  });
+
+  els.wlModalForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const cleanName = els.wlModalName.value.trim().slice(0, 40);
+
+    if (wlModalMode === 'rename') {
+      if (!saveCurrentWatchlistName(cleanName)) return;
+      closeModal(els.modalWatchlist);
       return;
     }
-    const lists = [...getWatchlists()];
-    const active = getActiveWatchlist();
 
-    if (wlInlineMode === 'rename') {
-      const nextLists = lists.map(w => w.id === active.id ? { ...w, name } : w);
-      serverConfig.watchlists = nextLists;
-      persistServerConfig({ watchlists: nextLists, activeWatchlistId: active.id }, true);
-      showToast(`Renamed watchlist to "${name}"`);
-    } else if (wlInlineMode === 'saveas') {
-      const newId = `wl_${Date.now().toString(36)}`;
-      const cloned = structuredClone(serverConfig.portfolio || []);
-      const nextLists = [...lists, { id: newId, name, symbols: cloned }];
-      serverConfig.watchlists = nextLists;
-      serverConfig.activeWatchlistId = newId;
-      serverConfig.portfolio = cloned;
-      serverConfig.scope = 'watchlist';
-      persistServerConfig({ watchlists: nextLists, activeWatchlistId: newId, scope: 'watchlist' }, true);
-      showToast(`Saved ${cloned.length} symbols as watchlist "${name}"`);
-    } else if (wlInlineMode === 'new') {
-      const newId = `wl_${Date.now().toString(36)}`;
-      const nextLists = [...lists, { id: newId, name, symbols: [] }];
-      serverConfig.watchlists = nextLists;
-      serverConfig.activeWatchlistId = newId;
-      serverConfig.portfolio = [];
-      serverConfig.scope = 'watchlist';
-      persistServerConfig({ watchlists: nextLists, activeWatchlistId: newId, scope: 'watchlist' }, true);
-      showToast(`Created empty watchlist "${name}"`);
+    // Create New Watchlist
+    const seedChoice = els.wlModalForm.querySelector('input[name="wl-seed"]:checked')?.value || 'empty';
+    const symbols = seedChoice === 'copy' ? structuredClone(serverConfig.portfolio || []) : [];
+    const newId = `wl_${Date.now().toString(36)}`;
+    const newWl = { id: newId, name: cleanName, symbols };
+    const nextLists = [...getWatchlists(), newWl];
+
+    serverConfig.watchlists = nextLists;
+    serverConfig.activeWatchlistId = newId;
+    serverConfig.portfolio = symbols;
+    serverConfig.scope = 'watchlist';
+    persistServerConfig({ watchlists: nextLists, activeWatchlistId: newId, scope: 'watchlist' }, true);
+
+    closeModal(els.modalWatchlist);
+    if (symbols.length === 0) {
+      setDockOpen(true);
       setTimeout(() => els.addSymInput.focus(), 30);
     }
-
-    closeWlInlineForm();
     renderToolbar();
     renderTableHeader();
     renderDock();
     renderTapeFull();
+    showToast(`Created watchlist "${getWatchlistDisplayName(newWl, nextLists.length - 1)}"`);
   });
 
   els.btnWlDelete.addEventListener('click', () => {
     const lists = getWatchlists();
     if (lists.length <= 1) return;
     const active = getActiveWatchlist();
+    const deletedLabel = getWatchlistDisplayName(active);
     lastUndo = {
       type: 'watchlist',
       watchlists: structuredClone(lists),
@@ -1657,13 +1929,12 @@
     serverConfig.watchlists = nextLists;
     serverConfig.activeWatchlistId = nextActive.id;
     serverConfig.portfolio = nextActive.symbols || [];
-    closeWlInlineForm();
     persistServerConfig({ watchlists: nextLists, activeWatchlistId: nextActive.id }, true);
     renderToolbar();
     renderTableHeader();
     renderDock();
     renderTapeFull();
-    showToast(`Deleted watchlist "${active.name}"`, true);
+    showToast(`Deleted "${deletedLabel}"`, true);
   });
 
   // SYMBOL Mode Input & Dropdown
@@ -1830,15 +2101,24 @@
 
   els.btnAutoscroll.addEventListener('click', toggleAutoScroll);
   els.rowsSelect.addEventListener('change', (e) => {
-    prefs.maxRows = Number(e.target.value) || 100;
+    const v = Number(e.target.value);
+    prefs.maxRows = Number.isFinite(v) && v >= 0 ? v : 0;
     savePrefs();
-    renderTapeFull();
+    renderTapeFull(true);
+  });
+
+  els.tapeScroll.addEventListener('scroll', () => {
+    const { scrollTop, scrollHeight, clientHeight } = els.tapeScroll;
+    if (scrollHeight - scrollTop - clientHeight < 650) {
+      appendMoreRowsOnScroll();
+    }
   });
 
   els.btnClearTape.addEventListener('click', async () => {
     await fetch('/api/clear', { method: 'POST' });
     rawPrints = [];
-    renderTapeFull();
+    seenClientIds.clear();
+    renderTapeFull(true);
   });
   els.btnExportCsv.addEventListener('click', exportVisibleCsv);
 
@@ -1857,7 +2137,7 @@
     if (sortCol === key) sortDir = sortDir === 'desc' ? 'asc' : 'desc';
     else { sortCol = key; sortDir = 'desc'; }
     renderTableHeader();
-    renderTapeFull();
+    renderTapeFull(true);
   });
 
   els.tapeTbody.addEventListener('click', (e) => {
@@ -1938,12 +2218,12 @@
     renderTableHeader();
     renderDock();
     renderTapeFull();
-    showToast(`All overrides cleared in ${getActiveWatchlist().name} (default: ${serverConfig.defaultVolume})`);
+    showToast(`All overrides cleared in ${getWatchlistDisplayName(getActiveWatchlist())} (default: ${serverConfig.defaultVolume})`);
   });
 
   els.btnCopyPortfolio.addEventListener('click', () => {
     const txt = (serverConfig.portfolio || []).map(p => p.volumeOverride !== null ? `${p.symbol}:${p.volumeOverride}` : p.symbol).join('\n');
-    navigator.clipboard?.writeText(txt).then(() => showToast(`Copied ${getActiveWatchlist().name}`));
+    navigator.clipboard?.writeText(txt).then(() => showToast(`Copied ${getWatchlistDisplayName(getActiveWatchlist())}`));
   });
 
   // Bulk Edit Modal (supports naming watchlist or saving as new watchlist)
@@ -1954,7 +2234,7 @@
 
   els.btnBulkEdit.addEventListener('click', () => {
     const activeWl = getActiveWatchlist();
-    els.bulkWlName.value = activeWl.name;
+    els.bulkWlName.value = activeWl.name || '';
     els.bulkSaveNew.checked = false;
     els.bulkTextarea.value = (serverConfig.portfolio || []).map(p => p.volumeOverride !== null ? `${p.symbol}:${p.volumeOverride}` : p.symbol).join('\n');
     updateBulkCount();
@@ -1987,24 +2267,25 @@
     }
 
     const activeWl = getActiveWatchlist();
-    const customName = els.bulkWlName.value.trim().slice(0, 40) || activeWl.name;
+    const customName = els.bulkWlName.value.trim().slice(0, 40);
     const lists = [...getWatchlists()];
 
     if (els.bulkSaveNew.checked) {
       const newId = `wl_${Date.now().toString(36)}`;
-      const nextLists = [...lists, { id: newId, name: customName, symbols: next }];
+      const newWl = { id: newId, name: customName, symbols: next };
+      const nextLists = [...lists, newWl];
       serverConfig.watchlists = nextLists;
       serverConfig.activeWatchlistId = newId;
       serverConfig.portfolio = next;
       serverConfig.scope = 'watchlist';
       persistServerConfig({ watchlists: nextLists, activeWatchlistId: newId, scope: 'watchlist' }, true);
-      showToast(`Created watchlist "${customName}" (${next.length} symbols)`);
+      showToast(`Created watchlist "${getWatchlistDisplayName(newWl, nextLists.length - 1)}" (${next.length} symbols)`);
     } else {
       const nextLists = lists.map(w => w.id === activeWl.id ? { ...w, name: customName, symbols: next } : w);
       serverConfig.watchlists = nextLists;
       serverConfig.portfolio = next;
       persistServerConfig({ watchlists: nextLists, activeWatchlistId: activeWl.id, portfolio: next }, true);
-      showToast(`Saved "${customName}" (${next.length} symbols)`);
+      showToast(`Saved "${getWatchlistDisplayName(getActiveWatchlist())}" (${next.length} symbols)`);
     }
 
     renderToolbar();
@@ -2075,7 +2356,7 @@
   document.querySelectorAll('[data-close]').forEach(btn => {
     btn.addEventListener('click', () => closeModal($(btn.dataset.close)));
   });
-  [els.modalUw, els.modalBulk, els.modalTest, els.modalDetail].forEach(m => {
+  [els.modalUw, els.modalBulk, els.modalTest, els.modalDetail, els.modalWatchlist].forEach(m => {
     m.addEventListener('click', (e) => { if (e.target === m) closeModal(m); });
   });
   document.addEventListener('click', (e) => {
@@ -2088,8 +2369,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closePopovers();
-      closeWlInlineForm();
-      [els.modalUw, els.modalBulk, els.modalTest, els.modalDetail].forEach(closeModal);
+      [els.modalUw, els.modalBulk, els.modalTest, els.modalDetail, els.modalWatchlist].forEach(closeModal);
       return;
     }
     const tag = e.target?.tagName || '';
@@ -2104,4 +2384,5 @@
   renderTableHeader();
   renderToolbar();
   connectStream();
+  loadInitialStateFromHttp();
 })();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Options Ticker · Trade Tape</title>
   <meta name="description" content="Real-time Unusual Whales Trade Tape options ticker with portfolio watchlist, default volume thresholds, and per-symbol overrides." />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=4" />
 </head>
 <body>
   <div class="app-shell">
@@ -15,15 +15,15 @@
         <button id="tab-tape" type="button" class="tab-item active">
           <span>Trade Tape</span>
         </button>
-        <button id="tab-watchlist" type="button" class="tab-item" title="Toggle Portfolio & Volume Overrides dock">
-          <span>Watchlist &amp; Overrides</span>
+        <button id="tab-watchlist" type="button" class="tab-item" title="Toggle Watchlist & Volume Overrides dock">
+          <span id="tab-watchlist-label">Watchlist</span>
           <span id="tab-watchlist-count" class="tab-count mono">0</span>
         </button>
       </div>
 
       <div class="tabs-right">
-        <button id="btn-backfill" type="button" class="mini-top-btn" title="Backfill recent flow alerts from Unusual Whales REST API">
-          ↻ Backfill REST
+        <button id="btn-backfill" type="button" class="mini-top-btn" title="Backfill the last hour of option trades (current day only) from Unusual Whales">
+          ↻ Backfill 1h
         </button>
         <button id="btn-test-print" type="button" class="mini-top-btn" title="Inject a test print to verify volume overrides">
           + Test Print
@@ -51,7 +51,7 @@
       <div class="toolbar-left">
         <button id="btn-columns" type="button" class="btn-columns">COLUMNS</button>
 
-        <!-- Scope Switcher: SYMBOL | WATCHLIST -->
+        <!-- Scope Switcher: SYMBOL | <Active Watchlist Name or WATCHLIST> -->
         <div class="scope-group" role="group" aria-label="Tape scope">
           <button id="scope-symbol" type="button" class="scope-btn" title="Display trades for a single symbol">SYMBOL</button>
           <button id="scope-watchlist" type="button" class="scope-btn active" title="Display trades for your active watchlist">WATCHLIST</button>
@@ -59,7 +59,9 @@
 
         <!-- Watchlist Mode Controls -->
         <div id="watchlist-scope-controls" class="scope-sub-controls">
-          <select id="toolbar-watchlist-select" class="tb-select" aria-label="Active watchlist"></select>
+          <select id="toolbar-watchlist-select" class="tb-select" aria-label="Switch active watchlist"></select>
+          <button id="btn-tb-name-wl" type="button" class="btn-xs" style="height:28px;" title="Name or rename current watchlist">Name Watchlist</button>
+          <button id="btn-tb-new-wl" type="button" class="btn-xs btn-xs-blue" style="height:28px;" title="Create a new watchlist">+ New Watchlist</button>
           <input id="tape-search" type="text" class="tb-input tb-search" placeholder="Filter list..." autocomplete="off" spellcheck="false" aria-label="Quick filter within watchlist" />
         </div>
 
@@ -83,7 +85,7 @@
         <div id="chip-symbol" class="filter-chip" title="Click to toggle Watchlist & Overrides dock">
           <div class="filter-chip-text">
             <span id="chip-symbol-label" class="filter-chip-label">WATCHLIST</span>
-            <span id="chip-symbol-val" class="filter-chip-val">Main Watchlist (8)</span>
+            <span id="chip-symbol-val" class="filter-chip-val">Watchlist (0)</span>
           </div>
           <button id="chip-symbol-clear" type="button" class="filter-chip-x hidden" title="Return to Watchlist view">✕</button>
         </div>
@@ -116,9 +118,10 @@
         </label>
 
         <select id="rows-select" class="tb-select" aria-label="Max visible rows">
-          <option value="100" selected>100 rows</option>
+          <option value="0" selected>All</option>
           <option value="250">250 rows</option>
           <option value="500">500 rows</option>
+          <option value="1000">1000 rows</option>
         </select>
 
         <button id="btn-clear-tape" type="button" class="btn-export" title="Clear tape buffer">CLEAR</button>
@@ -132,23 +135,20 @@
       <aside id="watchlist-dock" class="watchlist-dock">
         <div class="dock-section">
           <div class="dock-head">
-            <span class="dock-title">Watchlists</span>
-            <div class="wl-head-actions">
-              <button id="btn-wl-rename" type="button" class="link-btn" title="Name / rename current watchlist">Rename</button>
-              <button id="btn-wl-saveas" type="button" class="link-btn" title="Save current symbols as a new named watchlist">Save As</button>
-              <button id="btn-wl-new" type="button" class="link-btn" title="Create a new empty watchlist">+ New</button>
-              <button id="btn-wl-delete" type="button" class="link-btn del-link hidden" title="Delete current watchlist">Del</button>
+            <span id="dock-wl-heading" class="dock-title" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Watchlist</span>
+            <div class="wl-head-actions" style="flex-shrink:0;">
+              <button id="btn-wl-new" type="button" class="btn-xs btn-xs-blue" style="height:22px; padding:0 7px;" title="Create a new watchlist">+ New Watchlist</button>
+              <button id="btn-wl-delete" type="button" class="link-btn del-link hidden" title="Delete current watchlist">Delete</button>
             </div>
           </div>
-          <select id="dock-watchlist-select" class="tb-select" style="width:100%; height:26px;" aria-label="Select active watchlist"></select>
 
-          <form id="wl-inline-form" class="wl-inline-form hidden">
-            <div id="wl-inline-label" class="wl-inline-label">Watchlist Name</div>
-            <div style="display:flex; gap:4px;">
-              <input id="wl-inline-input" type="text" maxlength="40" placeholder="e.g. Core Tech, Earnings..." autocomplete="off" />
-              <button type="submit" class="btn-xs btn-xs-blue">Save</button>
-              <button id="btn-wl-cancel" type="button" class="btn-xs" title="Cancel">✕</button>
-            </div>
+          <div id="dock-wl-switcher-row" style="margin-bottom:6px;">
+            <select id="dock-watchlist-select" class="tb-select" style="width:100%; height:26px;" aria-label="Select active watchlist"></select>
+          </div>
+
+          <form id="dock-name-form" class="add-sym-form" title="Name or rename the current watchlist">
+            <input id="dock-wl-name-input" type="text" maxlength="40" placeholder="Name current watchlist..." autocomplete="off" style="text-transform:none; font-family:var(--font-sans);" aria-label="Current watchlist name" />
+            <button id="btn-dock-save-name" type="submit" class="btn-xs">Save Name</button>
           </form>
         </div>
 
@@ -440,6 +440,42 @@
     </div>
   </div>
 
+  <!-- Name / Create Watchlist Modal -->
+  <div id="modal-watchlist" class="modal-backdrop hidden">
+    <div class="modal" style="max-width:410px;">
+      <div class="modal-head">
+        <div>
+          <h3 id="wl-modal-title">Create New Watchlist</h3>
+          <p id="wl-modal-sub">Give your watchlist a name</p>
+        </div>
+        <button data-close="modal-watchlist" type="button" class="row-icon-btn" aria-label="Close">✕</button>
+      </div>
+      <form id="wl-modal-form" class="modal-body">
+        <div class="field">
+          <label for="wl-modal-name">Watchlist Name</label>
+          <input id="wl-modal-name" type="text" maxlength="40" class="tb-input" placeholder="e.g. Biotech, Core Tech, Earnings..." autocomplete="off" />
+        </div>
+
+        <div id="wl-modal-seed-row" class="info-box" style="display:flex; flex-direction:column; gap:7px;">
+          <div style="font-size:10px; font-weight:700; text-transform:uppercase; color:var(--amber);">Initial Symbols</div>
+          <label style="display:flex; align-items:center; gap:7px; color:var(--text-bright); cursor:pointer;">
+            <input type="radio" name="wl-seed" value="empty" checked style="accent-color:var(--blue); margin:0;" />
+            <span>Start empty (add symbols next)</span>
+          </label>
+          <label style="display:flex; align-items:center; gap:7px; color:var(--text-bright); cursor:pointer;">
+            <input type="radio" name="wl-seed" value="copy" style="accent-color:var(--blue); margin:0;" />
+            <span id="wl-modal-copy-label">Copy symbols from current watchlist</span>
+          </label>
+        </div>
+
+        <div class="modal-foot" style="margin: 2px -14px -14px;">
+          <button data-close="modal-watchlist" type="button" class="btn-xs">Cancel</button>
+          <button id="wl-modal-submit" type="submit" class="btn-xs btn-xs-blue">Create Watchlist</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="toast hidden">
     <span id="toast-msg"></span>
@@ -447,6 +483,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>

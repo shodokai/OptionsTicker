@@ -6,7 +6,9 @@ import {
   normalizeFlowAlert,
   normalizeWatchlistsState,
   getEffectiveRule,
-  evaluatePrint
+  evaluatePrint,
+  formatTimeMs,
+  formatDateIso
 } from '../lib/normalizer.js';
 
 test('parseOsiSymbol parses standard and fractional strike OSI chains', () => {
@@ -178,12 +180,12 @@ test('per-symbol volume overrides govern filtering in watchlist and symbol scope
   assert.equal(evaluatePrint(pltrPrint, config, { scope: 'symbol', focusedSymbol: 'AMD' }).visible, false);
 });
 
-test('normalizeWatchlistsState migrates legacy portfolio and switches active named watchlists', () => {
+test('normalizeWatchlistsState migrates legacy portfolio as unnamed and switches active named watchlists', () => {
   const migrated = normalizeWatchlistsState({
     fallbackPortfolio: [{ symbol: 'nvda', volumeOverride: 250, enabled: true }]
   });
   assert.equal(migrated.watchlists.length, 1);
-  assert.equal(migrated.watchlists[0].name, 'Main Watchlist');
+  assert.equal(migrated.watchlists[0].name, '');
   assert.equal(migrated.portfolio[0].symbol, 'NVDA');
 
   const multi = normalizeWatchlistsState({
@@ -197,4 +199,48 @@ test('normalizeWatchlistsState migrates legacy portfolio and switches active nam
   assert.equal(multi.activeWatchlistId, 'wl_semi');
   assert.deepEqual(multi.portfolio.map(s => s.symbol), ['AMD', 'AVGO']);
 });
+
+test('normalizeOptionTrade formats timestamps in America/New_York and maps REST /api/option-trades fields', () => {
+  // 2026-11-27 14:30:01.538Z == 09:30:01.538 EST (market open)
+  const restSample = {
+    id: 'rest-trade-1',
+    underlying_symbol: 'HELP',
+    option_chain_id: 'HELP261218C00014000',
+    executed_at: '2026-11-27T14:30:01.538Z',
+    size: 40,
+    price: '1.15',
+    premium: '4600.00',
+    nbbo_bid: '1.05',
+    nbbo_ask: '1.15',
+    nbbo_bid_size: 12,
+    nbbo_ask_size: 8,
+    upstream_condition_detail: 'auto',
+    exchange: 'XBXO',
+    tags: ['ask_side'],
+    full_name: 'HELP CORP',
+    sector: 'Healthcare',
+    industry_type: 'Digital Health',
+    marketcap: '1250000000',
+    next_earnings_date: '2027-02-15',
+    er_time: 'postmarket',
+    issue_type: 'Common Stock'
+  };
+
+  const norm = normalizeOptionTrade(restSample, 'uw:option_trades');
+  assert.equal(norm.timeStr, '09:30:01.538');
+  assert.equal(norm.dateStr, '2026-11-27');
+  assert.equal(formatTimeMs(norm.timestamp), '09:30:01.538');
+  assert.equal(formatDateIso(norm.timestamp), '2026-11-27');
+  assert.equal(norm.optionChain, 'HELP261218C00014000');
+  assert.equal(norm.type, 'CALL');
+  assert.equal(norm.strike, 14);
+  assert.equal(norm.exchange, 'BXO');
+  assert.equal(norm.condition, 'AutoExecution');
+  assert.equal(norm.nbboBidSize, 12);
+  assert.equal(norm.nbboAskSize, 8);
+  assert.equal(norm.fullName, 'HELP CORP');
+  assert.equal(norm.industry, 'Digital Health');
+  assert.equal(norm.marketcap, 1250000000);
+});
+
 
