@@ -1341,10 +1341,16 @@
   function openModal(el) { closePopovers(); el.classList.remove('hidden'); }
   function closeModal(el) { el.classList.add('hidden'); }
 
+  const dockBackdrop = $('dock-backdrop');
+  if (dockBackdrop) {
+    dockBackdrop.addEventListener('click', () => setDockOpen(false));
+  }
+
   function setDockOpen(open) {
     prefs.dockOpen = open;
     savePrefs();
     els.dock.classList.toggle('hidden', !open);
+    if (dockBackdrop) dockBackdrop.classList.toggle('hidden', !open);
     els.tabWatchlist.classList.toggle('active', open);
     els.tabTape.classList.toggle('active', activeView === 'tape');
     if (els.tabRh) els.tabRh.classList.toggle('active', activeView === 'rh');

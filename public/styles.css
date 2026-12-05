@@ -85,6 +85,7 @@ html, body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
 }
@@ -4276,9 +4277,20 @@ body.opt-resizing * {
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
 }
 
+.dock-backdrop {
+  display: none;
+}
+
 /* Mobile & Standalone PWA Responsive Layout */
 @media (max-width: 768px) {
-  .top-tabs {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .top-tabs-bar {
+    height: 40px;
     padding: 0 6px;
     gap: 6px;
   }
@@ -4289,15 +4301,16 @@ body.opt-resizing * {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    gap: 2px;
+    gap: 4px;
   }
   .tabs-left::-webkit-scrollbar {
     display: none;
   }
 
-  .tab-btn {
-    padding: 6px 9px;
-    font-size: 11.5px;
+  .tab-item {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 12px;
     flex-shrink: 0;
   }
 
@@ -4305,25 +4318,60 @@ body.opt-resizing * {
     flex-shrink: 0;
   }
 
+  .mini-top-btn,
+  .btn-xs,
+  .btn-export,
+  .status-btn {
+    min-height: 34px;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+
+  .row-icon-btn {
+    min-width: 34px;
+    min-height: 34px;
+  }
+
   .tape-toolbar {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
     gap: 6px;
     padding: 6px 8px;
   }
+  .tape-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .tape-toolbar > * {
+    flex-shrink: 0;
+  }
 
-  /* Slide-over Watchlist Drawer on mobile */
+  /* Slide-over Watchlist Drawer + Backdrop on mobile */
+  .dock-backdrop {
+    display: block;
+    position: fixed;
+    inset: 40px 0 0 0;
+    background: rgba(0, 0, 0, 0.58);
+    z-index: 44;
+  }
   .watchlist-dock {
     position: fixed;
     top: 40px;
     left: 0;
     bottom: 0;
     z-index: 45;
-    width: min(86vw, 320px) !important;
-    max-width: 86vw;
+    width: min(88vw, 330px) !important;
+    max-width: 88vw;
     box-shadow: 8px 0 32px rgba(0, 0, 0, 0.72);
   }
   .watchlist-dock.collapsed {
     display: none;
+  }
+
+  .qb-vol-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
 
   .table-scroll,
@@ -4334,8 +4382,20 @@ body.opt-resizing * {
 
   .tape-table th,
   .tape-table td {
-    padding: 6px 7px;
-    font-size: 11.5px;
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  .tape-table th:first-child,
+  .tape-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--bg-panel);
+  }
+  .tape-table thead th:first-child {
+    z-index: 6;
+    background: var(--bg-header);
   }
 
   /* Stack Options Chain & Trade Tape vertically on mobile */
@@ -4348,31 +4408,65 @@ body.opt-resizing * {
   .opt-trades-drawer {
     width: 100% !important;
     max-width: 100% !important;
-    min-height: 220px;
-    max-height: 42vh;
+    min-height: 200px;
+    max-height: 40dvh;
     border-left: none;
     border-top: 1px solid var(--border);
   }
 
-  /* Stack Scanner sidebar above table on mobile */
+  /* Stack Scanner sidebar and Scan Constructor on mobile */
   .scan-workspace {
     flex-direction: column;
   }
   .scan-sidebar {
     width: 100% !important;
-    max-height: 180px;
+    max-height: 170px;
     border-right: none;
     border-bottom: 1px solid var(--border);
   }
+  .sc-body {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+
+  .news-col-headline {
+    min-width: 0;
+  }
+
+  .popover,
+  .popover-columns {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: 75dvh;
+    overflow-y: auto;
+  }
+
+  .modal {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: 88dvh;
+  }
 
   .status-footer {
-    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
-    gap: 6px;
+    padding: 4px 8px max(4px, env(safe-area-inset-bottom));
+    gap: 4px 8px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .status-footer::-webkit-scrollbar {
+    display: none;
+  }
+  .status-footer > div:last-child {
+    display: none;
   }
   .footer-metrics,
   .footer-controls {
-    width: 100%;
-    justify-content: flex-start;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
   }
 }
 
