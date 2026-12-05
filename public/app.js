@@ -1130,6 +1130,7 @@
     btnFeedPause: $('btn-feed-pause'),
     feedPauseIcon: $('feed-pause-icon'),
     feedPauseText: $('feed-pause-text'),
+    btnLogout: $('btn-logout'),
 
     errorStrip: $('error-strip'),
     errorStripText: $('error-strip-text'),
@@ -8710,6 +8711,26 @@
       toggleAutoScroll();
     }
   });
+
+  // Auth status & logout
+  if (els.btnLogout) {
+    els.btnLogout.addEventListener('click', async () => {
+      try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
+      window.location.replace('/login.html');
+    });
+  }
+  fetch('/api/auth/me', { cache: 'no-store' })
+    .then(r => r.json())
+    .then(data => {
+      if (!data.authenticated) {
+        window.location.replace('/login.html');
+        return;
+      }
+      if (els.btnLogout && data.user?.username) {
+        els.btnLogout.textContent = `${data.user.displayName || data.user.username} · Sign Out`;
+      }
+    })
+    .catch(() => {});
 
   // Boot
   setDockOpen(prefs.dockOpen);

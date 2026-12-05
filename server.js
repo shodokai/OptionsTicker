@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,6 +8,18 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { UnusualWhalesClient } from './lib/uwClient.js';
 import { FlowSimulator } from './lib/simulator.js';
+import {
+  MAX_USERS,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
+  sanitizeUsername,
+  hashPassword,
+  verifyPassword,
+  generateSessionToken,
+  parseCookies,
+  buildSessionCookie,
+  clearSessionCookie
+} from './lib/auth.js';
 import {
   initDb,
   isDbEnabled,
@@ -18,6 +31,13 @@ import {
   loadDbAlerts,
   clearDbSessionPrints,
   cleanupDbSessions,
+  getUsersCount,
+  listUsers,
+  findUserByUsername,
+  createUser,
+  createUserSession,
+  findUserBySessionToken,
+  deleteUserSession,
   closeDb
 } from './lib/db.js';
 import {
@@ -141,34 +161,54 @@ function normalizeConfigObject(raw) {
   };
 }
 
-function loadConfig() {
+function loadConfig(userId = 'default') {
   try {
-    if (!fs.existsSync(PORTFOLIO_FILE)) return structuredClone(DEFAULT_CONFIG);
-    const raw = JSON.parse(fs.readFileSync(PORTFOLIO_FILE, 'utf8'));
+    const file = userId === 'default'
+      ? PORTFOLIO_FILE
+      : path.join(DATA_DIR, 'users', String(userId), 'portfolio.json');
+    if (!fs.existsSync(file)) return null;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     return normalizeConfigObject(raw);
   } catch {
-    return structuredClone(DEFAULT_CONFIG);
+    return null;
   }
 }
+
+const uwClient = new UnusualWhalesClient();
+const simulator = new FlowSimulator();
+
+// Global shared feed settings (one UW WebSocket/REST connection shared across all 3 users)
+const globalFeed = {
+  mode: process.env.DEFAULT_FEED_MODE || (process.env.UW_API_KEY ? 'ws' : 'sim'),
+  wsChannelMode: 'both',
+  feedPaused: false,
+  restPollIntervalMs: 5000
+};
 
 function getServerUwStatus() {
   const st = uwClient.getStatus();
   const storage = isDbEnabled() ? 'postgres' : 'disk';
-  if (config.feedPaused) {
+  if (globalFeed.feedPaused) {
     return { ...st, status: 'paused', feedPaused: true, msgsPerSec: 0, storage };
   }
   return { ...st, feedPaused: false, storage };
 }
 
-function saveConfig(cfg) {
+function getUserDataDir(userId) {
+  return userId === 'default' ? DATA_DIR : path.join(DATA_DIR, 'users', String(userId));
+}
+
+function saveConfig(cfg, userId = 'default') {
   try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(PORTFOLIO_FILE, JSON.stringify(cfg, null, 2), 'utf8');
+    const dir = getUserDataDir(userId);
+    const file = userId === 'default' ? PORTFOLIO_FILE : path.join(dir, 'portfolio.json');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(cfg, null, 2), 'utf8');
   } catch (err) {
-    console.error('Failed to save portfolio.json:', err.message);
+    console.error(`Failed to save portfolio.json for ${userId}:`, err.message);
   }
   if (isDbEnabled()) {
-    saveDbConfig(cfg).catch(() => {});
+    saveDbConfig(cfg, userId).catch(() => {});
   }
 }
 
@@ -186,147 +226,164 @@ function persistApiKeyToEnv(apiKey) {
   fs.writeFileSync(ENV_FILE, content, { encoding: 'utf8', mode: 0o600 });
 }
 
-// Runtime state
-let config = loadConfig();
-const recentPrints = []; // Always maintained sorted newest -> oldest (timestamp desc) for active trading day
-const recentAlerts = []; // Flow alerts (RepeatedHits, etc.) for active trading day
-const recentNews = []; // Live news headlines (newest -> oldest, capped at 300)
-const alertTradeIds = new Map(); // tradeId -> rhInfo
-const seenServerIds = new Set();
+// Per-user runtime state map: userId -> UserState
+const userStates = new Map();
+const recentNews = []; // Shared live news headlines (newest -> oldest, capped at 300)
 const seenNewsIds = new Set();
-const seenAlertIds = new Set();
-const livePrices = {};
-const uwClient = new UnusualWhalesClient();
-const simulator = new FlowSimulator();
 
-// Track start-of-day backfill coverage per symbol for the current trading day
-let backfilledSessionDate = '';
-const backfilledMinThresh = new Map(); // symbol -> lowest threshold backfilled
-const backfillInFlight = new Set();
+function createEmptyUserState(userId, cfg) {
+  const st = {
+    userId: String(userId),
+    config: cfg,
+    relevantSymbolSet: new Set(),
+    recentPrints: [],
+    recentAlerts: [],
+    alertTradeIds: new Map(),
+    seenServerIds: new Set(),
+    seenAlertIds: new Set(),
+    livePrices: {},
+    backfilledSessionDate: '',
+    backfilledMinThresh: new Map(),
+    backfillInFlight: new Set(),
+    pendingPrintBatch: [],
+    pendingPrices: {},
+    printsStream: null,
+    printsStreamDate: '',
+    alertsStream: null,
+    alertsStreamDate: ''
+  };
+  refreshRelevantSymbolSet(st);
+  return st;
+}
 
-// Outbound batching queues to keep browser responsive under high OPRA throughput
-let pendingPrintBatch = [];
-let pendingPrices = {};
+function refreshRelevantSymbolSet(st) {
+  if (!st) return;
+  if (st.config.scope === 'symbol') {
+    st.relevantSymbolSet = new Set(st.config.focusedSymbol ? [st.config.focusedSymbol] : []);
+  } else {
+    st.relevantSymbolSet = new Set((st.config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol));
+  }
+}
 
-function insertPrintSorted(print) {
-  if (recentPrints.length === 0 || print.timestamp >= recentPrints[0].timestamp) {
-    recentPrints.unshift(print);
+function isRelevantSymbol(st, sym) {
+  return Boolean(st && sym) && st.relevantSymbolSet.has(sym);
+}
+
+function insertPrintSorted(st, print) {
+  const arr = st.recentPrints;
+  if (arr.length === 0 || print.timestamp >= arr[0].timestamp) {
+    arr.unshift(print);
     return;
   }
-  if (print.timestamp <= recentPrints[recentPrints.length - 1].timestamp) {
-    recentPrints.push(print);
+  if (print.timestamp <= arr[arr.length - 1].timestamp) {
+    arr.push(print);
     return;
   }
   let lo = 0;
-  let hi = recentPrints.length - 1;
+  let hi = arr.length - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >>> 1;
-    if (recentPrints[mid].timestamp >= print.timestamp) {
+    if (arr[mid].timestamp >= print.timestamp) {
       lo = mid + 1;
     } else {
       hi = mid - 1;
     }
   }
-  recentPrints.splice(lo, 0, print);
+  arr.splice(lo, 0, print);
 }
 
-function passesThreshold(p) {
-  const metric = config.volumeBasis === 'volume' ? Number(p.dailyVol || 0) : Number(p.size || 0);
-  return metric >= getEffectiveRule(p.symbol, config).threshold;
+function passesThreshold(st, p) {
+  const metric = st.config.volumeBasis === 'volume' ? Number(p.dailyVol || 0) : Number(p.size || 0);
+  return metric >= getEffectiveRule(p.symbol, st.config).threshold;
 }
 
-function removePrintsWhere(predicate) {
+function removePrintsWhere(st, predicate) {
   let w = 0;
-  for (let r = 0; r < recentPrints.length; r++) {
-    const p = recentPrints[r];
+  const arr = st.recentPrints;
+  for (let r = 0; r < arr.length; r++) {
+    const p = arr[r];
     if (predicate(p)) {
-      seenServerIds.delete(p.id);
+      st.seenServerIds.delete(p.id);
     } else {
-      recentPrints[w++] = p;
+      arr[w++] = p;
     }
   }
-  recentPrints.length = w;
+  arr.length = w;
 }
 
-function enforceBufferCap() {
-  if (recentPrints.length <= MAX_BUFFER) return;
-  // First evict prints below the current volume threshold (they're hidden by default anyway)
-  removePrintsWhere(p => !passesThreshold(p));
-  // Then evict oldest, leaving 5% headroom so we don't compact on every print
+function enforceBufferCap(st) {
+  if (st.recentPrints.length <= MAX_BUFFER) return;
+  removePrintsWhere(st, p => !passesThreshold(st, p));
   const target = Math.floor(MAX_BUFFER * 0.95);
-  while (recentPrints.length > target) {
-    const removed = recentPrints.pop();
-    seenServerIds.delete(removed.id);
+  while (st.recentPrints.length > target) {
+    const removed = st.recentPrints.pop();
+    st.seenServerIds.delete(removed.id);
   }
 }
 
-function pruneToActiveTradingDay() {
-  if (recentPrints.length === 0) return;
-  const activeDay = recentPrints[0].dateStr;
-  if (!activeDay) return;
-
-  if (backfilledSessionDate && activeDay > backfilledSessionDate) {
-    // Rolled into a new US trading session day
-    backfilledMinThresh.clear();
-    cleanupOldPrintFiles(activeDay);
-  }
-  backfilledSessionDate = activeDay;
-
-  while (recentPrints.length > 0) {
-    const tail = recentPrints[recentPrints.length - 1];
-    if (tail.dateStr && tail.dateStr < activeDay) {
-      const removed = recentPrints.pop();
-      seenServerIds.delete(removed.id);
-    } else {
-      break;
-    }
-  }
-
-  enforceBufferCap();
+function printsFileFor(st, dateStr) {
+  return path.join(getUserDataDir(st.userId), `prints-${dateStr}.ndjson`);
 }
 
-// --- Day-file persistence (data/prints-YYYY-MM-DD.ndjson) so a restart keeps today's tape ---
-let printsStream = null;
-let printsStreamDate = '';
-
-function printsFileFor(dateStr) {
-  return path.join(DATA_DIR, `prints-${dateStr}.ndjson`);
-}
-
-function cleanupOldPrintFiles(todayStr) {
+function cleanupOldPrintFiles(st, todayStr) {
   try {
-    for (const name of fs.readdirSync(DATA_DIR)) {
+    const dir = getUserDataDir(st.userId);
+    for (const name of fs.readdirSync(dir)) {
       const m = PRINTS_FILE_RE.exec(name);
-      if (m && m[1] < todayStr) fs.unlinkSync(path.join(DATA_DIR, name));
+      if (m && m[1] < todayStr) fs.unlinkSync(path.join(dir, name));
     }
   } catch { /* ignore */ }
 }
 
-function persistPrint(print) {
+function pruneToActiveTradingDay(st) {
+  if (st.recentPrints.length === 0) return;
+  const activeDay = st.recentPrints[0].dateStr;
+  if (!activeDay) return;
+
+  if (st.backfilledSessionDate && activeDay > st.backfilledSessionDate) {
+    st.backfilledMinThresh.clear();
+    cleanupOldPrintFiles(st, activeDay);
+  }
+  st.backfilledSessionDate = activeDay;
+
+  while (st.recentPrints.length > 0) {
+    const tail = st.recentPrints[st.recentPrints.length - 1];
+    if (tail.dateStr && tail.dateStr < activeDay) {
+      const removed = st.recentPrints.pop();
+      st.seenServerIds.delete(removed.id);
+    } else {
+      break;
+    }
+  }
+  enforceBufferCap(st);
+}
+
+function persistPrint(st, print) {
   const sessionDate = print?.dateStr || currentSessionDate;
   if (!sessionDate) return;
   if (isDbEnabled()) {
-    queueDbPrint(print, sessionDate);
+    queueDbPrint(print, sessionDate, st.userId);
     return;
   }
   try {
-    if (!printsStream || printsStreamDate !== sessionDate) {
-      if (printsStream) printsStream.end();
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      printsStream = fs.createWriteStream(printsFileFor(sessionDate), { flags: 'a' });
-      printsStream.on('error', (err) => console.error('Print persistence error:', err.message));
-      printsStreamDate = sessionDate;
+    if (!st.printsStream || st.printsStreamDate !== sessionDate) {
+      if (st.printsStream) st.printsStream.end();
+      const dir = getUserDataDir(st.userId);
+      fs.mkdirSync(dir, { recursive: true });
+      st.printsStream = fs.createWriteStream(printsFileFor(st, sessionDate), { flags: 'a' });
+      st.printsStream.on('error', (err) => console.error('Print persistence error:', err.message));
+      st.printsStreamDate = sessionDate;
     }
-    printsStream.write(JSON.stringify(print) + '\n');
+    st.printsStream.write(JSON.stringify(print) + '\n');
   } catch (err) {
     console.error('Print persistence error:', err.message);
   }
 }
 
-function loadPersistedPrints() {
+function loadPersistedPrints(st) {
   const sessionDate = getActiveSessionDate(Date.now());
-  cleanupOldPrintFiles(sessionDate);
-  const file = printsFileFor(sessionDate);
+  cleanupOldPrintFiles(st, sessionDate);
+  const file = printsFileFor(st, sessionDate);
   if (!fs.existsSync(file)) return 0;
   let loaded = 0;
   const priceTs = {};
@@ -336,139 +393,118 @@ function loadPersistedPrints() {
       if (!line) continue;
       let p;
       try { p = JSON.parse(line); } catch { continue; }
-      if (!p || !p.id || p.dateStr !== sessionDate || seenServerIds.has(p.id)) continue;
-      seenServerIds.add(p.id);
+      if (!p || !p.id || p.dateStr !== sessionDate || st.seenServerIds.has(p.id)) continue;
+      st.seenServerIds.add(p.id);
       uwClient.rememberId(p.id);
-      if (!p.rh && alertTradeIds.has(p.id)) p.rh = alertTradeIds.get(p.id);
-      recentPrints.push(p);
+      if (!p.rh && st.alertTradeIds.has(p.id)) p.rh = st.alertTradeIds.get(p.id);
+      st.recentPrints.push(p);
       if (p.spot !== null && p.spot !== undefined && p.timestamp >= (priceTs[p.symbol] || 0)) {
-        livePrices[p.symbol] = p.spot;
+        st.livePrices[p.symbol] = p.spot;
         priceTs[p.symbol] = p.timestamp;
       }
       loaded++;
     }
-    recentPrints.sort((a, b) => b.timestamp - a.timestamp);
-    backfilledSessionDate = sessionDate;
-    enforceBufferCap();
+    st.recentPrints.sort((a, b) => b.timestamp - a.timestamp);
+    st.backfilledSessionDate = sessionDate;
+    enforceBufferCap(st);
   } catch (err) {
-    console.error('Failed to load persisted prints:', err.message);
+    console.error(`Failed to load persisted prints for ${st.userId}:`, err.message);
   }
   return loaded;
 }
 
-let relevantSymbolSet = new Set();
-
-function refreshRelevantSymbolSet() {
-  if (config.scope === 'symbol') {
-    relevantSymbolSet = new Set(config.focusedSymbol ? [config.focusedSymbol] : []);
-  } else {
-    relevantSymbolSet = new Set((config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol));
-  }
-}
-refreshRelevantSymbolSet();
-
-function isRelevantSymbol(sym) {
-  return Boolean(sym) && relevantSymbolSet.has(sym);
-}
-
-function recordPrint(print, { persist = true } = {}) {
-  if (!print || !print.id) return false;
-  if (config.feedPaused && print.source !== 'test-print') {
+function recordPrint(st, print, { persist = true } = {}) {
+  if (!st || !print || !print.id) return false;
+  if (globalFeed.feedPaused && print.source !== 'test-print') {
     return false;
   }
-  if (seenServerIds.has(print.id)) return false;
+  if (st.seenServerIds.has(print.id)) return false;
 
-  // Strict active sheet isolation: never record or store anything for off-sheet symbols in the background
-  if (!isRelevantSymbol(print.symbol) && print.source !== 'test-print') {
+  if (!isRelevantSymbol(st, print.symbol) && print.source !== 'test-print') {
     return false;
   }
 
-  // Only keep prints from the active ET trading session (09:25 ET to next trading day 09:25 ET)
   const activeSession = getActiveSessionDate(Date.now());
   if (print.dateStr && print.dateStr !== activeSession) {
     return false;
   }
 
-  // Ignore prints older than the already-established active trading session day
-  if (recentPrints.length > 0 && recentPrints[0].dateStr && print.dateStr && print.dateStr < recentPrints[0].dateStr) {
+  if (st.recentPrints.length > 0 && st.recentPrints[0].dateStr && print.dateStr && print.dateStr < st.recentPrints[0].dateStr) {
     return false;
   }
 
-  seenServerIds.add(print.id);
+  st.seenServerIds.add(print.id);
   uwClient.rememberId(print.id);
 
-  // Tag print if it was part of a known Repeated Hits flow alert
-  if (alertTradeIds.has(print.id)) {
-    print.rh = alertTradeIds.get(print.id);
+  let storedPrint = print;
+  if (st.alertTradeIds.has(print.id)) {
+    storedPrint = { ...print, rh: st.alertTradeIds.get(print.id) };
   }
 
-  // Update live spot price (only broadcast spot if relevant to user's watchlist/scope)
-  if (print.spot !== null && print.spot !== undefined) {
-    if (livePrices[print.symbol] === undefined || recentPrints.length === 0 || print.timestamp >= (recentPrints[0]?.timestamp || 0) - 60000) {
-      livePrices[print.symbol] = print.spot;
-      if (isRelevantSymbol(print.symbol)) {
-        pendingPrices[print.symbol] = print.spot;
+  if (storedPrint.spot !== null && storedPrint.spot !== undefined) {
+    if (st.livePrices[storedPrint.symbol] === undefined || st.recentPrints.length === 0 || storedPrint.timestamp >= (st.recentPrints[0]?.timestamp || 0) - 60000) {
+      st.livePrices[storedPrint.symbol] = storedPrint.spot;
+      if (isRelevantSymbol(st, storedPrint.symbol)) {
+        st.pendingPrices[storedPrint.symbol] = storedPrint.spot;
       }
     }
   }
 
-  insertPrintSorted(print);
-  pruneToActiveTradingDay();
+  insertPrintSorted(st, storedPrint);
+  pruneToActiveTradingDay(st);
 
-  // Persist real Unusual Whales prints only (never simulator / test prints)
-  if (persist && config.mode !== 'sim' && print.source !== 'test-print') {
-    persistPrint(print);
+  if (persist && globalFeed.mode !== 'sim' && storedPrint.source !== 'test-print') {
+    persistPrint(st, storedPrint);
   }
 
-  // Only broadcast prints matching the user's active watchlist or symbol scope
-  if (isRelevantSymbol(print.symbol) || print.source === 'test-print') {
-    pendingPrintBatch.push(print);
-    if (pendingPrintBatch.length >= 50) flushBatches();
+  if (isRelevantSymbol(st, storedPrint.symbol) || storedPrint.source === 'test-print') {
+    st.pendingPrintBatch.push(storedPrint);
+    if (st.pendingPrintBatch.length >= 50) flushBatches();
   }
   return true;
 }
 
 const ALERTS_FILE_RE = /^alerts-(\d{4}-\d{2}-\d{2})\.ndjson$/;
-let alertsStream = null;
-let alertsStreamDate = '';
 
-function alertsFileFor(dateStr) {
-  return path.join(DATA_DIR, `alerts-${dateStr}.ndjson`);
+function alertsFileFor(st, dateStr) {
+  return path.join(getUserDataDir(st.userId), `alerts-${dateStr}.ndjson`);
 }
 
-function cleanupOldAlertFiles(todayStr) {
+function cleanupOldAlertFiles(st, todayStr) {
   try {
-    for (const name of fs.readdirSync(DATA_DIR)) {
+    const dir = getUserDataDir(st.userId);
+    for (const name of fs.readdirSync(dir)) {
       const m = ALERTS_FILE_RE.exec(name);
-      if (m && m[1] < todayStr) fs.unlinkSync(path.join(DATA_DIR, name));
+      if (m && m[1] < todayStr) fs.unlinkSync(path.join(dir, name));
     }
   } catch { /* ignore */ }
 }
 
-function persistAlert(alert) {
+function persistAlert(st, alert) {
   const dateStr = alert.dateStr || getActiveSessionDate(alert.timestamp || Date.now());
   if (isDbEnabled()) {
-    queueDbAlert(alert, dateStr);
+    queueDbAlert(alert, dateStr, st.userId);
     return;
   }
   try {
-    if (!alertsStream || alertsStreamDate !== dateStr) {
-      if (alertsStream) alertsStream.end();
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      alertsStream = fs.createWriteStream(alertsFileFor(dateStr), { flags: 'a' });
-      alertsStream.on('error', (err) => console.error('Alert persistence error:', err.message));
-      alertsStreamDate = dateStr;
+    if (!st.alertsStream || st.alertsStreamDate !== dateStr) {
+      if (st.alertsStream) st.alertsStream.end();
+      const dir = getUserDataDir(st.userId);
+      fs.mkdirSync(dir, { recursive: true });
+      st.alertsStream = fs.createWriteStream(alertsFileFor(st, dateStr), { flags: 'a' });
+      st.alertsStream.on('error', (err) => console.error('Alert persistence error:', err.message));
+      st.alertsStreamDate = dateStr;
     }
-    alertsStream.write(JSON.stringify(alert) + '\n');
+    st.alertsStream.write(JSON.stringify(alert) + '\n');
   } catch (err) {
     console.error('Alert persistence error:', err.message);
   }
 }
 
-function loadPersistedAlerts() {
+function loadPersistedAlerts(st) {
   const sessionDate = getActiveSessionDate(Date.now());
-  cleanupOldAlertFiles(sessionDate);
-  const file = alertsFileFor(sessionDate);
+  cleanupOldAlertFiles(st, sessionDate);
+  const file = alertsFileFor(st, sessionDate);
   if (!fs.existsSync(file)) return 0;
   let loaded = 0;
   try {
@@ -477,39 +513,51 @@ function loadPersistedAlerts() {
       if (!line) continue;
       let a;
       try { a = JSON.parse(line); } catch { continue; }
-      if (!a || !a.id || seenAlertIds.has(a.id)) continue;
+      if (!a || !a.id || st.seenAlertIds.has(a.id)) continue;
       if (a.dateStr && a.dateStr !== sessionDate) continue;
-      seenAlertIds.add(a.id);
+      st.seenAlertIds.add(a.id);
       uwClient.rememberId(a.id);
-      recentAlerts.push(a);
+      st.recentAlerts.push(a);
+      if (Array.isArray(a.tradeIds)) {
+        const rhInfo = {
+          alertId: a.id,
+          symbol: a.symbol,
+          ruleName: a.ruleName,
+          rhType: a.rhType,
+          totalPremium: a.premium,
+          tradeCount: a.tradeCount,
+          timestamp: a.timestamp
+        };
+        for (const tid of a.tradeIds) st.alertTradeIds.set(tid, rhInfo);
+      }
       loaded++;
     }
-    recentAlerts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-    if (recentAlerts.length > 500) recentAlerts.length = 500;
+    st.recentAlerts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    if (st.recentAlerts.length > 500) st.recentAlerts.length = 500;
   } catch (err) {
-    console.error('Failed to load persisted alerts:', err.message);
+    console.error(`Failed to load persisted alerts for ${st.userId}:`, err.message);
   }
   return loaded;
 }
 
-function recordAlert(alert, { broadcastAlert = true, persist = true } = {}) {
-  if (!alert || !alert.symbol) return false;
-  if (!isRelevantSymbol(alert.symbol)) return false;
+function recordAlert(st, alert, { broadcastAlert = true, persist = true } = {}) {
+  if (!st || !alert || !alert.symbol) return false;
+  if (!isRelevantSymbol(st, alert.symbol)) return false;
   const aid = alert.id || `rh:${alert.symbol}:${alert.optionChain}:${alert.timestamp}`;
-  if (seenAlertIds.has(aid)) return false;
-  seenAlertIds.add(aid);
+  if (st.seenAlertIds.has(aid)) return false;
+  st.seenAlertIds.add(aid);
   uwClient.rememberId(aid);
-  if (seenAlertIds.size > 5000) {
-    const firstKey = seenAlertIds.keys().next().value;
-    seenAlertIds.delete(firstKey);
+  if (st.seenAlertIds.size > 5000) {
+    const firstKey = st.seenAlertIds.keys().next().value;
+    st.seenAlertIds.delete(firstKey);
   }
 
-  recentAlerts.unshift(alert);
-  recentAlerts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-  if (recentAlerts.length > 500) recentAlerts.pop();
+  st.recentAlerts.unshift(alert);
+  st.recentAlerts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  if (st.recentAlerts.length > 500) st.recentAlerts.pop();
 
-  if (persist && config.mode !== 'sim') {
-    persistAlert(alert);
+  if (persist && globalFeed.mode !== 'sim') {
+    persistAlert(st, alert);
   }
 
   if (Array.isArray(alert.tradeIds) && alert.tradeIds.length > 0) {
@@ -523,12 +571,12 @@ function recordAlert(alert, { broadcastAlert = true, persist = true } = {}) {
         tradeCount: alert.tradeCount,
         timestamp: alert.timestamp
       };
-      alertTradeIds.set(tid, rhInfo);
-      if (alertTradeIds.size > 20000) {
-        const firstKey = alertTradeIds.keys().next().value;
-        alertTradeIds.delete(firstKey);
+      st.alertTradeIds.set(tid, rhInfo);
+      if (st.alertTradeIds.size > 20000) {
+        const firstKey = st.alertTradeIds.keys().next().value;
+        st.alertTradeIds.delete(firstKey);
       }
-      const existing = recentPrints.find(p => p.id === tid);
+      const existing = st.recentPrints.find(p => p.id === tid);
       if (existing) {
         existing.rh = rhInfo;
       }
@@ -536,7 +584,7 @@ function recordAlert(alert, { broadcastAlert = true, persist = true } = {}) {
   }
 
   if (broadcastAlert) {
-    broadcast({
+    broadcastToUser(st.userId, {
       type: 'alert',
       alert,
       matchedTradeIds: alert.tradeIds || []
@@ -545,18 +593,18 @@ function recordAlert(alert, { broadcastAlert = true, persist = true } = {}) {
   return true;
 }
 
-async function backfillAlerts() {
-  if (config.feedPaused || config.mode === 'sim' || !uwClient.getStatus().hasApiKey) {
+async function backfillAlerts(st) {
+  if (!st || globalFeed.feedPaused || globalFeed.mode === 'sim' || !uwClient.getStatus().hasApiKey) {
     return 0;
   }
   try {
     const alerts = await uwClient.getFlowAlerts({
-      symbols: getDesiredSymbols(),
+      symbols: getDesiredSymbols(st),
       limit: 200
     });
     let added = 0;
     for (const a of alerts) {
-      if (recordAlert(a, { broadcastAlert: true, persist: true })) added++;
+      if (recordAlert(st, a, { broadcastAlert: true, persist: true })) added++;
     }
     return added;
   } catch (err) {
@@ -565,14 +613,14 @@ async function backfillAlerts() {
   }
 }
 
-function getFilteredAlerts() {
-  const desired = new Set(getDesiredSymbols());
-  return recentAlerts.filter(a => desired.has(a.symbol)).slice(0, 150);
+function getFilteredAlerts(st) {
+  const desired = new Set(getDesiredSymbols(st));
+  return st.recentAlerts.filter(a => desired.has(a.symbol)).slice(0, 150);
 }
 
 function recordNews(item, { broadcastItem = true } = {}) {
   if (!item || !item.id || !item.headline) return false;
-  if (config.feedPaused) return false;
+  if (globalFeed.feedPaused) return false;
   if (seenNewsIds.has(item.id)) return false;
 
   seenNewsIds.add(item.id);
@@ -591,29 +639,24 @@ function recordNews(item, { broadcastItem = true } = {}) {
   return true;
 }
 
-function getFilteredLivePrices() {
-  const desired = new Set(getDesiredSymbols());
+function getFilteredLivePrices(st) {
+  const desired = new Set(getDesiredSymbols(st));
   const out = {};
   for (const sym of desired) {
-    if (livePrices[sym] !== undefined) out[sym] = livePrices[sym];
+    if (st.livePrices[sym] !== undefined) out[sym] = st.livePrices[sym];
   }
   return out;
 }
 
-/**
- * Compute per-symbol { last, chg, totVol } across ALL prints in recentPrints for today
- * so the left Watchlist dock populates every symbol even when init prints are capped.
- */
-function getSymbolStats() {
-  const desired = new Set(getDesiredSymbols());
+function getSymbolStats(st) {
+  const desired = new Set(getDesiredSymbols(st));
   const symContracts = {};
   const symPrintVol = {};
   const symEarliest = {};
   const symLatest = {};
 
-  // recentPrints is sorted newest -> oldest; iterate oldest -> newest
-  for (let i = recentPrints.length - 1; i >= 0; i--) {
-    const p = recentPrints[i];
+  for (let i = st.recentPrints.length - 1; i >= 0; i--) {
+    const p = st.recentPrints[i];
     if (!p || !p.symbol || !desired.has(p.symbol)) continue;
     const s = p.symbol;
 
@@ -649,15 +692,15 @@ function getSymbolStats() {
     if (!totVol && symPrintVol[s]) totVol = symPrintVol[s];
 
     let last = null;
-    if (livePrices[s] !== undefined) {
-      last = typeof livePrices[s] === 'object' ? Number(livePrices[s].price) : Number(livePrices[s]);
+    if (st.livePrices[s] !== undefined) {
+      last = typeof st.livePrices[s] === 'object' ? Number(st.livePrices[s].price) : Number(st.livePrices[s]);
     } else if (symLatest[s] !== undefined) {
       last = symLatest[s];
     }
 
     let chg = null;
-    if (livePrices[s] && typeof livePrices[s] === 'object' && livePrices[s].change !== undefined) {
-      chg = Number(livePrices[s].change);
+    if (st.livePrices[s] && typeof st.livePrices[s] === 'object' && st.livePrices[s].change !== undefined) {
+      chg = Number(st.livePrices[s].change);
     } else if (last !== null && symEarliest[s] !== undefined) {
       chg = Number((last - symEarliest[s]).toFixed(2));
     }
@@ -669,26 +712,20 @@ function getSymbolStats() {
   return out;
 }
 
-/**
- * Build the init payload for a browser: strictly prints for the user's active sheet
- * (meeting threshold first, then dimmed) capped at 2,000 prints.
- */
-function getInitPrints() {
-  const activeSymbols = new Set(getDesiredSymbols());
+function getInitPrints(st) {
+  const activeSymbols = new Set(getDesiredSymbols(st));
   const out = [];
   const seenIds = new Set();
 
-  // 1. In active sheet and passes volume threshold
-  for (const p of recentPrints) {
-    if (activeSymbols.has(p.symbol) && passesThreshold(p)) {
+  for (const p of st.recentPrints) {
+    if (activeSymbols.has(p.symbol) && passesThreshold(st, p)) {
       out.push(p);
       seenIds.add(p.id);
       if (out.length >= 400) break;
     }
   }
 
-  // 2. In active sheet below volume threshold (for dimmed toggle)
-  for (const p of recentPrints) {
+  for (const p of st.recentPrints) {
     if (activeSymbols.has(p.symbol) && !seenIds.has(p.id)) {
       out.push(p);
       seenIds.add(p.id);
@@ -701,19 +738,19 @@ function getInitPrints() {
 }
 
 const WS_INIT_CAP = 300;
-function getWsInitPrints() {
+function getWsInitPrints(st) {
   const out = [];
-  const activeSymbols = new Set(getDesiredSymbols());
+  const activeSymbols = new Set(getDesiredSymbols(st));
 
-  for (const p of recentPrints) {
-    if (activeSymbols.has(p.symbol) && passesThreshold(p)) {
+  for (const p of st.recentPrints) {
+    if (activeSymbols.has(p.symbol) && passesThreshold(st, p)) {
       out.push(p);
       if (out.length >= WS_INIT_CAP) return out;
     }
   }
 
   if (out.length < WS_INIT_CAP) {
-    for (const p of recentPrints) {
+    for (const p of st.recentPrints) {
       if (activeSymbols.has(p.symbol) && !out.some(x => x.id === p.id)) {
         out.push(p);
         if (out.length >= WS_INIT_CAP) return out;
@@ -724,21 +761,33 @@ function getWsInitPrints() {
   return out;
 }
 
-// Wire Unusual Whales live client
 if (process.env.UW_API_KEY) {
   uwClient.setApiKey(process.env.UW_API_KEY);
 }
 
-function getDesiredSymbols() {
-  if (config.scope === 'symbol') {
-    return config.focusedSymbol ? [config.focusedSymbol] : [];
+function getDesiredSymbols(st) {
+  if (!st) return [];
+  if (st.config.scope === 'symbol') {
+    return st.config.focusedSymbol ? [st.config.focusedSymbol] : [];
   }
-  return (config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol);
+  return (st.config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol);
+}
+
+function getAllDesiredSymbols() {
+  const union = new Set();
+  for (const st of userStates.values()) {
+    for (const sym of getDesiredSymbols(st)) {
+      union.add(sym);
+    }
+  }
+  return Array.from(union);
 }
 
 function syncUwConfig() {
-  refreshRelevantSymbolSet();
-  if (config.feedPaused) {
+  for (const st of userStates.values()) {
+    refreshRelevantSymbolSet(st);
+  }
+  if (globalFeed.feedPaused) {
     uwClient.pause();
     clearTimeout(simTimer);
     return;
@@ -747,79 +796,82 @@ function syncUwConfig() {
     uwClient.resume();
   }
   uwClient.configure({
-    mode: config.mode,
-    wsChannelMode: config.wsChannelMode,
-    scope: config.scope,
-    symbols: getDesiredSymbols(),
-    restPollIntervalMs: config.restPollIntervalMs
+    mode: globalFeed.mode,
+    wsChannelMode: globalFeed.wsChannelMode,
+    scope: 'watchlist',
+    symbols: getAllDesiredSymbols(),
+    restPollIntervalMs: globalFeed.restPollIntervalMs
   });
-  if (config.mode === 'sim') {
+  if (globalFeed.mode === 'sim') {
     runSimLoop();
   }
 }
 
-/**
- * Backfill recent option trades (default: last `backfillLookbackMinutes`, current ET day only)
- * for active symbols. `lookbackMs` overrides the window (used for restart/reconnect gap fills).
- */
-async function ensureDayBackfill({ symbols = null, force = false, lookbackMs = null } = {}) {
-  if (config.feedPaused || config.mode === 'sim' || !uwClient.getStatus().hasApiKey) {
+async function ensureDayBackfill(st, { symbols = null, force = false, lookbackMs = null } = {}) {
+  if (!st || globalFeed.feedPaused || globalFeed.mode === 'sim' || !uwClient.getStatus().hasApiKey) {
     return { fetched: 0, added: 0 };
   }
 
   const candidates = Array.isArray(symbols) && symbols.length > 0
     ? Array.from(new Set(symbols.map(sanitizeSymbol).filter(Boolean)))
-    : getDesiredSymbols();
+    : getDesiredSymbols(st);
 
   const toFetch = candidates.filter(sym => {
-    if (backfillInFlight.has(sym)) return false;
+    if (st.backfillInFlight.has(sym)) return false;
     if (force) return true;
-    const neededThresh = getEffectiveRule(sym, config).threshold;
-    if (!backfilledMinThresh.has(sym)) return true;
-    return neededThresh < backfilledMinThresh.get(sym);
+    const neededThresh = getEffectiveRule(sym, st.config).threshold;
+    if (!st.backfilledMinThresh.has(sym)) return true;
+    return neededThresh < st.backfilledMinThresh.get(sym);
   });
 
   if (toFetch.length === 0) return { fetched: 0, added: 0 };
-  for (const sym of toFetch) backfillInFlight.add(sym);
+  for (const sym of toFetch) st.backfillInFlight.add(sym);
 
   try {
-    const defaultLookbackMs = Math.max(1, Number(config.backfillLookbackMinutes) || 30) * 60000;
+    const defaultLookbackMs = Math.max(1, Number(st.config.backfillLookbackMinutes) || 30) * 60000;
     const rows = await uwClient.backfill({
       symbols: toFetch,
       source: 'day-trades',
-      getSymbolThreshold: (sym) => getEffectiveRule(sym, config).threshold,
-      volumeBasis: config.volumeBasis,
+      getSymbolThreshold: (sym) => getEffectiveRule(sym, st.config).threshold,
+      volumeBasis: st.config.volumeBasis,
       lookbackMs: Number.isFinite(lookbackMs) && lookbackMs > 0 ? lookbackMs : defaultLookbackMs
     });
 
     for (const sym of toFetch) {
-      const thresh = getEffectiveRule(sym, config).threshold;
-      const prev = backfilledMinThresh.get(sym);
-      backfilledMinThresh.set(sym, prev !== undefined ? Math.min(prev, thresh) : thresh);
+      const thresh = getEffectiveRule(sym, st.config).threshold;
+      const prev = st.backfilledMinThresh.get(sym);
+      st.backfilledMinThresh.set(sym, prev !== undefined ? Math.min(prev, thresh) : thresh);
     }
 
-    // Record newest -> oldest; recordPrint binary-inserts into exact timestamp descending order
     let added = 0;
     for (const p of rows) {
-      if (recordPrint(p)) added++;
+      if (recordPrint(st, p)) added++;
     }
     flushBatches();
-    backfillAlerts().catch(() => {});
+    backfillAlerts(st).catch(() => {});
     return { fetched: rows.length, added };
   } catch (err) {
     console.error('Day backfill error:', err.message);
     return { fetched: 0, added: 0, error: err.message };
   } finally {
-    for (const sym of toFetch) backfillInFlight.delete(sym);
+    for (const sym of toFetch) st.backfillInFlight.delete(sym);
   }
 }
 
 uwClient.on('print', (print) => {
-  recordPrint(print);
+  for (const st of userStates.values()) {
+    if (isRelevantSymbol(st, print.symbol)) {
+      recordPrint(st, print);
+    }
+  }
 });
 
 uwClient.on('alert', (alert) => {
-  recordAlert(alert);
+  for (const st of userStates.values()) {
+    if (isRelevantSymbol(st, alert.symbol)) {
+      recordAlert(st, alert);
+    }
+  }
 });
 
 uwClient.on('news', (item) => {
@@ -827,10 +879,12 @@ uwClient.on('news', (item) => {
 });
 
 uwClient.on('price', ({ symbol, price }) => {
-  if (!isRelevantSymbol(symbol)) return;
-  livePrices[symbol] = price;
-  pendingPrices[symbol] = price;
-  if (config.mode === 'sim') {
+  for (const st of userStates.values()) {
+    if (!isRelevantSymbol(st, symbol)) continue;
+    st.livePrices[symbol] = price;
+    st.pendingPrices[symbol] = price;
+  }
+  if (globalFeed.mode === 'sim') {
     simulator.livePrices[symbol] = price;
   }
 });
@@ -839,77 +893,156 @@ uwClient.on('status', () => {
   broadcast({ type: 'status', status: getServerUwStatus() });
 });
 
-// After a live-feed dropout, fetch only the missed window (plus a small overlap) during market hours
 uwClient.on('reconnected', ({ disconnectedAt }) => {
-  if (!disconnectedAt || config.feedPaused) return;
+  if (!disconnectedAt || globalFeed.feedPaused) return;
   if (!isOptionsMarketOpen()) {
     console.log('Live feed reconnected outside market hours — skipping REST gap-fill');
     return;
   }
   const gapMs = Math.min(Date.now() - disconnectedAt + 10000, 30 * 60000);
   console.log(`Live feed reconnected — gap-filling ${Math.round(gapMs / 1000)}s of missed trades`);
-  ensureDayBackfill({ force: true, lookbackMs: gapMs }).catch(() => {});
+  for (const st of userStates.values()) {
+    ensureDayBackfill(st, { force: true, lookbackMs: gapMs }).catch(() => {});
+  }
 });
 
-// Simulator loop (only active when config.mode === 'sim')
 let simTimer = null;
 function runSimLoop() {
   clearTimeout(simTimer);
-  if (config.feedPaused) return;
+  if (globalFeed.feedPaused) return;
   simTimer = setTimeout(() => {
-    if (config.mode === 'sim' && !config.feedPaused) {
-      if (Math.random() < 0.15) {
-        const cluster = simulator.generateRepeatedHitsCluster(config);
-        for (const p of cluster.prints) {
-          recordPrint(p);
+    if (globalFeed.mode === 'sim' && !globalFeed.feedPaused) {
+      for (const st of userStates.values()) {
+        if (Math.random() < 0.15) {
+          const cluster = simulator.generateRepeatedHitsCluster(st.config);
+          for (const p of cluster.prints) {
+            recordPrint(st, p);
+          }
+          recordAlert(st, cluster.alert);
+        } else {
+          const p = simulator.generatePrint(st.config);
+          recordPrint(st, p);
         }
-        recordAlert(cluster.alert);
-      } else {
-        const p = simulator.generatePrint(config);
-        recordPrint(p);
       }
     }
-    if (!config.feedPaused) runSimLoop();
+    if (!globalFeed.feedPaused) runSimLoop();
   }, 650 + Math.random() * 550);
 }
 
-function seedSimulatedPrintsForSymbols(symbols, countPerSym = 8) {
-  if (config.mode !== 'sim' || !Array.isArray(symbols) || symbols.length === 0) return;
+function seedSimulatedPrintsForSymbols(st, symbols, countPerSym = 8) {
+  if (globalFeed.mode !== 'sim' || !st || !Array.isArray(symbols) || symbols.length === 0) return;
   const now = Date.now();
   let step = 0;
   for (const sym of symbols) {
     const clean = sanitizeSymbol(sym);
     if (!clean) continue;
-    const existingCnt = recentPrints.filter(x => x.symbol === clean).length;
+    const existingCnt = st.recentPrints.filter(x => x.symbol === clean).length;
     const needed = Math.max(0, countPerSym - existingCnt);
     for (let i = needed; i >= 1; i--) {
       step++;
-      const p = simulator.generatePrint(config, { symbol: clean });
+      const p = simulator.generatePrint(st.config, { symbol: clean });
       p.source = 'uw:option_trades';
       p.timestamp = now - step * 45000;
       p.timeStr = formatTimeMs(p.timestamp);
       p.dateStr = formatDateIso(p.timestamp);
-      recordPrint(p);
+      recordPrint(st, p);
     }
   }
 }
 
-// Seed initial simulated ticks across the day only when starting in sim mode
-if (config.mode === 'sim') {
-  const now = Date.now();
-  const activeToday = formatDateIso(now);
-  for (let i = 60; i >= 1; i--) {
-    const p = simulator.generatePrint(config);
-    const ts = now - i * 180000 - Math.floor(Math.random() * 30000);
-    if (formatDateIso(ts) !== activeToday) continue;
-    p.timestamp = ts;
-    p.timeStr = formatTimeMs(ts);
-    p.dateStr = formatDateIso(ts);
-    insertPrintSorted(p);
-    seenServerIds.add(p.id);
-    livePrices[p.symbol] = p.spot;
+async function restoreUserSession(st) {
+  let loadedAlerts = 0;
+  let loaded = 0;
+  if (isDbEnabled()) {
+    const alerts = await loadDbAlerts(currentSessionDate, 500, st.userId);
+    for (const a of alerts) {
+      if (!a || !a.id || st.seenAlertIds.has(a.id)) continue;
+      st.seenAlertIds.add(a.id);
+      uwClient.rememberId(a.id);
+      st.recentAlerts.push(a);
+      if (Array.isArray(a.tradeIds)) {
+        const rhInfo = {
+          alertId: a.id,
+          symbol: a.symbol,
+          ruleName: a.ruleName,
+          rhType: a.rhType,
+          totalPremium: a.premium,
+          tradeCount: a.tradeCount,
+          timestamp: a.timestamp
+        };
+        for (const tid of a.tradeIds) st.alertTradeIds.set(tid, rhInfo);
+      }
+      loadedAlerts++;
+    }
+    st.recentAlerts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+    const prints = await loadDbPrints(currentSessionDate, MAX_BUFFER, st.userId);
+    const priceTs = {};
+    for (const p of prints) {
+      if (!p || !p.id || st.seenServerIds.has(p.id)) continue;
+      st.seenServerIds.add(p.id);
+      uwClient.rememberId(p.id);
+      if (!p.rh && st.alertTradeIds.has(p.id)) p.rh = st.alertTradeIds.get(p.id);
+      st.recentPrints.push(p);
+      if (p.spot !== null && p.spot !== undefined && p.timestamp >= (priceTs[p.symbol] || 0)) {
+        st.livePrices[p.symbol] = p.spot;
+        priceTs[p.symbol] = p.timestamp;
+      }
+      loaded++;
+    }
+    st.recentPrints.sort((a, b) => b.timestamp - a.timestamp);
+    st.backfilledSessionDate = currentSessionDate;
+    enforceBufferCap(st);
+  } else {
+    loadedAlerts = loadPersistedAlerts(st);
+    loaded = loadPersistedPrints(st);
   }
-  pendingPrintBatch = [];
+  return { loadedAlerts, loaded };
+}
+
+async function getOrCreateUserState(userId) {
+  const uid = String(userId || 'default');
+  if (userStates.has(uid)) return userStates.get(uid);
+
+  let cfg = isDbEnabled() ? await loadDbConfig(uid) : null;
+  if (!cfg) cfg = loadConfig(uid);
+
+  if (!cfg && uid !== 'default' && userStates.size === 0) {
+    // Inherit legacy 'default' watchlists/scans for the very first user
+    const legacyDb = isDbEnabled() ? await loadDbConfig('default') : null;
+    const legacyDisk = loadConfig('default');
+    cfg = legacyDb || legacyDisk || null;
+  }
+
+  cfg = cfg ? normalizeConfigObject(cfg) : structuredClone(DEFAULT_CONFIG);
+  cfg.mode = globalFeed.mode;
+  cfg.wsChannelMode = globalFeed.wsChannelMode;
+  cfg.feedPaused = globalFeed.feedPaused;
+
+  const st = createEmptyUserState(uid, cfg);
+  userStates.set(uid, st);
+  saveConfig(st.config, uid);
+
+  if (globalFeed.mode === 'sim') {
+    const now = Date.now();
+    const activeToday = formatDateIso(now);
+    for (let i = 60; i >= 1; i--) {
+      const p = simulator.generatePrint(st.config);
+      const ts = now - i * 180000 - Math.floor(Math.random() * 30000);
+      if (formatDateIso(ts) !== activeToday) continue;
+      p.timestamp = ts;
+      p.timeStr = formatTimeMs(ts);
+      p.dateStr = formatDateIso(ts);
+      insertPrintSorted(st, p);
+      st.seenServerIds.add(p.id);
+      st.livePrices[p.symbol] = p.spot;
+    }
+  } else {
+    await restoreUserSession(st);
+  }
+
+  syncUwConfig();
+  return st;
 }
 
 // HTTP Helpers
@@ -960,20 +1093,129 @@ function readJsonBody(req) {
   });
 }
 
+function isSecureRequest(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  return proto === 'https' || Boolean(req.socket?.encrypted);
+}
+
+async function getRequestUser(req) {
+  if (process.env.DISABLE_AUTH === 'true') {
+    return { id: 'dev', username: 'dev', displayName: 'dev' };
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const token = cookies[SESSION_COOKIE_NAME];
+  if (!token) return null;
+  return findUserBySessionToken(token);
+}
+
 // HTTP Server
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
 
   try {
+    // Public auth endpoints
+    if (pathname === '/api/auth/me' && req.method === 'GET') {
+      const [user, usersCount] = await Promise.all([getRequestUser(req), getUsersCount()]);
+      return sendJson(res, 200, {
+        authenticated: Boolean(user),
+        user,
+        usersCount,
+        maxUsers: MAX_USERS,
+        canRegister: usersCount < MAX_USERS
+      });
+    }
+
+    if (pathname === '/api/auth/register' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const username = sanitizeUsername(body.username);
+      if (!username) {
+        return sendJson(res, 400, { error: 'Username must be 3–32 characters (letters, numbers, _, ., -).' });
+      }
+      const password = String(body.password || '');
+      if (password.length < 6) {
+        return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
+      }
+      const passwordHash = hashPassword(password);
+      try {
+        const user = await createUser({
+          id: crypto.randomUUID(),
+          username,
+          displayName: String(body.username || username).trim(),
+          passwordHash,
+          maxUsers: MAX_USERS
+        });
+        const token = generateSessionToken();
+        await createUserSession({ token, userId: user.id, expiresAt: Date.now() + SESSION_TTL_MS });
+        res.setHeader('Set-Cookie', buildSessionCookie(token, { secure: isSecureRequest(req) }));
+        return sendJson(res, 201, { ok: true, user });
+      } catch (err) {
+        if (err.code === 'MAX_USERS_REACHED') return sendJson(res, 403, { error: err.message });
+        if (err.code === 'USERNAME_TAKEN') return sendJson(res, 409, { error: err.message });
+        return sendJson(res, 400, { error: err.message || 'Registration failed.' });
+      }
+    }
+
+    if (pathname === '/api/auth/login' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const username = sanitizeUsername(body.username);
+      const password = String(body.password || '');
+      if (!username || !password) {
+        return sendJson(res, 400, { error: 'Username and password are required.' });
+      }
+      const found = await findUserByUsername(username);
+      if (!found || !verifyPassword(password, found.passwordHash)) {
+        return sendJson(res, 401, { error: 'Invalid username or password.' });
+      }
+      const token = generateSessionToken();
+      await createUserSession({ token, userId: found.id, expiresAt: Date.now() + SESSION_TTL_MS });
+      res.setHeader('Set-Cookie', buildSessionCookie(token, { secure: isSecureRequest(req) }));
+      return sendJson(res, 200, {
+        ok: true,
+        user: { id: found.id, username: found.username, displayName: found.displayName }
+      });
+    }
+
+    if (pathname === '/api/auth/logout' && req.method === 'POST') {
+      const cookies = parseCookies(req.headers.cookie);
+      const token = cookies[SESSION_COOKIE_NAME];
+      if (token) await deleteUserSession(token);
+      res.setHeader('Set-Cookie', clearSessionCookie({ secure: isSecureRequest(req) }));
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === '/login') {
+      res.writeHead(302, { Location: '/login.html', 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+
+    const isPublicStatic = pathname === '/login.html' || pathname === '/favicon.ico';
+    let reqUser = null;
+    if (!isPublicStatic) {
+      reqUser = await getRequestUser(req);
+      if (!reqUser) {
+        if (pathname.startsWith('/api/')) {
+          return sendJson(res, 401, { error: 'Authentication required' });
+        }
+        res.writeHead(302, { Location: '/login.html', 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
+    }
+
+    const st = (reqUser && pathname.startsWith('/api/'))
+      ? await getOrCreateUserState(reqUser.id)
+      : null;
+
     if (pathname === '/api/state' && req.method === 'GET') {
       return sendJson(res, 200, {
-        config,
+        config: st.config,
         status: getServerUwStatus(),
-        prices: getFilteredLivePrices(),
-        symbolStats: getSymbolStats(),
-        prints: getInitPrints(),
-        alerts: getFilteredAlerts()
+        prices: getFilteredLivePrices(st),
+        symbolStats: getSymbolStats(st),
+        prints: getInitPrints(st),
+        alerts: getFilteredAlerts(st)
       }, req);
     }
 
@@ -985,12 +1227,12 @@ const server = http.createServer(async (req, res) => {
       }
       const forceRefresh = url.searchParams.get('refresh') === '1';
       try {
-        const snapshot = (uwClient.getStatus().hasApiKey && config.mode !== 'sim')
+        const snapshot = (uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim')
           ? await uwClient.getStockSnapshot(sym, { forceRefresh })
           : simulator.getStockSnapshot(sym);
         if (snapshot && Number.isFinite(snapshot.last)) {
-          livePrices[sym] = snapshot.last;
-          simulator.setLivePrices(livePrices);
+          st.livePrices[sym] = snapshot.last;
+          simulator.setLivePrices(st.livePrices);
         }
         return sendJson(res, 200, { ok: true, quote: snapshot }, req);
       } catch (err) {
@@ -1006,7 +1248,7 @@ const server = http.createServer(async (req, res) => {
       }
       const forceRefresh = url.searchParams.get('refresh') === '1';
       try {
-        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
         const data = useLive
           ? await uwClient.getFundamentals(sym, { forceRefresh })
           : simulator.getFundamentals(sym);
@@ -1024,14 +1266,14 @@ const server = http.createServer(async (req, res) => {
       }
       const forceRefresh = url.searchParams.get('refresh') === '1';
       try {
-        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
         const data = useLive
           ? await uwClient.getOptionExpiries(sym, { forceRefresh })
           : simulator.getOptionExpiries(sym);
         return sendJson(res, 200, {
           ok: true,
           ...data,
-          spot: Number.isFinite(livePrices[sym]) ? livePrices[sym] : null
+          spot: Number.isFinite(st.livePrices[sym]) ? st.livePrices[sym] : null
         }, req);
       } catch (err) {
         return sendJson(res, 500, { error: err.message || `Failed to load expirations for ${sym}` });
@@ -1047,14 +1289,14 @@ const server = http.createServer(async (req, res) => {
       }
       const forceRefresh = url.searchParams.get('refresh') === '1';
       try {
-        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
         const data = useLive
           ? await uwClient.getOptionChainExpiry(sym, expiry, { forceRefresh })
           : simulator.getOptionChainExpiry(sym, expiry);
         return sendJson(res, 200, {
           ok: true,
           ...data,
-          spot: Number.isFinite(livePrices[sym]) ? livePrices[sym] : null
+          spot: Number.isFinite(st.livePrices[sym]) ? st.livePrices[sym] : null
         }, req);
       } catch (err) {
         return sendJson(res, 500, { error: err.message || `Failed to load chain for ${sym} ${expiry}` });
@@ -1070,7 +1312,7 @@ const server = http.createServer(async (req, res) => {
       const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 250));
       const forceRefresh = url.searchParams.get('refresh') === '1';
       try {
-        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
         const data = useLive
           ? await uwClient.getOptionContractFlow(optionSymbol, { limit, forceRefresh })
           : simulator.getOptionContractFlow(optionSymbol, { limit });
@@ -1091,7 +1333,7 @@ const server = http.createServer(async (req, res) => {
       const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 500));
       const forceRefresh = url.searchParams.get('refresh') === '1';
       try {
-        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
         const data = useLive
           ? await uwClient.getTimeAndSales(sym, { optionSymbol, date, limit, forceRefresh })
           : simulator.getTimeAndSales(sym, { optionSymbol, date, limit });
@@ -1117,12 +1359,12 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Symbol is required when scope=symbol' });
       }
 
-      const portfolioTickers = (config.portfolio || [])
+      const portfolioTickers = (st.config.portfolio || [])
         .filter(p => p.enabled !== false)
         .map(p => p.symbol);
 
       try {
-        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
         const data = useLive
           ? await uwClient.getNewsHeadlines({
               scope,
@@ -1188,7 +1430,7 @@ const server = http.createServer(async (req, res) => {
       const terms = termsParam.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
       const forceRefresh = url.searchParams.get('refresh') === '1';
       try {
-        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
         const data = useLive
           ? await uwClient.getVolHistory(sym, { range, terms, forceRefresh })
           : simulator.getVolHistory(sym, { range, terms });
@@ -1201,7 +1443,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/scanner/stocks' && req.method === 'GET') {
       const forceRefresh = url.searchParams.get('refresh') === '1';
       try {
-        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
         const data = useLive
           ? await uwClient.getStockScreener({ forceRefresh })
           : simulator.getStockScreener();
@@ -1212,7 +1454,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/poll' && req.method === 'GET') {
-      if (config.feedPaused) {
+      if (globalFeed.feedPaused) {
         return sendJson(res, 200, {
           status: getServerUwStatus(),
           prices: {},
@@ -1222,24 +1464,25 @@ const server = http.createServer(async (req, res) => {
       }
       const since = Number(url.searchParams.get('since')) || 0;
       const prints = [];
-      for (const p of recentPrints) {
-        if (p.timestamp <= since) break; // recentPrints is sorted newest -> oldest
-        if (isRelevantSymbol(p.symbol) || p.source === 'test-print') {
+      for (const p of st.recentPrints) {
+        if (p.timestamp <= since) break;
+        if (isRelevantSymbol(st, p.symbol) || p.source === 'test-print') {
           prints.push(p);
           if (prints.length >= 100) break;
         }
       }
       return sendJson(res, 200, {
         status: getServerUwStatus(),
-        prices: getFilteredLivePrices(),
+        prices: getFilteredLivePrices(st),
         prints,
-        alerts: getFilteredAlerts()
+        alerts: getFilteredAlerts(st)
       }, req);
     }
 
     if (pathname === '/api/feed/pause' && req.method === 'POST') {
-      config.feedPaused = true;
-      saveConfig(config);
+      globalFeed.feedPaused = true;
+      st.config.feedPaused = true;
+      saveConfig(st.config, st.userId);
       syncUwConfig();
       const status = getServerUwStatus();
       broadcast({ type: 'feed_paused', paused: true, status });
@@ -1247,8 +1490,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/feed/resume' && req.method === 'POST') {
-      config.feedPaused = false;
-      saveConfig(config);
+      globalFeed.feedPaused = false;
+      st.config.feedPaused = false;
+      saveConfig(st.config, st.userId);
       syncUwConfig();
       const status = getServerUwStatus();
       broadcast({ type: 'feed_paused', paused: false, status });
@@ -1256,21 +1500,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/feed/toggle' && req.method === 'POST') {
-      config.feedPaused = !config.feedPaused;
-      saveConfig(config);
+      globalFeed.feedPaused = !globalFeed.feedPaused;
+      st.config.feedPaused = globalFeed.feedPaused;
+      saveConfig(st.config, st.userId);
       syncUwConfig();
       const status = getServerUwStatus();
-      broadcast({ type: 'feed_paused', paused: config.feedPaused, status });
-      return sendJson(res, 200, { ok: true, paused: config.feedPaused, status }, req);
+      broadcast({ type: 'feed_paused', paused: globalFeed.feedPaused, status });
+      return sendJson(res, 200, { ok: true, paused: globalFeed.feedPaused, status }, req);
     }
 
     if (pathname === '/api/config' && req.method === 'PUT') {
       const body = await readJsonBody(req);
-      const next = { ...config };
-      const prevWatchlistId = config.activeWatchlistId;
-      const prevFocused = config.focusedSymbol;
-      const prevScope = config.scope;
-      const prevSymbols = (config.portfolio || []).map(p => p.symbol).join(',');
+      const next = { ...st.config };
+      const prevWatchlistId = st.config.activeWatchlistId;
+      const prevFocused = st.config.focusedSymbol;
+      const prevScope = st.config.scope;
+      const prevSymbols = (st.config.portfolio || []).map(p => p.symbol).join(',');
 
       if (body.defaultVolume !== undefined) {
         next.defaultVolume = Math.max(0, Math.floor(Number(body.defaultVolume) || 0));
@@ -1286,15 +1531,19 @@ const server = http.createServer(async (req, res) => {
       }
       if (body.wsChannelMode && ['option_trades', 'flow-alerts', 'both'].includes(body.wsChannelMode)) {
         next.wsChannelMode = body.wsChannelMode;
+        globalFeed.wsChannelMode = body.wsChannelMode;
       }
       if (body.mode && ['ws', 'rest', 'sim'].includes(body.mode)) {
         next.mode = body.mode;
+        globalFeed.mode = body.mode;
       }
       if (body.feedPaused !== undefined) {
         next.feedPaused = Boolean(body.feedPaused);
+        globalFeed.feedPaused = next.feedPaused;
       }
       if (body.restPollIntervalMs !== undefined) {
         next.restPollIntervalMs = Math.min(60000, Math.max(2000, Math.round(Number(body.restPollIntervalMs) || 5000)));
+        globalFeed.restPollIntervalMs = next.restPollIntervalMs;
       }
 
       if (Array.isArray(body.watchlists)) {
@@ -1327,30 +1576,30 @@ const server = http.createServer(async (req, res) => {
         next.customScans = sanitizeCustomScans(body.customScans);
       }
 
-      config = next;
-      saveConfig(config);
+      st.config = next;
+      saveConfig(st.config, st.userId);
       syncUwConfig();
 
-      if (config.mode === 'sim') {
-        if (config.scope === 'symbol' && config.focusedSymbol && config.focusedSymbol !== prevFocused) {
-          seedSimulatedPrintsForSymbols([config.focusedSymbol], 8);
+      if (globalFeed.mode === 'sim') {
+        if (st.config.scope === 'symbol' && st.config.focusedSymbol && st.config.focusedSymbol !== prevFocused) {
+          seedSimulatedPrintsForSymbols(st, [st.config.focusedSymbol], 8);
           flushBatches();
-        } else if (config.activeWatchlistId !== prevWatchlistId) {
-          const activeSyms = config.portfolio.filter(p => p.enabled !== false).map(p => p.symbol);
-          seedSimulatedPrintsForSymbols(activeSyms.slice(0, 8), 5);
+        } else if (st.config.activeWatchlistId !== prevWatchlistId) {
+          const activeSyms = st.config.portfolio.filter(p => p.enabled !== false).map(p => p.symbol);
+          seedSimulatedPrintsForSymbols(st, activeSyms.slice(0, 8), 5);
           flushBatches();
         }
       } else {
-        const currentSymbols = (config.portfolio || []).map(p => p.symbol).join(',');
-        const symbolsChanged = config.activeWatchlistId !== prevWatchlistId ||
-          config.focusedSymbol !== prevFocused ||
-          config.scope !== prevScope ||
+        const currentSymbols = (st.config.portfolio || []).map(p => p.symbol).join(',');
+        const symbolsChanged = st.config.activeWatchlistId !== prevWatchlistId ||
+          st.config.focusedSymbol !== prevFocused ||
+          st.config.scope !== prevScope ||
           currentSymbols !== prevSymbols;
-        ensureDayBackfill({ force: symbolsChanged }).catch(() => {});
+        ensureDayBackfill(st, { force: symbolsChanged }).catch(() => {});
       }
 
-      broadcast({ type: 'config', config, status: getServerUwStatus() });
-      return sendJson(res, 200, { config, status: getServerUwStatus() });
+      broadcastToUser(st.userId, { type: 'config', config: st.config, status: getServerUwStatus() });
+      return sendJson(res, 200, { config: st.config, status: getServerUwStatus() });
     }
 
     if (pathname === '/api/credentials' && req.method === 'POST') {
@@ -1363,33 +1612,35 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (body.connectMode && ['ws', 'rest'].includes(body.connectMode) && key) {
-        config = { ...config, mode: body.connectMode };
-        saveConfig(config);
+        globalFeed.mode = body.connectMode;
+        st.config = { ...st.config, mode: body.connectMode };
+        saveConfig(st.config, st.userId);
         syncUwConfig();
-      } else if (key && config.mode === 'sim') {
-        config = { ...config, mode: 'ws' };
-        saveConfig(config);
+      } else if (key && globalFeed.mode === 'sim') {
+        globalFeed.mode = 'ws';
+        st.config = { ...st.config, mode: 'ws' };
+        saveConfig(st.config, st.userId);
         syncUwConfig();
       } else {
         uwClient.reconnectNow();
       }
 
-      ensureDayBackfill({ force: true }).catch(() => {});
-      broadcast({ type: 'config', config, status: uwClient.getStatus() });
-      return sendJson(res, 200, { ok: true, config, status: uwClient.getStatus() });
+      ensureDayBackfill(st, { force: true }).catch(() => {});
+      broadcastToUser(st.userId, { type: 'config', config: st.config, status: uwClient.getStatus() });
+      return sendJson(res, 200, { ok: true, config: st.config, status: uwClient.getStatus() });
     }
 
     if (pathname === '/api/reconnect' && req.method === 'POST') {
       uwClient.reconnectNow();
-      ensureDayBackfill().catch(() => {});
+      ensureDayBackfill(st).catch(() => {});
       return sendJson(res, 200, { ok: true, status: uwClient.getStatus() });
     }
 
     if (pathname === '/api/backfill' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      const activeSymbols = config.portfolio.filter(p => p.enabled !== false).map(p => p.symbol);
-      const defaultTargets = (config.scope === 'symbol' && config.focusedSymbol)
-        ? [config.focusedSymbol]
+      const activeSymbols = st.config.portfolio.filter(p => p.enabled !== false).map(p => p.symbol);
+      const defaultTargets = (st.config.scope === 'symbol' && st.config.focusedSymbol)
+        ? [st.config.focusedSymbol]
         : activeSymbols;
       const targetSymbols = Array.isArray(body.symbols) && body.symbols.length > 0
         ? body.symbols.map(sanitizeSymbol).filter(Boolean)
@@ -1399,7 +1650,7 @@ const server = http.createServer(async (req, res) => {
         ? Math.min(480, Math.max(1, rawMins)) * 60000
         : null;
 
-      const { fetched, added, error } = await ensureDayBackfill({
+      const { fetched, added, error } = await ensureDayBackfill(st, {
         symbols: targetSymbols,
         force: true,
         lookbackMs
@@ -1412,43 +1663,42 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/test-print' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      const p = simulator.generatePrint(config, {
+      const p = simulator.generatePrint(st.config, {
         symbol: body.symbol,
         type: body.type,
         size: body.size,
         exec: body.exec
       });
-      recordPrint(p);
+      recordPrint(st, p);
       flushBatches();
       return sendJson(res, 200, { ok: true, print: p });
     }
 
     if (pathname === '/api/test-cluster' && req.method === 'POST') {
-      const cluster = simulator.generateRepeatedHitsCluster(config);
+      const cluster = simulator.generateRepeatedHitsCluster(st.config);
       for (const p of cluster.prints) {
-        recordPrint(p);
+        recordPrint(st, p);
       }
-      recordAlert(cluster.alert);
+      recordAlert(st, cluster.alert);
       flushBatches();
       return sendJson(res, 200, { ok: true, cluster });
     }
 
     if (pathname === '/api/clear' && req.method === 'POST') {
       const activeSession = getActiveSessionDate(Date.now());
-      recentPrints.length = 0;
-      pendingPrintBatch.length = 0;
-      seenServerIds.clear();
-      uwClient.seenIds.clear();
-      backfilledMinThresh.clear();
+      st.recentPrints.length = 0;
+      st.pendingPrintBatch.length = 0;
+      st.seenServerIds.clear();
+      st.backfilledMinThresh.clear();
       if (isDbEnabled()) {
-        clearDbSessionPrints(activeSession).catch(() => {});
+        clearDbSessionPrints(activeSession, st.userId).catch(() => {});
       }
       try {
-        if (printsStream) { printsStream.end(); printsStream = null; printsStreamDate = ''; }
-        const sessionFile = printsFileFor(activeSession);
+        if (st.printsStream) { st.printsStream.end(); st.printsStream = null; st.printsStreamDate = ''; }
+        const sessionFile = printsFileFor(st, activeSession);
         if (fs.existsSync(sessionFile)) fs.truncateSync(sessionFile, 0);
       } catch { /* ignore */ }
-      broadcast({ type: 'clear' });
+      broadcastToUser(st.userId, { type: 'clear' });
       return sendJson(res, 200, { ok: true });
     }
 
@@ -1474,8 +1724,29 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// Browser WebSocket Fan-Out Server
-const wss = new WebSocketServer({ server, path: '/stream' });
+// Browser WebSocket Fan-Out Server (authenticated via session cookie)
+const wss = new WebSocketServer({ noServer: true });
+
+server.on('upgrade', async (req, socket, head) => {
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if (url.pathname !== '/stream') {
+      socket.destroy();
+      return;
+    }
+    const user = await getRequestUser(req);
+    if (!user) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req, user);
+    });
+  } catch {
+    socket.destroy();
+  }
+});
 
 function broadcast(payload) {
   if (!wss || wss.clients.size === 0) return;
@@ -1491,39 +1762,62 @@ function broadcast(payload) {
   }
 }
 
-function flushBatches() {
-  if (pendingPrintBatch.length > 0) {
-    const batch = pendingPrintBatch;
-    pendingPrintBatch = [];
-    broadcast({ type: 'prints', prints: batch });
+function broadcastToUser(userId, payload) {
+  if (!wss || wss.clients.size === 0) return;
+  const uid = String(userId);
+  const msg = JSON.stringify(payload);
+  for (const client of wss.clients) {
+    if (client.readyState === 1 && client.userId === uid) {
+      if (client.bufferedAmount > 256 * 1024) {
+        try { client.terminate(); } catch {}
+        continue;
+      }
+      client.send(msg);
+    }
   }
-  if (Object.keys(pendingPrices).length > 0) {
-    const prices = pendingPrices;
-    pendingPrices = {};
-    broadcast({ type: 'prices', prices });
+}
+
+function flushBatches() {
+  for (const st of userStates.values()) {
+    if (st.pendingPrintBatch.length > 0) {
+      const batch = st.pendingPrintBatch;
+      st.pendingPrintBatch = [];
+      broadcastToUser(st.userId, { type: 'prints', prints: batch });
+    }
+    if (Object.keys(st.pendingPrices).length > 0) {
+      const prices = st.pendingPrices;
+      st.pendingPrices = {};
+      broadcastToUser(st.userId, { type: 'prices', prices });
+    }
   }
 }
 
 setInterval(flushBatches, 20);
 
-// Periodic status heartbeat (updates msgs/sec in UI)
 setInterval(() => {
   if (wss.clients.size > 0) {
-    broadcast({ type: 'status', status: uwClient.getStatus() });
+    broadcast({ type: 'status', status: getServerUwStatus() });
   }
 }, 2000);
 
-wss.on('connection', (ws) => {
-  ws.send(JSON.stringify({
-    type: 'init',
-    config,
-    status: uwClient.getStatus(),
-    prices: getFilteredLivePrices(),
-    symbolStats: getSymbolStats(),
-    prints: getWsInitPrints(),
-    alerts: getFilteredAlerts(),
-    news: recentNews.slice(0, 80)
-  }));
+wss.on('connection', async (ws, req, user) => {
+  ws.userId = String(user?.id || 'default');
+  try {
+    const st = await getOrCreateUserState(ws.userId);
+    if (ws.readyState !== 1) return;
+    ws.send(JSON.stringify({
+      type: 'init',
+      config: st.config,
+      status: getServerUwStatus(),
+      prices: getFilteredLivePrices(st),
+      symbolStats: getSymbolStats(st),
+      prints: getWsInitPrints(st),
+      alerts: getFilteredAlerts(st),
+      news: recentNews.slice(0, 80)
+    }));
+  } catch (err) {
+    console.error('WS init error:', err.message);
+  }
 });
 
 let currentSessionDate = getActiveSessionDate(Date.now());
@@ -1532,19 +1826,21 @@ function checkSessionRollover() {
   if (nextSession === currentSessionDate) return;
   console.log(`Trading session rolled over (${currentSessionDate} -> ${nextSession} at 09:25 ET) — clearing previous session tape & alerts`);
   currentSessionDate = nextSession;
-  backfilledSessionDate = nextSession;
-  recentPrints.length = 0;
-  recentAlerts.length = 0;
-  seenServerIds.clear();
-  seenAlertIds.clear();
-  alertTradeIds.clear();
-  backfilledMinThresh.clear();
-  pendingPrintBatch = [];
-  pendingPrices = {};
-  if (printsStream) { try { printsStream.end(); } catch {} printsStream = null; printsStreamDate = ''; }
-  if (alertsStream) { try { alertsStream.end(); } catch {} alertsStream = null; alertsStreamDate = ''; }
-  cleanupOldPrintFiles(nextSession);
-  cleanupOldAlertFiles(nextSession);
+  for (const st of userStates.values()) {
+    st.backfilledSessionDate = nextSession;
+    st.recentPrints.length = 0;
+    st.recentAlerts.length = 0;
+    st.seenServerIds.clear();
+    st.seenAlertIds.clear();
+    st.alertTradeIds.clear();
+    st.backfilledMinThresh.clear();
+    st.pendingPrintBatch = [];
+    st.pendingPrices = {};
+    if (st.printsStream) { try { st.printsStream.end(); } catch {} st.printsStream = null; st.printsStreamDate = ''; }
+    if (st.alertsStream) { try { st.alertsStream.end(); } catch {} st.alertsStream = null; st.alertsStreamDate = ''; }
+    cleanupOldPrintFiles(st, nextSession);
+    cleanupOldAlertFiles(st, nextSession);
+  }
   if (isDbEnabled()) {
     cleanupDbSessions(nextSession).catch(() => {});
   }
@@ -1552,104 +1848,46 @@ function checkSessionRollover() {
 }
 setInterval(checkSessionRollover, 30000);
 
-async function restoreFromPostgres() {
-  await cleanupDbSessions(currentSessionDate);
-  const alerts = await loadDbAlerts(currentSessionDate, 500);
-  let loadedAlerts = 0;
-  for (const a of alerts) {
-    if (!a || !a.id || seenAlertIds.has(a.id)) continue;
-    seenAlertIds.add(a.id);
-    uwClient.rememberId(a.id);
-    recentAlerts.push(a);
-    if (Array.isArray(a.tradeIds)) {
-      const rhInfo = {
-        alertId: a.id,
-        symbol: a.symbol,
-        ruleName: a.ruleName,
-        rhType: a.rhType,
-        totalPremium: a.premium,
-        tradeCount: a.tradeCount,
-        timestamp: a.timestamp
-      };
-      for (const tid of a.tradeIds) {
-        alertTradeIds.set(tid, rhInfo);
-      }
-    }
-    loadedAlerts++;
-  }
-  recentAlerts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-
-  const prints = await loadDbPrints(currentSessionDate, MAX_BUFFER);
-  let loadedPrints = 0;
-  const priceTs = {};
-  for (const p of prints) {
-    if (!p || !p.id || seenServerIds.has(p.id)) continue;
-    seenServerIds.add(p.id);
-    uwClient.rememberId(p.id);
-    if (!p.rh && alertTradeIds.has(p.id)) p.rh = alertTradeIds.get(p.id);
-    recentPrints.push(p);
-    if (p.spot !== null && p.spot !== undefined && p.timestamp >= (priceTs[p.symbol] || 0)) {
-      livePrices[p.symbol] = p.spot;
-      priceTs[p.symbol] = p.timestamp;
-    }
-    loadedPrints++;
-  }
-  recentPrints.sort((a, b) => b.timestamp - a.timestamp);
-  backfilledSessionDate = currentSessionDate;
-  enforceBufferCap();
-  return { loadedAlerts, loadedPrints };
-}
-
 async function bootstrap() {
   await initDb();
   if (isDbEnabled()) {
-    const dbCfg = await loadDbConfig();
-    if (dbCfg) {
-      config = normalizeConfigObject(dbCfg);
-      refreshRelevantSymbolSet();
-    } else {
-      await saveDbConfig(config);
+    await cleanupDbSessions(currentSessionDate);
+  }
+
+  const users = await listUsers();
+  if (users.length > 0) {
+    for (const u of users) {
+      await getOrCreateUserState(u.id);
     }
+  } else if (process.env.DISABLE_AUTH === 'true') {
+    await getOrCreateUserState('default');
   }
 
   syncUwConfig();
-  if (config.mode !== 'sim') {
-    let loadedAlerts = 0;
-    let loaded = 0;
-    if (isDbEnabled()) {
-      const restored = await restoreFromPostgres();
-      loadedAlerts = restored.loadedAlerts;
-      loaded = restored.loadedPrints;
-    } else {
-      loadedAlerts = loadPersistedAlerts();
-      loaded = loadPersistedPrints();
-    }
-
-    if (loadedAlerts > 0) {
-      console.log(`Restored ${loadedAlerts.toLocaleString()} Repeated Hits alerts from session ${currentSessionDate}`);
-    }
+  if (globalFeed.mode !== 'sim') {
     const marketOpen = isOptionsMarketOpen();
-    if (loaded > 0 && recentPrints.length > 0) {
-      const gapMs = Date.now() - recentPrints[0].timestamp + 10000;
-      if (marketOpen && gapMs >= 120000) {
-        const cappedMs = Math.min(gapMs, (Number(config.backfillLookbackMinutes) || 30) * 60000);
-        console.log(`Restored ${loaded.toLocaleString()} prints from session ${currentSessionDate}; gap-filling ${Math.round(cappedMs / 1000)}s`);
-        ensureDayBackfill({ lookbackMs: cappedMs, force: true }).catch(() => {});
-      } else {
-        console.log(`Restored ${loaded.toLocaleString()} prints from session ${currentSessionDate} (${marketOpen ? 'live gap <2m' : 'outside market hours'} — skipping REST backfill)`);
+    for (const st of userStates.values()) {
+      const loaded = st.recentPrints.length;
+      if (loaded > 0) {
+        const gapMs = Date.now() - st.recentPrints[0].timestamp + 10000;
+        if (marketOpen && gapMs >= 120000) {
+          const cappedMs = Math.min(gapMs, (Number(st.config.backfillLookbackMinutes) || 30) * 60000);
+          console.log(`User ${st.userId}: restored ${loaded.toLocaleString()} prints; gap-filling ${Math.round(cappedMs / 1000)}s`);
+          ensureDayBackfill(st, { lookbackMs: cappedMs, force: true }).catch(() => {});
+        } else {
+          console.log(`User ${st.userId}: restored ${loaded.toLocaleString()} prints (${marketOpen ? 'live gap <2m' : 'outside market hours'} — skipping REST backfill)`);
+        }
+      } else if (marketOpen) {
+        ensureDayBackfill(st, { force: true }).catch(() => {});
+        backfillAlerts(st).catch(() => {});
       }
-    } else if (marketOpen) {
-      ensureDayBackfill({ force: true }).catch(() => {});
-      backfillAlerts().catch(() => {});
-    } else {
-      console.log(`Outside market hours (${currentSessionDate}) with no cached prints — skipping automatic REST backfill`);
     }
   }
   runSimLoop();
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Options Ticker listening on http://localhost:${PORT}`);
-    console.log(`Feed mode: ${config.mode} | API Key configured: ${Boolean(process.env.UW_API_KEY)} | Storage: ${isDbEnabled() ? 'PostgreSQL' : 'Local disk'}`);
+    console.log(`Feed mode: ${globalFeed.mode} | API Key configured: ${Boolean(process.env.UW_API_KEY)} | Storage: ${isDbEnabled() ? 'PostgreSQL' : 'Local disk'} | Users: ${users.length}/${MAX_USERS}`);
   });
 }
 
