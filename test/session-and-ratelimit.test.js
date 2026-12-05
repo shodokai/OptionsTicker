@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getActiveSessionDate, isOptionsMarketOpen } from '../lib/normalizer.js';
+import { getActiveSessionDate, isOptionsMarketOpen, getEtSessionEndMs, getEtClockParts } from '../lib/normalizer.js';
 import { UnusualWhalesClient } from '../lib/uwClient.js';
+
+test('getEtSessionEndMs resolves 16:20 ET in both EST and EDT', () => {
+  const estEnd = getEtSessionEndMs('2025-12-05');
+  assert.equal(getEtClockParts(estEnd).minutesOfDay, 16 * 60 + 20);
+  const edtEnd = getEtSessionEndMs('2025-07-03');
+  assert.equal(getEtClockParts(edtEnd).minutesOfDay, 16 * 60 + 20);
+});
 
 test('getActiveSessionDate keeps Friday session through weekend until Monday 09:25 ET', () => {
   // Friday Dec 5, 2025 16:30 ET (21:30 UTC)
