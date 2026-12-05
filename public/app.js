@@ -1121,6 +1121,7 @@
     optColsSearch: $('opt-cols-search'),
     optColsChecklist: $('opt-cols-checklist'),
     btnBackfill: $('btn-backfill'),
+    backfillWindow: $('backfill-window'),
     btnTestPrint: $('btn-test-print'),
     btnSound: $('btn-sound'),
     btnStatus: $('btn-status'),
@@ -4171,38 +4172,40 @@
   async function triggerBackfill() {
     if (!uwStatus.hasApiKey) {
       openUwModal();
-      showToast('Enter your Unusual Whales API token to backfill the last hour of trades');
+      showToast('Enter your Unusual Whales API token to backfill trades');
       return;
     }
+    const mins = Math.max(1, Number(els.backfillWindow?.value || 30));
+    const label = mins >= 390 ? 'Day' : (mins >= 60 ? `${mins / 60}h` : `${mins}m`);
     const emptyBtn = document.getElementById('btn-empty-backfill');
     els.btnBackfill.disabled = true;
-    els.btnBackfill.textContent = '↻ Loading 1h...';
+    els.btnBackfill.textContent = `↻ Loading ${label}...`;
     if (emptyBtn) {
       emptyBtn.disabled = true;
-      emptyBtn.textContent = '↻ Loading 1h...';
+      emptyBtn.textContent = `↻ Loading ${label}...`;
     }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
 
     try {
       const symbols = isSymbolScope() && serverConfig.focusedSymbol ? [serverConfig.focusedSymbol] : undefined;
       const res = await fetch('/api/backfill', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'day-trades', symbols }),
+        body: JSON.stringify({ source: 'day-trades', symbols, lookbackMinutes: mins }),
         signal: controller.signal
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Backfill failed');
       await loadInitialStateFromHttp();
-      showToast(`Backfilled ${data.added.toLocaleString()} new prints (${data.fetched.toLocaleString()} scanned from the last hour)`);
+      showToast(`Backfilled ${data.added.toLocaleString()} new prints (${data.fetched.toLocaleString()} scanned from ${label})`);
     } catch (err) {
       showToast(err.name === 'AbortError' ? 'Backfill request timed out — please try again.' : err.message);
     } finally {
       clearTimeout(timeoutId);
       els.btnBackfill.disabled = false;
-      els.btnBackfill.textContent = '↻ Backfill 1h';
+      els.btnBackfill.textContent = '↻ Backfill';
       if (emptyBtn) {
         emptyBtn.disabled = false;
         emptyBtn.textContent = '↻ Backfill REST';

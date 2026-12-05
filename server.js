@@ -8,12 +8,29 @@ import { WebSocketServer } from 'ws';
 import { UnusualWhalesClient } from './lib/uwClient.js';
 import { FlowSimulator } from './lib/simulator.js';
 import {
+  initDb,
+  isDbEnabled,
+  loadDbConfig,
+  saveDbConfig,
+  queueDbPrint,
+  queueDbAlert,
+  loadDbPrints,
+  loadDbAlerts,
+  clearDbSessionPrints,
+  cleanupDbSessions,
+  closeDb
+} from './lib/db.js';
+import {
   sanitizeSymbol,
   sanitizePortfolio,
   normalizeWatchlistsState,
   getEffectiveRule,
   formatTimeMs,
-  formatDateIso
+  formatDateIso,
+  getActiveSessionDate,
+  isOptionsMarketOpen,
+  getEtClockParts,
+  isUsMarketTradingDay
 } from './lib/normalizer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,7 +80,7 @@ const DEFAULT_CONFIG = {
   feedPaused: false,
   mode: process.env.DEFAULT_FEED_MODE || (process.env.UW_API_KEY ? 'ws' : 'sim'),
   restPollIntervalMs: 5000,
-  backfillLookbackMinutes: 60, // REST backfill window (current ET day only) to conserve UW API quota
+  backfillLookbackMinutes: 30, // REST backfill window (active ET session) to conserve UW API quota
   activeWatchlistId: 'wl_main',
   watchlists: [
     {
@@ -99,31 +116,36 @@ function sanitizeCustomScans(list) {
     }));
 }
 
+function normalizeConfigObject(raw) {
+  if (!raw || typeof raw !== 'object') return structuredClone(DEFAULT_CONFIG);
+  const wlState = normalizeWatchlistsState({
+    watchlists: raw.watchlists,
+    activeWatchlistId: raw.activeWatchlistId,
+    fallbackPortfolio: Array.isArray(raw.portfolio) ? raw.portfolio : DEFAULT_PORTFOLIO
+  });
+  const normalizedScope = raw.scope === 'symbol' ? 'symbol' : 'watchlist';
+  const focusedSymbol = sanitizeSymbol(raw.focusedSymbol || '');
+  const wsChannelMode = ['both', 'flow-alerts', 'option_trades'].includes(raw.wsChannelMode) ? raw.wsChannelMode : 'both';
+  const feedPaused = Boolean(raw.feedPaused);
+  return {
+    ...structuredClone(DEFAULT_CONFIG),
+    ...raw,
+    scope: normalizedScope,
+    focusedSymbol,
+    wsChannelMode,
+    feedPaused,
+    watchlists: wlState.watchlists,
+    activeWatchlistId: wlState.activeWatchlistId,
+    portfolio: wlState.portfolio,
+    customScans: sanitizeCustomScans(raw.customScans)
+  };
+}
+
 function loadConfig() {
   try {
     if (!fs.existsSync(PORTFOLIO_FILE)) return structuredClone(DEFAULT_CONFIG);
     const raw = JSON.parse(fs.readFileSync(PORTFOLIO_FILE, 'utf8'));
-    const wlState = normalizeWatchlistsState({
-      watchlists: raw.watchlists,
-      activeWatchlistId: raw.activeWatchlistId,
-      fallbackPortfolio: Array.isArray(raw.portfolio) ? raw.portfolio : DEFAULT_PORTFOLIO
-    });
-    const normalizedScope = raw.scope === 'symbol' ? 'symbol' : 'watchlist';
-    const focusedSymbol = sanitizeSymbol(raw.focusedSymbol || '');
-    const wsChannelMode = ['both', 'flow-alerts', 'option_trades'].includes(raw.wsChannelMode) ? raw.wsChannelMode : 'both';
-    const feedPaused = Boolean(raw.feedPaused);
-    return {
-      ...structuredClone(DEFAULT_CONFIG),
-      ...raw,
-      scope: normalizedScope,
-      focusedSymbol,
-      wsChannelMode,
-      feedPaused,
-      watchlists: wlState.watchlists,
-      activeWatchlistId: wlState.activeWatchlistId,
-      portfolio: wlState.portfolio,
-      customScans: sanitizeCustomScans(raw.customScans)
-    };
+    return normalizeConfigObject(raw);
   } catch {
     return structuredClone(DEFAULT_CONFIG);
   }
@@ -131,10 +153,11 @@ function loadConfig() {
 
 function getServerUwStatus() {
   const st = uwClient.getStatus();
+  const storage = isDbEnabled() ? 'postgres' : 'disk';
   if (config.feedPaused) {
-    return { ...st, status: 'paused', feedPaused: true, msgsPerSec: 0 };
+    return { ...st, status: 'paused', feedPaused: true, msgsPerSec: 0, storage };
   }
-  return { ...st, feedPaused: false };
+  return { ...st, feedPaused: false, storage };
 }
 
 function saveConfig(cfg) {
@@ -143,6 +166,9 @@ function saveConfig(cfg) {
     fs.writeFileSync(PORTFOLIO_FILE, JSON.stringify(cfg, null, 2), 'utf8');
   } catch (err) {
     console.error('Failed to save portfolio.json:', err.message);
+  }
+  if (isDbEnabled()) {
+    saveDbConfig(cfg).catch(() => {});
   }
 }
 
@@ -277,14 +303,19 @@ function cleanupOldPrintFiles(todayStr) {
 }
 
 function persistPrint(print) {
-  if (!print.dateStr) return;
+  const sessionDate = print?.dateStr || currentSessionDate;
+  if (!sessionDate) return;
+  if (isDbEnabled()) {
+    queueDbPrint(print, sessionDate);
+    return;
+  }
   try {
-    if (!printsStream || printsStreamDate !== print.dateStr) {
+    if (!printsStream || printsStreamDate !== sessionDate) {
       if (printsStream) printsStream.end();
       fs.mkdirSync(DATA_DIR, { recursive: true });
-      printsStream = fs.createWriteStream(printsFileFor(print.dateStr), { flags: 'a' });
+      printsStream = fs.createWriteStream(printsFileFor(sessionDate), { flags: 'a' });
       printsStream.on('error', (err) => console.error('Print persistence error:', err.message));
-      printsStreamDate = print.dateStr;
+      printsStreamDate = sessionDate;
     }
     printsStream.write(JSON.stringify(print) + '\n');
   } catch (err) {
@@ -293,9 +324,9 @@ function persistPrint(print) {
 }
 
 function loadPersistedPrints() {
-  const today = formatDateIso(Date.now());
-  cleanupOldPrintFiles(today);
-  const file = printsFileFor(today);
+  const sessionDate = getActiveSessionDate(Date.now());
+  cleanupOldPrintFiles(sessionDate);
+  const file = printsFileFor(sessionDate);
   if (!fs.existsSync(file)) return 0;
   let loaded = 0;
   const priceTs = {};
@@ -305,9 +336,10 @@ function loadPersistedPrints() {
       if (!line) continue;
       let p;
       try { p = JSON.parse(line); } catch { continue; }
-      if (!p || !p.id || p.dateStr !== today || seenServerIds.has(p.id)) continue;
+      if (!p || !p.id || p.dateStr !== sessionDate || seenServerIds.has(p.id)) continue;
       seenServerIds.add(p.id);
       uwClient.rememberId(p.id);
+      if (!p.rh && alertTradeIds.has(p.id)) p.rh = alertTradeIds.get(p.id);
       recentPrints.push(p);
       if (p.spot !== null && p.spot !== undefined && p.timestamp >= (priceTs[p.symbol] || 0)) {
         livePrices[p.symbol] = p.spot;
@@ -316,7 +348,7 @@ function loadPersistedPrints() {
       loaded++;
     }
     recentPrints.sort((a, b) => b.timestamp - a.timestamp);
-    backfilledSessionDate = today;
+    backfilledSessionDate = sessionDate;
     enforceBufferCap();
   } catch (err) {
     console.error('Failed to load persisted prints:', err.message);
@@ -351,8 +383,9 @@ function recordPrint(print, { persist = true } = {}) {
     return false;
   }
 
-  // Only keep prints from the current US/Eastern trading day
-  if (print.dateStr && print.dateStr !== formatDateIso(Date.now())) {
+  // Only keep prints from the active ET trading session (09:25 ET to next trading day 09:25 ET)
+  const activeSession = getActiveSessionDate(Date.now());
+  if (print.dateStr && print.dateStr !== activeSession) {
     return false;
   }
 
@@ -413,7 +446,11 @@ function cleanupOldAlertFiles(todayStr) {
 }
 
 function persistAlert(alert) {
-  const dateStr = alert.dateStr || formatDateIso(alert.timestamp || Date.now());
+  const dateStr = alert.dateStr || getActiveSessionDate(alert.timestamp || Date.now());
+  if (isDbEnabled()) {
+    queueDbAlert(alert, dateStr);
+    return;
+  }
   try {
     if (!alertsStream || alertsStreamDate !== dateStr) {
       if (alertsStream) alertsStream.end();
@@ -429,9 +466,9 @@ function persistAlert(alert) {
 }
 
 function loadPersistedAlerts() {
-  const today = formatDateIso(Date.now());
-  cleanupOldAlertFiles(today);
-  const file = alertsFileFor(today);
+  const sessionDate = getActiveSessionDate(Date.now());
+  cleanupOldAlertFiles(sessionDate);
+  const file = alertsFileFor(sessionDate);
   if (!fs.existsSync(file)) return 0;
   let loaded = 0;
   try {
@@ -441,7 +478,7 @@ function loadPersistedAlerts() {
       let a;
       try { a = JSON.parse(line); } catch { continue; }
       if (!a || !a.id || seenAlertIds.has(a.id)) continue;
-      if (a.dateStr && a.dateStr !== today) continue;
+      if (a.dateStr && a.dateStr !== sessionDate) continue;
       seenAlertIds.add(a.id);
       uwClient.rememberId(a.id);
       recentAlerts.push(a);
@@ -746,7 +783,7 @@ async function ensureDayBackfill({ symbols = null, force = false, lookbackMs = n
   for (const sym of toFetch) backfillInFlight.add(sym);
 
   try {
-    const defaultLookbackMs = Math.max(1, Number(config.backfillLookbackMinutes) || 60) * 60000;
+    const defaultLookbackMs = Math.max(1, Number(config.backfillLookbackMinutes) || 30) * 60000;
     const rows = await uwClient.backfill({
       symbols: toFetch,
       source: 'day-trades',
@@ -802,10 +839,14 @@ uwClient.on('status', () => {
   broadcast({ type: 'status', status: getServerUwStatus() });
 });
 
-// After a live-feed dropout, fetch only the missed window (plus a small overlap) for active symbols
+// After a live-feed dropout, fetch only the missed window (plus a small overlap) during market hours
 uwClient.on('reconnected', ({ disconnectedAt }) => {
   if (!disconnectedAt || config.feedPaused) return;
-  const gapMs = Date.now() - disconnectedAt + 10000;
+  if (!isOptionsMarketOpen()) {
+    console.log('Live feed reconnected outside market hours — skipping REST gap-fill');
+    return;
+  }
+  const gapMs = Math.min(Date.now() - disconnectedAt + 10000, 30 * 60000);
   console.log(`Live feed reconnected — gap-filling ${Math.round(gapMs / 1000)}s of missed trades`);
   ensureDayBackfill({ force: true, lookbackMs: gapMs }).catch(() => {});
 });
@@ -1353,10 +1394,15 @@ const server = http.createServer(async (req, res) => {
       const targetSymbols = Array.isArray(body.symbols) && body.symbols.length > 0
         ? body.symbols.map(sanitizeSymbol).filter(Boolean)
         : defaultTargets;
+      const rawMins = Number(body.lookbackMinutes);
+      const lookbackMs = Number.isFinite(rawMins) && rawMins > 0
+        ? Math.min(480, Math.max(1, rawMins)) * 60000
+        : null;
 
       const { fetched, added, error } = await ensureDayBackfill({
         symbols: targetSymbols,
-        force: true
+        force: true,
+        lookbackMs
       });
       if (error) {
         return sendJson(res, 400, { error });
@@ -1388,15 +1434,19 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/clear' && req.method === 'POST') {
+      const activeSession = getActiveSessionDate(Date.now());
       recentPrints.length = 0;
       pendingPrintBatch.length = 0;
       seenServerIds.clear();
       uwClient.seenIds.clear();
       backfilledMinThresh.clear();
+      if (isDbEnabled()) {
+        clearDbSessionPrints(activeSession).catch(() => {});
+      }
       try {
         if (printsStream) { printsStream.end(); printsStream = null; printsStreamDate = ''; }
-        const todayFile = printsFileFor(formatDateIso(Date.now()));
-        if (fs.existsSync(todayFile)) fs.truncateSync(todayFile, 0);
+        const sessionFile = printsFileFor(activeSession);
+        if (fs.existsSync(sessionFile)) fs.truncateSync(sessionFile, 0);
       } catch { /* ignore */ }
       broadcast({ type: 'clear' });
       return sendJson(res, 200, { ok: true });
@@ -1476,30 +1526,141 @@ wss.on('connection', (ws) => {
   }));
 });
 
-syncUwConfig();
-if (config.mode !== 'sim') {
-  const loadedAlerts = loadPersistedAlerts();
-  if (loadedAlerts > 0) {
-    console.log(`Restored ${loadedAlerts.toLocaleString()} Repeated Hits alerts from today's saved alerts`);
+let currentSessionDate = getActiveSessionDate(Date.now());
+function checkSessionRollover() {
+  const nextSession = getActiveSessionDate(Date.now());
+  if (nextSession === currentSessionDate) return;
+  console.log(`Trading session rolled over (${currentSessionDate} -> ${nextSession} at 09:25 ET) — clearing previous session tape & alerts`);
+  currentSessionDate = nextSession;
+  backfilledSessionDate = nextSession;
+  recentPrints.length = 0;
+  recentAlerts.length = 0;
+  seenServerIds.clear();
+  seenAlertIds.clear();
+  alertTradeIds.clear();
+  backfilledMinThresh.clear();
+  pendingPrintBatch = [];
+  pendingPrices = {};
+  if (printsStream) { try { printsStream.end(); } catch {} printsStream = null; printsStreamDate = ''; }
+  if (alertsStream) { try { alertsStream.end(); } catch {} alertsStream = null; alertsStreamDate = ''; }
+  cleanupOldPrintFiles(nextSession);
+  cleanupOldAlertFiles(nextSession);
+  if (isDbEnabled()) {
+    cleanupDbSessions(nextSession).catch(() => {});
   }
-  const loaded = loadPersistedPrints();
-  if (loaded > 0 && recentPrints.length > 0) {
-    // Only gap-fill via REST if the server was down for more than 2 minutes
-    const gapMs = Date.now() - recentPrints[0].timestamp + 10000;
-    if (gapMs >= 120000) {
-      console.log(`Restored ${loaded.toLocaleString()} prints from today's saved tape; gap-filling ${Math.round(gapMs / 1000)}s`);
-      ensureDayBackfill({ lookbackMs: Math.min(gapMs, 3600000), force: true }).catch(() => {});
-    } else {
-      console.log(`Restored ${loaded.toLocaleString()} prints from today's saved tape (live gap ${Math.round(gapMs / 1000)}s — skipping REST backfill)`);
-    }
-  } else {
-    ensureDayBackfill({ force: true }).catch(() => {});
-    backfillAlerts().catch(() => {});
-  }
+  broadcast({ type: 'clear' });
 }
-runSimLoop();
+setInterval(checkSessionRollover, 30000);
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Options Ticker listening on http://localhost:${PORT}`);
-  console.log(`Feed mode: ${config.mode} | API Key configured: ${Boolean(process.env.UW_API_KEY)}`);
+async function restoreFromPostgres() {
+  await cleanupDbSessions(currentSessionDate);
+  const alerts = await loadDbAlerts(currentSessionDate, 500);
+  let loadedAlerts = 0;
+  for (const a of alerts) {
+    if (!a || !a.id || seenAlertIds.has(a.id)) continue;
+    seenAlertIds.add(a.id);
+    uwClient.rememberId(a.id);
+    recentAlerts.push(a);
+    if (Array.isArray(a.tradeIds)) {
+      const rhInfo = {
+        alertId: a.id,
+        symbol: a.symbol,
+        ruleName: a.ruleName,
+        rhType: a.rhType,
+        totalPremium: a.premium,
+        tradeCount: a.tradeCount,
+        timestamp: a.timestamp
+      };
+      for (const tid of a.tradeIds) {
+        alertTradeIds.set(tid, rhInfo);
+      }
+    }
+    loadedAlerts++;
+  }
+  recentAlerts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+  const prints = await loadDbPrints(currentSessionDate, MAX_BUFFER);
+  let loadedPrints = 0;
+  const priceTs = {};
+  for (const p of prints) {
+    if (!p || !p.id || seenServerIds.has(p.id)) continue;
+    seenServerIds.add(p.id);
+    uwClient.rememberId(p.id);
+    if (!p.rh && alertTradeIds.has(p.id)) p.rh = alertTradeIds.get(p.id);
+    recentPrints.push(p);
+    if (p.spot !== null && p.spot !== undefined && p.timestamp >= (priceTs[p.symbol] || 0)) {
+      livePrices[p.symbol] = p.spot;
+      priceTs[p.symbol] = p.timestamp;
+    }
+    loadedPrints++;
+  }
+  recentPrints.sort((a, b) => b.timestamp - a.timestamp);
+  backfilledSessionDate = currentSessionDate;
+  enforceBufferCap();
+  return { loadedAlerts, loadedPrints };
+}
+
+async function bootstrap() {
+  await initDb();
+  if (isDbEnabled()) {
+    const dbCfg = await loadDbConfig();
+    if (dbCfg) {
+      config = normalizeConfigObject(dbCfg);
+      refreshRelevantSymbolSet();
+    } else {
+      await saveDbConfig(config);
+    }
+  }
+
+  syncUwConfig();
+  if (config.mode !== 'sim') {
+    let loadedAlerts = 0;
+    let loaded = 0;
+    if (isDbEnabled()) {
+      const restored = await restoreFromPostgres();
+      loadedAlerts = restored.loadedAlerts;
+      loaded = restored.loadedPrints;
+    } else {
+      loadedAlerts = loadPersistedAlerts();
+      loaded = loadPersistedPrints();
+    }
+
+    if (loadedAlerts > 0) {
+      console.log(`Restored ${loadedAlerts.toLocaleString()} Repeated Hits alerts from session ${currentSessionDate}`);
+    }
+    const marketOpen = isOptionsMarketOpen();
+    if (loaded > 0 && recentPrints.length > 0) {
+      const gapMs = Date.now() - recentPrints[0].timestamp + 10000;
+      if (marketOpen && gapMs >= 120000) {
+        const cappedMs = Math.min(gapMs, (Number(config.backfillLookbackMinutes) || 30) * 60000);
+        console.log(`Restored ${loaded.toLocaleString()} prints from session ${currentSessionDate}; gap-filling ${Math.round(cappedMs / 1000)}s`);
+        ensureDayBackfill({ lookbackMs: cappedMs, force: true }).catch(() => {});
+      } else {
+        console.log(`Restored ${loaded.toLocaleString()} prints from session ${currentSessionDate} (${marketOpen ? 'live gap <2m' : 'outside market hours'} — skipping REST backfill)`);
+      }
+    } else if (marketOpen) {
+      ensureDayBackfill({ force: true }).catch(() => {});
+      backfillAlerts().catch(() => {});
+    } else {
+      console.log(`Outside market hours (${currentSessionDate}) with no cached prints — skipping automatic REST backfill`);
+    }
+  }
+  runSimLoop();
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Options Ticker listening on http://localhost:${PORT}`);
+    console.log(`Feed mode: ${config.mode} | API Key configured: ${Boolean(process.env.UW_API_KEY)} | Storage: ${isDbEnabled() ? 'PostgreSQL' : 'Local disk'}`);
+  });
+}
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, async () => {
+    await closeDb();
+    process.exit(0);
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
 });
