@@ -656,6 +656,7 @@
   let lastMatchedCache = [];
   let pausedQueue = [];
   let livePrices = {};
+  let prevCloses = {};
   let autoScroll = true;
   let sortCol = 'time'; // Default sort: time descending (most recent at top -> backwards to start of day)
   let sortDir = 'desc';
@@ -663,6 +664,9 @@
   let rhSortDir = 'desc';
   let dockSortCol = 'totVol'; // LiveVol style: 'totVol' | 'symbol' | 'last' | 'change'
   let dockSortDir = 'desc';
+  let openDockQtySymbol = null;
+  let openDockAlertSymbol = null;
+  let activeMoveAlerts = {};
   let symbolStatsCache = { valid: false, stats: {} };
   let lastUndo = null;
   let wlModalMode = 'new'; // 'new' | 'rename'
@@ -1504,7 +1508,7 @@
     const focused = sanitizeSymbol(serverConfig.focusedSymbol);
 
     els.defaultVolInput.value = serverConfig.defaultVolume;
-    els.volumeBasisSelect.value = serverConfig.volumeBasis;
+    if (els.volumeBasisSelect) els.volumeBasisSelect.value = serverConfig.volumeBasis;
     els.popDefaultVol.value = serverConfig.defaultVolume;
     els.popVolBasis.value = serverConfig.volumeBasis;
     els.rowsSelect.value = String(prefs.maxRows);
@@ -1786,13 +1790,26 @@
       let chg = null;
       if (livePrices[s] && typeof livePrices[s] === 'object' && livePrices[s].change !== undefined) {
         chg = Number(livePrices[s].change);
+      } else if (last !== null && Number.isFinite(Number(prevCloses[s]))) {
+        chg = Number((last - Number(prevCloses[s])).toFixed(2));
       } else if (last !== null && symEarliest[s] !== undefined) {
         chg = Number((last - symEarliest[s]).toFixed(2));
       } else if (srv && srv.chg !== null && srv.chg !== undefined) {
         chg = Number(srv.chg);
       }
 
-      stats[s] = { last, chg, totVol };
+      let chgPct = null;
+      if (chg !== null && Number.isFinite(chg)) {
+        const prev = Number(prevCloses[s]);
+        const base = (Number.isFinite(prev) && prev > 0) ? prev : (last !== null ? last - chg : null);
+        if (base !== null && Number.isFinite(base) && base > 0) {
+          chgPct = Number(((chg / base) * 100).toFixed(2));
+        }
+      } else if (srv && srv.chgPct !== null && srv.chgPct !== undefined) {
+        chgPct = Number(srv.chgPct);
+      }
+
+      stats[s] = { last, chg, chgPct, totVol };
     }
 
     symbolStatsCache.stats = stats;
@@ -1802,7 +1819,7 @@
 
   function getSymbolStats(sym) {
     if (!symbolStatsCache.valid) computeSymbolStats();
-    return symbolStatsCache.stats[sym] || { last: null, chg: null, totVol: 0 };
+    return symbolStatsCache.stats[sym] || { last: null, chg: null, chgPct: null, totVol: 0 };
   }
 
   function updateDockSortArrows() {
@@ -1819,30 +1836,51 @@
 
   function getSortedPortfolio(portfolio) {
     const list = [...portfolio];
+    const cmpNumNullLast = (vA, vB) => {
+      const okA = vA !== null && vA !== undefined && Number.isFinite(vA);
+      const okB = vB !== null && vB !== undefined && Number.isFinite(vB);
+      if (!okA && !okB) return 0;
+      if (!okA) return 1;
+      if (!okB) return -1;
+      return dockSortDir === 'asc' ? (vA - vB) : (vB - vA);
+    };
     list.sort((a, b) => {
+      const alertA = activeMoveAlerts[a.symbol];
+      const alertB = activeMoveAlerts[b.symbol];
+      if (alertA && !alertB) return -1;
+      if (!alertA && alertB) return 1;
+      if (alertA && alertB) return (alertB.triggeredAt || 0) - (alertA.triggeredAt || 0);
+
       const statsA = getSymbolStats(a.symbol);
       const statsB = getSymbolStats(b.symbol);
-      let res = 0;
       if (dockSortCol === 'symbol') {
-        res = a.symbol.localeCompare(b.symbol);
-      } else if (dockSortCol === 'last') {
-        const vA = (statsA.last !== null && Number.isFinite(statsA.last)) ? statsA.last : -Infinity;
-        const vB = (statsB.last !== null && Number.isFinite(statsB.last)) ? statsB.last : -Infinity;
-        res = vA - vB;
-      } else if (dockSortCol === 'change') {
-        const vA = (statsA.chg !== null && Number.isFinite(statsA.chg)) ? statsA.chg : -Infinity;
-        const vB = (statsB.chg !== null && Number.isFinite(statsB.chg)) ? statsB.chg : -Infinity;
-        res = vA - vB;
-      } else if (dockSortCol === 'totVol') {
+        const res = a.symbol.localeCompare(b.symbol);
+        return dockSortDir === 'asc' ? res : -res;
+      }
+      if (dockSortCol === 'last') {
+        return cmpNumNullLast(statsA.last, statsB.last);
+      }
+      if (dockSortCol === 'change') {
+        const vA = (statsA.chg !== null && Number.isFinite(statsA.chg)) ? Math.abs(statsA.chg) : null;
+        const vB = (statsB.chg !== null && Number.isFinite(statsB.chg)) ? Math.abs(statsB.chg) : null;
+        return cmpNumNullLast(vA, vB);
+      }
+      if (dockSortCol === 'pctChange') {
+        const vA = (statsA.chgPct !== null && Number.isFinite(statsA.chgPct)) ? Math.abs(statsA.chgPct) : null;
+        const vB = (statsB.chgPct !== null && Number.isFinite(statsB.chgPct)) ? Math.abs(statsB.chgPct) : null;
+        return cmpNumNullLast(vA, vB);
+      }
+      if (dockSortCol === 'totVol') {
         const vA = statsA.totVol || 0;
         const vB = statsB.totVol || 0;
-        res = vA - vB;
-      } else if (dockSortCol === 'qty') {
+        return dockSortDir === 'asc' ? (vA - vB) : (vB - vA);
+      }
+      if (dockSortCol === 'qty') {
         const vA = (a.volumeOverride !== null && a.volumeOverride !== undefined && a.volumeOverride !== '') ? Number(a.volumeOverride) : Number(serverConfig.defaultVolume || 0);
         const vB = (b.volumeOverride !== null && b.volumeOverride !== undefined && b.volumeOverride !== '') ? Number(b.volumeOverride) : Number(serverConfig.defaultVolume || 0);
-        res = vA - vB;
+        return dockSortDir === 'asc' ? (vA - vB) : (vB - vA);
       }
-      return dockSortDir === 'asc' ? res : -res;
+      return 0;
     });
     return list;
   }
@@ -1876,37 +1914,40 @@
         chgStr = (stats.chg > 0 ? '' : '') + stats.chg.toFixed(2);
         chgClass = stats.chg > 0 ? 'pos' : stats.chg < 0 ? 'neg' : 'zero';
       }
+      const chgPctStr = (stats.chgPct !== null && Number.isFinite(stats.chgPct))
+        ? `${stats.chgPct.toFixed(1)}%`
+        : '—';
+      const chgPctClass = (stats.chgPct !== null && Number.isFinite(stats.chgPct))
+        ? (stats.chgPct > 0 ? 'pos' : stats.chgPct < 0 ? 'neg' : 'zero')
+        : 'zero';
       const totVolStr = stats.totVol ? stats.totVol.toLocaleString() : '—';
       const hasOvr = item.volumeOverride !== null && item.volumeOverride !== undefined && item.volumeOverride !== '';
 
+      const isQtyOpen = openDockQtySymbol === item.symbol;
+      const isAlertOpen = openDockAlertSymbol === item.symbol;
+      const activeAlert = activeMoveAlerts[item.symbol];
+      const flashCls = activeAlert ? (activeAlert.direction === 'down' ? 'alert-flash-down' : 'alert-flash-up') : '';
+      const maCfg = getMoveAlertsConfig();
+      const maRule = (maCfg.items || [])[0] || { pctThreshold: 3, dollarThreshold: 0.5, minVolume: 5000 };
+      const maOvr = maCfg.overrides?.[item.symbol] || null;
+      const maSymEnabled = (maOvr && typeof maOvr.enabled === 'boolean')
+        ? maOvr.enabled
+        : (maCfg.enabled === true && maRule.enabled !== false);
+      const hasMaOvr = Boolean(maOvr && (
+        typeof maOvr.enabled === 'boolean' ||
+        (maOvr.pctThreshold !== null && maOvr.pctThreshold !== undefined) ||
+        (maOvr.dollarThreshold !== null && maOvr.dollarThreshold !== undefined) ||
+        (maOvr.minVolume !== null && maOvr.minVolume !== undefined)
+      ));
+      const symBellCls = activeAlert ? 'alerting' : (!maSymEnabled ? 'muted' : (hasMaOvr ? 'overridden' : ''));
+      const symBellTitle = !maSymEnabled
+        ? `${item.symbol} alert OFF — click to enable or customize`
+        : hasMaOvr
+          ? `${item.symbol} alert ON (custom: ±${maOvr.pctThreshold ?? maRule.pctThreshold}% & ±$${maOvr.dollarThreshold ?? maRule.dollarThreshold}, vol ≥ ${(maOvr.minVolume ?? maRule.minVolume ?? 5000).toLocaleString()}) — click to edit`
+          : `${item.symbol} alert ON (default: ±${maRule.pctThreshold}% & ±$${maRule.dollarThreshold}, vol ≥ ${(maRule.minVolume ?? 5000).toLocaleString()}) — click to customize`;
+
       return `
-        <div class="dock-row ${isSelected ? 'selected' : ''}" data-dock-row="${item.symbol}">
-          <span class="dock-grip" title="Symbol handle">
-            <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
-              <circle cx="2.5" cy="2" r="1.2"/>
-              <circle cx="7.5" cy="2" r="1.2"/>
-              <circle cx="2.5" cy="7" r="1.2"/>
-              <circle cx="7.5" cy="7" r="1.2"/>
-              <circle cx="2.5" cy="12" r="1.2"/>
-              <circle cx="7.5" cy="12" r="1.2"/>
-            </svg>
-          </span>
-          <button type="button" class="dock-sym-btn" data-select-sym="${item.symbol}" title="Click to filter tape to ${item.symbol}">
-            <span>${item.symbol}</span>
-          </button>
-          <input
-            type="number"
-            min="0"
-            step="10"
-            data-ovr-input="${item.symbol}"
-            value="${hasOvr ? item.volumeOverride : ''}"
-            placeholder="${defVol}"
-            title="${hasOvr ? `${item.symbol} override: ≥ ${item.volumeOverride}` : `Default volume: ${defVol}. Type a number to override for ${item.symbol}.`}"
-            class="dock-ovr-input ${hasOvr ? 'overridden' : ''}"
-          />
-          <span class="dock-last mono num-font" data-dock-last="${item.symbol}">${lastStr}</span>
-          <span class="dock-chg mono num-font ${chgClass}" data-dock-chg="${item.symbol}">${chgStr}</span>
-          <span class="dock-tot-vol mono num-font" data-dock-tot-vol="${item.symbol}">${totVolStr}</span>
+        <div class="dock-row ${isSelected ? 'selected' : ''} ${flashCls}" data-dock-row="${item.symbol}">
           <button type="button" class="dock-del-btn" data-del-sym="${item.symbol}" title="Delete ${item.symbol} from watchlist" aria-label="Delete ${item.symbol}">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="3 6 5 6 21 6"></polyline>
@@ -1915,7 +1956,49 @@
               <line x1="14" y1="11" x2="14" y2="17"></line>
             </svg>
           </button>
+          <button type="button" class="dock-sym-btn" data-select-sym="${item.symbol}" title="Click to filter tape & edit min qty for ${item.symbol} (${hasOvr ? `custom: ≥ ${item.volumeOverride}` : `default: ${defVol}`})">
+            <span>${item.symbol}</span>
+            ${hasOvr ? `<span class="dock-ovr-badge" title="Custom min qty: ≥ ${item.volumeOverride}"></span>` : ''}
+          </button>
+          <span class="dock-last mono num-font" data-dock-last="${item.symbol}">${lastStr}</span>
+          <span class="dock-chg mono num-font ${chgClass}" data-dock-chg="${item.symbol}">${chgStr}</span>
+          <span class="dock-chg mono num-font ${chgPctClass}" data-dock-chg-pct="${item.symbol}">${chgPctStr}</span>
+          <span class="dock-tot-vol mono num-font" data-dock-tot-vol="${item.symbol}">${totVolStr}</span>
+          <button type="button" class="dock-sym-bell-btn ${symBellCls}" data-sym-bell="${item.symbol}" title="${escHtml(symBellTitle)}" aria-label="Alert settings for ${item.symbol}">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              ${!maSymEnabled ? '<line x1="2" y1="2" x2="22" y2="22"></line>' : ''}
+            </svg>
+          </button>
         </div>
+        ${isQtyOpen ? `
+          <div class="dock-qty-editor" data-qty-editor="${item.symbol}">
+            <span class="dock-qty-label">Min Qty <span class="dock-qty-def">(def ${defVol})</span></span>
+            <input
+              type="number"
+              min="0"
+              step="10"
+              data-ovr-input="${item.symbol}"
+              value="${hasOvr ? item.volumeOverride : ''}"
+              placeholder="${defVol}"
+              title="${hasOvr ? `${item.symbol} override: ≥ ${item.volumeOverride}` : `Default volume: ${defVol}. Type a number to override for ${item.symbol}.`}"
+              class="dock-ovr-input ${hasOvr ? 'overridden' : ''}"
+            />
+            ${hasOvr ? `<button type="button" class="btn-xs" data-clear-ovr="${item.symbol}" title="Revert to default (${defVol})">Reset</button>` : ''}
+            <button type="button" class="dock-qty-close" data-close-qty-editor="${item.symbol}" title="Close">&times;</button>
+          </div>
+        ` : ''}
+        ${isAlertOpen ? `
+          <div class="dock-alert-editor" data-alert-editor="${item.symbol}">
+            <label><input type="checkbox" data-sym-alert-enabled="${item.symbol}" ${maSymEnabled ? 'checked' : ''} /> On</label>
+            <label>±% <input type="number" class="dock-alert-num" data-sym-alert-pct="${item.symbol}" min="0.1" max="100" step="0.1" value="${maOvr && maOvr.pctThreshold !== null && maOvr.pctThreshold !== undefined ? maOvr.pctThreshold : ''}" placeholder="${maRule.pctThreshold}" /></label>
+            <label>±$ <input type="number" class="dock-alert-num" data-sym-alert-dollar="${item.symbol}" min="0" max="1000" step="0.05" value="${maOvr && maOvr.dollarThreshold !== null && maOvr.dollarThreshold !== undefined ? maOvr.dollarThreshold : ''}" placeholder="${maRule.dollarThreshold}" /></label>
+            <label>Vol <input type="number" class="dock-alert-num" style="width:58px;" data-sym-alert-vol="${item.symbol}" min="0" max="100000000" step="500" value="${maOvr && maOvr.minVolume !== null && maOvr.minVolume !== undefined ? maOvr.minVolume : ''}" placeholder="${maRule.minVolume ?? 5000}" /></label>
+            ${hasMaOvr ? `<button type="button" class="btn-xs" data-sym-alert-reset="${item.symbol}" title="Revert to global alert defaults">Reset</button>` : ''}
+            <button type="button" class="dock-qty-close" data-close-alert-editor="${item.symbol}" title="Close">&times;</button>
+          </div>
+        ` : ''}
       `;
     }).join('');
     updateQuoteBoxWatchBtn();
@@ -1941,6 +2024,17 @@
         } else {
           chgEl.textContent = '—';
           chgEl.className = 'dock-chg mono num-font zero';
+        }
+      }
+
+      const chgPctEl = els.dockList.querySelector(`[data-dock-chg-pct="${s}"]`);
+      if (chgPctEl) {
+        if (stats.chgPct !== null && Number.isFinite(stats.chgPct)) {
+          chgPctEl.textContent = `${stats.chgPct.toFixed(1)}%`;
+          chgPctEl.className = `dock-chg mono num-font ${stats.chgPct > 0 ? 'pos' : stats.chgPct < 0 ? 'neg' : 'zero'}`;
+        } else {
+          chgPctEl.textContent = '—';
+          chgPctEl.className = 'dock-chg mono num-font zero';
         }
       }
 
@@ -4244,6 +4338,7 @@
       }
       if (data.status) uwStatus = data.status;
       if (data.prices) Object.assign(livePrices, data.prices);
+      if (data.prevCloses) Object.assign(prevCloses, data.prevCloses);
       if (data.symbolStats) {
         serverSymbolStats = data.symbolStats;
         symbolStatsCache.valid = false;
@@ -4253,6 +4348,9 @@
       }
       if (Array.isArray(data.alerts) && data.alerts.length > 0) {
         ingestAlerts(data.alerts);
+      }
+      if (Array.isArray(data.activeMoveAlerts)) {
+        syncActiveMoveAlerts(data.activeMoveAlerts);
       }
       renderStatus();
       renderToolbar();
@@ -4316,6 +4414,7 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.status) { uwStatus = data.status; renderStatus(); }
+      if (data.prevCloses) Object.assign(prevCloses, data.prevCloses);
       if (data.prices) { Object.assign(livePrices, data.prices); updateDockLiveNumbers(); }
       if (Array.isArray(data.alerts) && data.alerts.length > 0) {
         ingestAlerts(data.alerts);
@@ -4355,6 +4454,7 @@
           syncCustomScansFromServer(msg.config);
           uwStatus = msg.status;
           livePrices = { ...livePrices, ...(msg.prices || {}) };
+          if (msg.prevCloses) prevCloses = { ...prevCloses, ...msg.prevCloses };
           if (msg.symbolStats) {
             serverSymbolStats = msg.symbolStats;
             symbolStatsCache.valid = false;
@@ -4366,6 +4466,9 @@
           if (Array.isArray(msg.alerts)) {
             ingestAlerts(msg.alerts);
           }
+          if (Array.isArray(msg.activeMoveAlerts)) {
+            syncActiveMoveAlerts(msg.activeMoveAlerts);
+          }
           renderStatus();
           renderToolbar();
           renderTableHeader();
@@ -4374,8 +4477,24 @@
           renderRhTable();
           updateNewsLivePill();
           ensureInitialQuoteBox();
+          updateDockBellState();
         } else if (msg.type === 'alert') {
           ingestAlert(msg.alert, msg.matchedTradeIds);
+        } else if (msg.type === 'move-alert') {
+          if (msg.alert && msg.alert.symbol) {
+            const isNew = !activeMoveAlerts[msg.alert.symbol] || activeMoveAlerts[msg.alert.symbol].id !== msg.alert.id;
+            activeMoveAlerts[msg.alert.symbol] = msg.alert;
+            renderDock();
+            updateDockBellState();
+            renderMoveAlertPopup();
+            if (isNew) playOldPhoneRing();
+          }
+        } else if (msg.type === 'move-alert-ack') {
+          const syms = Array.isArray(msg.symbols) ? msg.symbols : [];
+          for (const s of syms) delete activeMoveAlerts[s];
+          renderDock();
+          updateDockBellState();
+          renderMoveAlertPopup();
         } else if (msg.type === 'news') {
           ingestNewsItem(msg.item);
         } else if (msg.type === 'config') {
@@ -4387,6 +4506,7 @@
           renderTableHeader();
           renderDock();
           renderTapeFull(true);
+          updateDockBellState();
           if (activeView === 'news' && newsScope === 'portfolio') {
             loadNewsFeed(false);
           }
@@ -4403,13 +4523,18 @@
         } else if (msg.type === 'prints') {
           ingestBatch(msg.prints);
         } else if (msg.type === 'prices') {
+          if (msg.prevCloses) Object.assign(prevCloses, msg.prevCloses);
           Object.assign(livePrices, msg.prices || {});
           scheduleDockLiveUpdate();
         } else if (msg.type === 'clear') {
           rawPrints = [];
           seenClientIds.clear();
           pausedQueue = [];
+          activeMoveAlerts = {};
           els.queuedCount.classList.add('hidden');
+          renderDock();
+          updateDockBellState();
+          renderMoveAlertPopup();
           renderTapeFull(true);
         }
       } catch (err) {
@@ -4744,7 +4869,7 @@
   els.defaultVolInput.addEventListener('input', (e) => updateGlobalDefaultVol(e.target.value));
   els.popDefaultVol.addEventListener('input', (e) => updateGlobalDefaultVol(e.target.value));
 
-  els.volumeBasisSelect.addEventListener('change', (e) => {
+  els.volumeBasisSelect?.addEventListener('change', (e) => {
     persistServerConfig({ volumeBasis: e.target.value }, true);
     renderToolbar();
     renderTapeFull();
@@ -4941,7 +5066,48 @@
 
   els.dockList.addEventListener('click', (e) => {
     const del = e.target.closest('[data-del-sym]');
-    if (del) { deleteSymbol(del.dataset.delSym); return; }
+    if (del) {
+      if (openDockQtySymbol === del.dataset.delSym) openDockQtySymbol = null;
+      if (openDockAlertSymbol === del.dataset.delSym) openDockAlertSymbol = null;
+      deleteSymbol(del.dataset.delSym);
+      return;
+    }
+
+    const symBell = e.target.closest('[data-sym-bell]');
+    if (symBell) {
+      const sym = symBell.dataset.symBell;
+      openDockAlertSymbol = (openDockAlertSymbol === sym) ? null : sym;
+      renderDock();
+      return;
+    }
+
+    const closeAlert = e.target.closest('[data-close-alert-editor]');
+    if (closeAlert) {
+      openDockAlertSymbol = null;
+      renderDock();
+      return;
+    }
+
+    const resetAlert = e.target.closest('[data-sym-alert-reset]');
+    if (resetAlert) {
+      const sym = resetAlert.dataset.symAlertReset;
+      const cfg = getMoveAlertsConfig();
+      const nextOverrides = { ...(cfg.overrides || {}) };
+      delete nextOverrides[sym];
+      const nextMa = { ...cfg, overrides: nextOverrides };
+      serverConfig.moveAlerts = nextMa;
+      renderDock();
+      persistServerConfig({ moveAlerts: nextMa }, true);
+      showToast(`${sym} alert reset to defaults`);
+      return;
+    }
+
+    const closeQty = e.target.closest('[data-close-qty-editor]');
+    if (closeQty) {
+      openDockQtySymbol = null;
+      renderDock();
+      return;
+    }
 
     const clr = e.target.closest('[data-clear-ovr]');
     if (clr) {
@@ -4959,24 +5125,30 @@
     const sel = e.target.closest('[data-select-sym]');
     if (sel) {
       const sym = sel.dataset.selectSym;
+      openDockQtySymbol = (openDockQtySymbol === sym) ? null : sym;
       loadQuoteBox(sym, { silent: true });
       if (activeView === 'options') {
+        renderDock();
         loadOptionsSymbol(sym);
         return;
       }
       if (activeView === 'vol-chart') {
+        renderDock();
         loadVolChart(sym);
         return;
       }
       if (activeView === 'ts') {
+        renderDock();
         loadTimeAndSales(sym);
         return;
       }
       if (activeView === 'news') {
+        renderDock();
         openNewsForSymbol(sym);
         return;
       }
       if (activeView === 'fundamentals') {
+        renderDock();
         loadFundamentals(sym);
         return;
       }
@@ -8807,10 +8979,471 @@
     })
     .catch(() => {});
 
-  // Register PWA Service Worker for standalone home-screen app support
+  // Register PWA Service Worker for standalone home-screen app support & Web Push
+  let swRegPromise = null;
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    swRegPromise = navigator.serviceWorker.register('/sw.js').catch(() => null);
   }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i++) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async function getActivePushSubscription() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+    try {
+      const reg = (await swRegPromise) || (await navigator.serviceWorker.ready);
+      if (!reg || !reg.pushManager) return null;
+      return await reg.pushManager.getSubscription();
+    } catch {
+      return null;
+    }
+  }
+
+  async function refreshPushUiStatus() {
+    const maStatus = $('ma-push-status');
+    const maBtn = $('btn-ma-push-toggle');
+    const accStatus = $('acc-push-status');
+    const accBtn = $('btn-acc-push-toggle');
+    const supported = ('Notification' in window) && ('serviceWorker' in navigator) && ('PushManager' in window);
+    if (!supported) {
+      const msg = 'Not supported (on iPhone, install to Home Screen first)';
+      if (maStatus) maStatus.textContent = msg;
+      if (accStatus) accStatus.textContent = 'Unavailable';
+      if (maBtn) maBtn.disabled = true;
+      if (accBtn) accBtn.disabled = true;
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      if (maStatus) maStatus.textContent = 'Blocked in browser/OS notification settings';
+      if (accStatus) accStatus.textContent = 'Blocked';
+      if (maBtn) { maBtn.textContent = 'Blocked'; maBtn.disabled = true; }
+      if (accBtn) { accBtn.textContent = 'Blocked'; accBtn.disabled = true; }
+      return;
+    }
+    const sub = await getActivePushSubscription();
+    const isEnabled = Boolean(sub);
+    if (maBtn) {
+      maBtn.disabled = false;
+      maBtn.textContent = isEnabled ? 'Disable Push' : 'Enable Push';
+      maBtn.classList.toggle('btn-xs-blue', !isEnabled);
+    }
+    if (accBtn) {
+      accBtn.disabled = false;
+      accBtn.textContent = isEnabled ? 'Disable' : 'Enable Push';
+      accBtn.classList.toggle('btn-xs-blue', !isEnabled);
+    }
+    if (maStatus) {
+      maStatus.textContent = isEnabled
+        ? 'Enabled on this device'
+        : 'Not enabled on this device';
+    }
+    if (accStatus) {
+      accStatus.textContent = isEnabled ? 'Enabled' : 'Off';
+      accStatus.style.color = isEnabled ? '#4ade80' : 'var(--text-muted)';
+    }
+  }
+
+  async function toggleDevicePush() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      showToast('Push notifications require an installed PWA on iOS or a supported browser');
+      return;
+    }
+    const existing = await getActivePushSubscription();
+    if (existing) {
+      try {
+        await fetch('/api/push/unsubscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint: existing.endpoint })
+        });
+        await existing.unsubscribe();
+        showToast('Device push notifications disabled');
+      } catch {
+        showToast('Failed to disable push notifications');
+      }
+      await refreshPushUiStatus();
+      return;
+    }
+
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        showToast('Notification permission denied');
+        await refreshPushUiStatus();
+        return;
+      }
+      const keyRes = await fetch('/api/push/vapid-public-key', { cache: 'no-store' });
+      const keyData = await keyRes.json();
+      if (!keyRes.ok || !keyData.publicKey) {
+        throw new Error('Missing VAPID public key');
+      }
+      const reg = (await swRegPromise) || (await navigator.serviceWorker.ready);
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyData.publicKey)
+      });
+      const subRes = await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subscription: sub.toJSON() })
+      });
+      if (!subRes.ok) throw new Error('Failed to save push subscription');
+      showToast('Push notifications enabled on this device');
+    } catch (err) {
+      showToast(err.message || 'Failed to enable push notifications');
+    }
+    await refreshPushUiStatus();
+  }
+
+  // ─── Watchlist Move Alerts (Alert 1: 10m Fast Mover) ────────────────────────
+  function getMoveAlertsConfig() {
+    const raw = serverConfig?.moveAlerts;
+    if (raw && typeof raw === 'object' && Array.isArray(raw.items) && raw.items.length > 0) {
+      return raw;
+    }
+    return {
+      enabled: false,
+      pushSchedule: 'extended',
+      items: [{
+        id: 'fast-mover-10m',
+        name: '10m Fast Mover',
+        enabled: true,
+        pctThreshold: 3,
+        dollarThreshold: 0.5,
+        minVolume: 5000,
+        windowMinutes: 10
+      }],
+      overrides: {}
+    };
+  }
+
+  function updateDockBellState() {
+    const btn = $('btn-dock-alerts');
+    if (!btn) return;
+    const cfg = getMoveAlertsConfig();
+    const anySymOn = Object.values(cfg.overrides || {}).some(o => o && o.enabled === true);
+    const anyOn = (cfg.enabled === true && (cfg.items || []).some(i => i.enabled !== false)) || anySymOn;
+    const hasAlert = Object.keys(activeMoveAlerts).length > 0;
+    btn.classList.toggle('active', anyOn);
+    btn.classList.toggle('alerting', hasAlert);
+  }
+
+  function syncActiveMoveAlerts(list) {
+    activeMoveAlerts = {};
+    for (const a of list || []) {
+      if (a && a.symbol) activeMoveAlerts[a.symbol] = a;
+    }
+    updateDockBellState();
+    if (Object.keys(activeMoveAlerts).length > 0) {
+      renderMoveAlertPopup();
+    }
+  }
+
+  function renderMoveAlertsModal() {
+    const cfg = getMoveAlertsConfig();
+    const masterChk = $('ma-master-toggle');
+    const masterLbl = $('ma-master-label');
+    const listEl = $('ma-rules-list');
+    const testSymEl = $('ma-test-symbol');
+    if (!masterChk || !listEl) return;
+
+    masterChk.checked = cfg.enabled === true;
+    if (masterLbl) masterLbl.textContent = masterChk.checked ? 'All On' : 'All Off';
+    const pushSchedEl = $('ma-push-schedule');
+    if (pushSchedEl) pushSchedEl.value = cfg.pushSchedule || 'extended';
+    refreshPushUiStatus();
+
+    listEl.innerHTML = `
+      <div class="ma-rules-header">
+        <span>On</span>
+        <span>Alert Name</span>
+        <span style="text-align:right;">±%</span>
+        <span style="text-align:right;">±$</span>
+        <span style="text-align:right;">Min Vol</span>
+        <span style="text-align:right;">Win (m)</span>
+      </div>
+      ${(cfg.items || []).map((item, idx) => `
+        <div class="ma-rule-card" data-ma-idx="${idx}" data-ma-id="${escHtml(item.id)}">
+          <input type="checkbox" class="ma-rule-enabled" ${item.enabled !== false ? 'checked' : ''} title="Enable or disable this alert" />
+          <input type="text" class="ma-rule-name-input" value="${escHtml(item.name || '10m Fast Mover')}" maxlength="60" placeholder="Alert name" title="Edit alert name" />
+          <input type="number" class="ma-rule-num ma-rule-pct" min="0.1" max="100" step="0.1" value="${Number(item.pctThreshold ?? 3)}" title="Min ±% move (abs)" />
+          <input type="number" class="ma-rule-num ma-rule-dollar" min="0" max="1000" step="0.05" value="${Number(item.dollarThreshold ?? 0.5)}" title="Min ±$ move (abs)" />
+          <input type="number" class="ma-rule-num ma-rule-vol" min="0" max="100000000" step="500" value="${Number(item.minVolume ?? 5000)}" title="Min share volume in window" />
+          <input type="number" class="ma-rule-num ma-rule-window" min="1" max="60" step="1" value="${Number(item.windowMinutes ?? 10)}" title="Rolling window in minutes" />
+        </div>
+      `).join('')}
+    `;
+
+    if (testSymEl) {
+      const syms = (serverConfig.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol);
+      const opts = syms.length > 0 ? syms : ['SPY'];
+      testSymEl.innerHTML = opts.map(s => `<option value="${escHtml(s)}">${escHtml(s)}</option>`).join('');
+    }
+  }
+
+  function renderMoveAlertPopup() {
+    const modal = $('modal-move-alert-popup');
+    const listEl = $('ma-popup-list');
+    if (!modal || !listEl) return;
+    const alerts = Object.values(activeMoveAlerts).sort((a, b) => (b.triggeredAt || 0) - (a.triggeredAt || 0));
+    if (alerts.length === 0) {
+      modal.classList.add('hidden');
+      return;
+    }
+    listEl.innerHTML = alerts.map(a => {
+      const isUp = a.direction !== 'down';
+      const sign = isUp ? '+' : '-';
+      const dirLabel = isUp ? 'UP' : 'DOWN';
+      const dirColor = isUp ? '#4ade80' : '#f87171';
+      return `
+        <div class="ma-popup-row ${isUp ? 'up' : 'down'}">
+          <div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <strong class="mono" style="font-size:14px; color:var(--text-bright);">${escHtml(a.symbol)}</strong>
+              <span style="font-size:11px; font-weight:700; color:${dirColor};">${dirLabel} ${sign}${Number(a.pctMove).toFixed(2)}% (${sign}$${Number(a.dollarMove).toFixed(2)})</span>
+              ${a.isTest ? '<span class="btn-xs" style="padding:1px 5px; font-size:10px; color:var(--amber);">TEST</span>' : ''}
+            </div>
+            <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
+              ${escHtml(a.alertName || '10m Fast Mover')} • $${Number(a.basePrice).toFixed(2)} → $${Number(a.price).toFixed(2)} (${Number(a.windowMinutes || 10)}m)
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+    modal.classList.remove('hidden');
+  }
+
+  async function ackAllMoveAlerts() {
+    const modal = $('modal-move-alert-popup');
+    if (modal) modal.classList.add('hidden');
+    activeMoveAlerts = {};
+    renderDock();
+    updateDockBellState();
+    try {
+      await fetch('/api/move-alerts/ack', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ all: true })
+      });
+    } catch {}
+  }
+
+  $('btn-dock-alerts')?.addEventListener('click', () => {
+    renderMoveAlertsModal();
+    $('modal-move-alerts')?.classList.remove('hidden');
+  });
+
+  $('ma-master-toggle')?.addEventListener('change', (e) => {
+    const lbl = $('ma-master-label');
+    if (lbl) lbl.textContent = e.target.checked ? 'All On' : 'All Off';
+  });
+
+  $('btn-ma-save')?.addEventListener('click', async () => {
+    const masterEnabled = $('ma-master-toggle')?.checked === true;
+    const cards = Array.from(document.querySelectorAll('#ma-rules-list .ma-rule-card'));
+    const items = cards.map(card => ({
+      id: card.dataset.maId || 'fast-mover-10m',
+      name: card.querySelector('.ma-rule-name-input')?.value.trim() || '10m Fast Mover',
+      enabled: card.querySelector('.ma-rule-enabled')?.checked !== false,
+      pctThreshold: Math.max(0.1, Number(card.querySelector('.ma-rule-pct')?.value) || 3),
+      dollarThreshold: Math.max(0, Number(card.querySelector('.ma-rule-dollar')?.value) || 0.5),
+      minVolume: Math.max(0, Math.round(Number(card.querySelector('.ma-rule-vol')?.value ?? 5000) || 0)),
+      windowMinutes: Math.max(1, Math.round(Number(card.querySelector('.ma-rule-window')?.value) || 10))
+    }));
+    const existingCfg = getMoveAlertsConfig();
+    const prevMaster = existingCfg.enabled === true;
+    const nextOverrides = { ...(existingCfg.overrides || {}) };
+    if (masterEnabled !== prevMaster) {
+      for (const [sym, ovr] of Object.entries(nextOverrides)) {
+        if (!ovr) continue;
+        const cleaned = { ...ovr, enabled: null };
+        if (cleaned.pctThreshold !== null || cleaned.dollarThreshold !== null || cleaned.minVolume !== null) {
+          nextOverrides[sym] = cleaned;
+        } else {
+          delete nextOverrides[sym];
+        }
+      }
+    }
+    const pushSchedule = $('ma-push-schedule')?.value || 'extended';
+    const moveAlerts = { enabled: masterEnabled, pushSchedule, items, overrides: nextOverrides };
+    serverConfig.moveAlerts = moveAlerts;
+    updateDockBellState();
+    $('modal-move-alerts')?.classList.add('hidden');
+    await persistServerConfig({ moveAlerts }, true);
+    renderDock();
+    showToast('Alert settings saved');
+  });
+
+  $('btn-ma-push-toggle')?.addEventListener('click', toggleDevicePush);
+  $('btn-acc-push-toggle')?.addEventListener('click', toggleDevicePush);
+  els.btnLogout?.addEventListener('click', () => { refreshPushUiStatus(); });
+
+  $('btn-ma-test-push')?.addEventListener('click', async () => {
+    const symbol = $('ma-test-symbol')?.value || '';
+    try {
+      const sub = await getActivePushSubscription();
+      if (!sub) {
+        showToast('Click "Enable Push" first to subscribe this device');
+        return;
+      }
+      const res = await fetch('/api/push/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol })
+      });
+      const data = await res.json();
+      if (res.ok && data.sent > 0) {
+        showToast(`Test push sent to ${data.sent} device${data.sent === 1 ? '' : 's'}`);
+      } else {
+        showToast(data?.error || 'No active push subscription delivered — try re-enabling Push');
+      }
+    } catch {
+      showToast('Failed to send test push');
+    }
+  });
+
+  function updateSymbolMoveAlertOverride(sym, patch) {
+    const cfg = getMoveAlertsConfig();
+    const cur = cfg.overrides?.[sym] || { enabled: null, pctThreshold: null, dollarThreshold: null, minVolume: null };
+    const nextOvr = { ...cur, ...patch };
+    const nextOverrides = { ...(cfg.overrides || {}) };
+    if (typeof nextOvr.enabled === 'boolean' || nextOvr.pctThreshold !== null || nextOvr.dollarThreshold !== null || nextOvr.minVolume !== null) {
+      nextOverrides[sym] = nextOvr;
+    } else {
+      delete nextOverrides[sym];
+    }
+    const nextMa = { ...cfg, overrides: nextOverrides };
+    serverConfig.moveAlerts = nextMa;
+    updateDockBellState();
+    persistServerConfig({ moveAlerts: nextMa }, false);
+  }
+
+  els.dockList.addEventListener('change', (e) => {
+    const chk = e.target.closest('[data-sym-alert-enabled]');
+    if (chk) {
+      const sym = chk.dataset.symAlertEnabled;
+      updateSymbolMoveAlertOverride(sym, { enabled: chk.checked });
+      renderDock();
+    }
+  });
+
+  els.dockList.addEventListener('input', (e) => {
+    const pctInp = e.target.closest('[data-sym-alert-pct]');
+    if (pctInp) {
+      const sym = pctInp.dataset.symAlertPct;
+      const raw = pctInp.value.trim();
+      const val = raw === '' ? null : Math.max(0.1, Number(raw) || 0.1);
+      updateSymbolMoveAlertOverride(sym, { pctThreshold: val });
+      return;
+    }
+    const dolInp = e.target.closest('[data-sym-alert-dollar]');
+    if (dolInp) {
+      const sym = dolInp.dataset.symAlertDollar;
+      const raw = dolInp.value.trim();
+      const val = raw === '' ? null : Math.max(0, Number(raw) || 0);
+      updateSymbolMoveAlertOverride(sym, { dollarThreshold: val });
+      return;
+    }
+    const volInp = e.target.closest('[data-sym-alert-vol]');
+    if (volInp) {
+      const sym = volInp.dataset.symAlertVol;
+      const raw = volInp.value.trim();
+      const val = raw === '' ? null : Math.max(0, Math.round(Number(raw) || 0));
+      updateSymbolMoveAlertOverride(sym, { minVolume: val });
+    }
+  });
+
+  let moveAlertAudioCtx = null;
+  function playOldPhoneRing() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!moveAlertAudioCtx) moveAlertAudioCtx = new AudioCtx();
+      if (moveAlertAudioCtx.state === 'suspended') {
+        moveAlertAudioCtx.resume().catch(() => {});
+      }
+      const ctx = moveAlertAudioCtx;
+      const now = ctx.currentTime;
+
+      // Two short mechanical bell bursts (~1.25s total)
+      const bursts = [
+        { start: 0.0, dur: 0.52 },
+        { start: 0.68, dur: 0.52 }
+      ];
+      for (const b of bursts) {
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const lfo = ctx.createOscillator();
+        const lfoGain = ctx.createGain();
+        const master = ctx.createGain();
+
+        osc1.type = 'triangle';
+        osc2.type = 'sine';
+        osc1.frequency.setValueAtTime(1180, now + b.start);
+        osc2.frequency.setValueAtTime(1560, now + b.start);
+
+        // ~22 Hz clapper trill
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(22, now + b.start);
+        lfoGain.gain.setValueAtTime(0.09, now + b.start);
+
+        master.gain.setValueAtTime(0.001, now + b.start);
+        master.gain.linearRampToValueAtTime(0.14, now + b.start + 0.02);
+        master.gain.setValueAtTime(0.14, now + b.start + b.dur - 0.04);
+        master.gain.exponentialRampToValueAtTime(0.001, now + b.start + b.dur);
+
+        lfo.connect(lfoGain);
+        lfoGain.connect(master.gain);
+        osc1.connect(master);
+        osc2.connect(master);
+        master.connect(ctx.destination);
+
+        osc1.start(now + b.start);
+        osc2.start(now + b.start);
+        lfo.start(now + b.start);
+        osc1.stop(now + b.start + b.dur + 0.02);
+        osc2.stop(now + b.start + b.dur + 0.02);
+        lfo.stop(now + b.start + b.dur + 0.02);
+      }
+    } catch {}
+  }
+
+  $('btn-ma-test')?.addEventListener('click', async () => {
+    const symbol = $('ma-test-symbol')?.value || '';
+    const direction = $('ma-test-dir')?.value || 'up';
+    try {
+      const res = await fetch('/api/move-alerts/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbol, direction })
+      });
+      const data = await res.json();
+      if (res.ok && data.alert) {
+        $('modal-move-alerts')?.classList.add('hidden');
+        const isNew = !activeMoveAlerts[data.alert.symbol] || activeMoveAlerts[data.alert.symbol].id !== data.alert.id;
+        activeMoveAlerts[data.alert.symbol] = data.alert;
+        renderDock();
+        updateDockBellState();
+        renderMoveAlertPopup();
+        if (isNew) playOldPhoneRing();
+      } else {
+        showToast(data?.error || `Test alert failed (HTTP ${res.status})`);
+      }
+    } catch {
+      showToast('Failed to trigger test alert');
+    }
+  });
+
+  $('btn-ma-popup-ack')?.addEventListener('click', ackAllMoveAlerts);
+  $('btn-ma-popup-x')?.addEventListener('click', ackAllMoveAlerts);
 
   // Boot
   const isMobileViewport = window.innerWidth <= 768;

@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getActiveSessionDate, isOptionsMarketOpen, getEtSessionEndMs, getEtClockParts } from '../lib/normalizer.js';
+import {
+  getActiveSessionDate,
+  isOptionsMarketOpen,
+  isEquityExtendedHours,
+  isRegularEquityMarketOpen,
+  sanitizeMoveAlertsConfig,
+  getEtSessionEndMs,
+  getEtClockParts
+} from '../lib/normalizer.js';
 import { UnusualWhalesClient } from '../lib/uwClient.js';
 
 test('getEtSessionEndMs resolves 16:20 ET in both EST and EDT', () => {
@@ -41,6 +49,54 @@ test('isOptionsMarketOpen detects regular trading hours accurately', () => {
   assert.equal(isOptionsMarketOpen(Date.parse('2025-12-08T22:00:00Z')), false);
   // Saturday -> closed
   assert.equal(isOptionsMarketOpen(Date.parse('2025-12-06T16:00:00Z')), false);
+});
+
+test('isEquityExtendedHours detects pre-market and after-hours accurately', () => {
+  // Monday 07:30 ET (12:30 UTC) -> pre-market
+  assert.equal(isEquityExtendedHours(Date.parse('2025-12-08T12:30:00Z')), true);
+  // Monday 10:00 ET (15:00 UTC) -> regular hours, not extended
+  assert.equal(isEquityExtendedHours(Date.parse('2025-12-08T15:00:00Z')), false);
+  // Monday 17:30 ET (22:30 UTC) -> after-hours
+  assert.equal(isEquityExtendedHours(Date.parse('2025-12-08T22:30:00Z')), true);
+  // Saturday -> closed
+  assert.equal(isEquityExtendedHours(Date.parse('2025-12-06T15:00:00Z')), false);
+});
+
+test('isRegularEquityMarketOpen and sanitizeMoveAlertsConfig enforce defaults and market hours', () => {
+  assert.equal(isRegularEquityMarketOpen(Date.parse('2025-12-08T15:00:00Z')), true); // 10:00 ET
+  assert.equal(isRegularEquityMarketOpen(Date.parse('2025-12-08T14:29:00Z')), false); // 09:29 ET
+  assert.equal(isRegularEquityMarketOpen(Date.parse('2025-12-08T21:05:00Z')), false); // 16:05 ET
+
+  const def = sanitizeMoveAlertsConfig(null);
+  assert.equal(def.enabled, false);
+  assert.equal(def.pushSchedule, 'extended');
+  assert.equal(def.items.length, 1);
+  assert.equal(def.items[0].id, 'fast-mover-10m');
+  assert.equal(def.items[0].enabled, true);
+  assert.equal(def.items[0].pctThreshold, 3);
+  assert.equal(def.items[0].dollarThreshold, 0.5);
+  assert.equal(def.items[0].minVolume, 5000);
+  assert.equal(def.items[0].windowMinutes, 10);
+
+  const custom = sanitizeMoveAlertsConfig({
+    enabled: false,
+    pushSchedule: 'all',
+    items: [{ id: 'fast-mover-10m', name: 'Ripper', enabled: false, pctThreshold: 5, dollarThreshold: 1.25, minVolume: 10000, windowMinutes: 15 }],
+    overrides: {
+      nvda: { enabled: true, pctThreshold: 6, dollarThreshold: 2.5, minVolume: 25000 },
+      aapl: { enabled: null, pctThreshold: null, dollarThreshold: null, minVolume: null }
+    }
+  });
+  assert.equal(custom.enabled, false);
+  assert.equal(custom.pushSchedule, 'all');
+  assert.equal(custom.items[0].name, 'Ripper');
+  assert.equal(custom.items[0].enabled, false);
+  assert.equal(custom.items[0].pctThreshold, 5);
+  assert.equal(custom.items[0].dollarThreshold, 1.25);
+  assert.equal(custom.items[0].minVolume, 10000);
+  assert.equal(custom.items[0].windowMinutes, 15);
+  assert.deepEqual(custom.overrides.NVDA, { enabled: true, pctThreshold: 6, dollarThreshold: 2.5, minVolume: 25000 });
+  assert.equal(custom.overrides.AAPL, undefined);
 });
 
 test('UnusualWhalesClient caps concurrent REST requests at 2, prioritizes high over low, and retries 429', async () => {

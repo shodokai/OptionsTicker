@@ -346,4 +346,39 @@ test('normalizeScreenerRow and UnusualWhalesClient.getStockScreener normalize UW
   client.destroy();
 });
 
+test('UnusualWhalesClient.getQuickLastQuote resolves extended/last trade price & prevClose and WS price emits prevClose', async () => {
+  const client = new UnusualWhalesClient();
+  client.apiKey = 'test-key';
+  client.symbolSet = new Set(['NVDA']);
+
+  client.fetchUwJsonSafe = async (endpoint) => {
+    if (endpoint === '/api/stock/NVDA/quote') {
+      return { data: { last_trade: { price: '142.50' } } };
+    }
+    if (endpoint === '/api/stock/NVDA/stock-state') {
+      return { data: { close: '140.00', prev_close: '139.00' } };
+    }
+    return null;
+  };
+
+  const q = await client.getQuickLastQuote('nvda');
+  assert.deepEqual(q, {
+    symbol: 'NVDA',
+    last: 142.5,
+    prevClose: 139,
+    change: 3.5
+  });
+
+  const emitted = [];
+  client.on('price', (ev) => emitted.push(ev));
+  client.handleWsMessage(JSON.stringify(['price', { ticker: 'NVDA', close: '143.10', prev_close: '139.00', time: 1700000000, vol: 12345 }]));
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].symbol, 'NVDA');
+  assert.equal(emitted[0].price, 143.1);
+  assert.equal(emitted[0].prevClose, 139);
+
+  client.destroy();
+});
+
+
 

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20" />
+  <link rel="stylesheet" href="/styles.css?v=27" />
 </head>
 <body>
   <div class="app-shell">
@@ -268,18 +268,11 @@
           </form>
         </div>
 
-        <div class="dock-section">
-          <div class="dock-head">
-            <span class="dock-title">Default Volume Rule</span>
-            <button id="btn-bulk-edit" type="button" class="btn-xs">Bulk Edit</button>
-          </div>
-          <div class="default-vol-row">
-            <label for="default-vol-input">Default &ge;</label>
+        <div class="dock-section dock-section-compact">
+          <div class="dock-head dock-head-inline">
+            <label for="default-vol-input" class="dock-title" style="cursor:pointer;">Default Vol &ge;</label>
             <input id="default-vol-input" type="number" min="0" step="10" value="100" class="num-input" aria-label="Global default minimum volume" />
-            <select id="volume-basis-select" class="dock-select" aria-label="Volume metric">
-              <option value="size">Print Qty</option>
-              <option value="volume">Daily Vol</option>
-            </select>
+            <button id="btn-bulk-edit" type="button" class="btn-xs">Bulk Edit</button>
           </div>
         </div>
 
@@ -291,13 +284,18 @@
         </div>
 
         <div class="dock-col-head">
-          <span class="dock-th-grip"></span>
-          <span class="dock-th" data-dock-sort="symbol" title="Click or double-click to sort A-Z / Z-A">SYMBOL<span class="dock-sort-arrow" data-sort-arrow="symbol"></span></span>
-          <span class="dock-th num" data-dock-sort="qty" title="Click or double-click to sort by quantity filter threshold">QTY<span class="dock-sort-arrow" data-sort-arrow="qty"></span></span>
-          <span class="dock-th num" data-dock-sort="last" title="Click or double-click to sort by Last price">LAST<span class="dock-sort-arrow" data-sort-arrow="last"></span></span>
-          <span class="dock-th num" data-dock-sort="change" title="Click or double-click to sort by Last Change">LAST CHG<span class="dock-sort-arrow" data-sort-arrow="change"></span></span>
-          <span class="dock-th num" data-dock-sort="totVol" title="Click or double-click to sort by Total Options Volume">TOT VOL<span class="dock-sort-arrow" data-sort-arrow="totVol">▾</span></span>
           <span class="dock-th-del"></span>
+          <span class="dock-th" data-dock-sort="symbol" title="Click or double-click to sort A-Z / Z-A">SYMBOL<span class="dock-sort-arrow" data-sort-arrow="symbol"></span></span>
+          <span class="dock-th num" data-dock-sort="last" title="Click or double-click to sort by Last price">LAST<span class="dock-sort-arrow" data-sort-arrow="last"></span></span>
+          <span class="dock-th num" data-dock-sort="change" title="Click or double-click to sort by |Last Change|">CHG<span class="dock-sort-arrow" data-sort-arrow="change"></span></span>
+          <span class="dock-th num" data-dock-sort="pctChange" title="Click or double-click to sort by |% Change|">% CHG<span class="dock-sort-arrow" data-sort-arrow="pctChange"></span></span>
+          <span class="dock-th num" data-dock-sort="totVol" title="Click or double-click to sort by Total Options Volume">TOT VOL<span class="dock-sort-arrow" data-sort-arrow="totVol">▾</span></span>
+          <button id="btn-dock-alerts" type="button" class="dock-bell-btn" title="Watchlist Move Alerts Settings (Global Defaults)" aria-label="Watchlist Move Alerts">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+          </button>
         </div>
 
         <div id="dock-list" class="dock-list"></div>
@@ -1392,6 +1390,10 @@
         <div style="padding:8px 10px; background:#0d1117; border:1px solid var(--border); border-radius:6px; font-size:12px;">
           <div><strong>User:</strong> <span id="acc-username" class="mono">—</span></div>
           <div style="margin-top:3px; color:var(--text-muted);"><strong>Email:</strong> <span id="acc-email" class="mono">—</span></div>
+          <div style="margin-top:6px; padding-top:6px; border-top:1px solid var(--border-subtle); display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span><strong>Device Push:</strong> <span id="acc-push-status" class="mono" style="color:var(--text-muted);">Checking...</span></span>
+            <button id="btn-acc-push-toggle" type="button" class="btn-xs">Enable Push</button>
+          </div>
         </div>
         <form id="form-update-email" style="display:flex; flex-direction:column; gap:6px;">
           <div style="font-size:12px; font-weight:600; color:var(--amber);">Add / Change Email</div>
@@ -1416,6 +1418,83 @@
     </div>
   </div>
 
+  <!-- Watchlist Move Alerts Settings Modal -->
+  <div id="modal-move-alerts" class="modal-backdrop hidden">
+    <div class="modal" style="max-width: 680px;">
+      <div class="modal-head">
+        <h3>Watchlist Alerts</h3>
+        <button type="button" class="row-icon-btn" data-close="modal-move-alerts" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="move-alerts-master-row">
+          <div>
+            <div style="font-weight:700; color:var(--text-bright); font-size:13px;">All Alerts</div>
+            <div style="font-size:11px; color:var(--text-muted);">Evaluates absolute move (up or down) in pre-market, regular &amp; after-hours (04:00–20:00 ET)</div>
+          </div>
+          <label class="switch-label">
+            <input id="ma-master-toggle" type="checkbox" />
+            <span id="ma-master-label">All Off</span>
+          </label>
+        </div>
+
+        <div id="ma-rules-list" class="ma-rules-list"></div>
+
+        <div class="move-alerts-master-row" style="flex-wrap:wrap; gap:8px;">
+          <div style="min-width:180px; flex:1;">
+            <div style="font-weight:700; color:var(--text-bright); font-size:12.5px;">Phone / App Push Notifications</div>
+            <div id="ma-push-status" style="font-size:11px; color:var(--text-muted);">Checking device status...</div>
+          </div>
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+            <select id="ma-push-schedule" class="dock-select" style="width:auto;" title="When to send PWA push notifications">
+              <option value="extended">Pre + After Hours Only</option>
+              <option value="all">All (Pre + Market + AH)</option>
+              <option value="off">Push Off</option>
+            </select>
+            <button id="btn-ma-push-toggle" type="button" class="btn-xs btn-xs-blue">Enable Push</button>
+            <button id="btn-ma-test-push" type="button" class="btn-xs">Test Push</button>
+          </div>
+        </div>
+
+        <div class="ma-test-bar">
+          <span style="font-size:11px; color:var(--text-muted); font-weight:600;">After-Hours Test (± abs):</span>
+          <select id="ma-test-symbol" class="dock-select" style="width:90px;"></select>
+          <select id="ma-test-dir" class="dock-select" style="width:96px;">
+            <option value="up">Up (+)</option>
+            <option value="down">Down (-)</option>
+          </select>
+          <button id="btn-ma-test" type="button" class="btn-xs">Test Alert 1</button>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+          <button type="button" class="btn-xs" data-close="modal-move-alerts">Cancel</button>
+          <button id="btn-ma-save" type="button" class="btn-xs btn-xs-blue">Save Alerts</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Front-and-Center ALERT Acknowledgement Popup -->
+  <div id="modal-move-alert-popup" class="modal-backdrop hidden" style="z-index: 2600;">
+    <div class="modal move-alert-popup-card">
+      <div class="modal-head move-alert-popup-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="ma-popup-badge">ALERT</span>
+          <h3 id="ma-popup-title" style="margin:0;">Price Move Triggered</h3>
+        </div>
+        <button id="btn-ma-popup-x" type="button" class="modal-close" aria-label="Acknowledge and close">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:10px;">
+        <div id="ma-popup-list" class="ma-popup-list"></div>
+        <div style="font-size:11px; color:var(--text-muted);">
+          Closing acknowledges the alert, stops the row flash, and resets each symbol's 10-minute baseline so it can trigger again on a new move.
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:2px;">
+          <button id="btn-ma-popup-ack" type="button" class="btn-xs btn-xs-blue" style="padding:6px 14px; font-size:12px;">Acknowledge &amp; Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="toast hidden">
     <span id="toast-msg"></span>
@@ -1423,6 +1502,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=34"></script>
+  <script src="/app.js?v=43"></script>
 </body>
 </html>

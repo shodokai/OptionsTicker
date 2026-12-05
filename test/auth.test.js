@@ -22,7 +22,7 @@ import {
 } from '../lib/db.js';
 
 test('auth helpers hash, verify, sanitize usernames/emails, and manage session cookies', () => {
-  assert.equal(MAX_USERS, 3);
+  assert.equal(MAX_USERS, 4);
   assert.equal(sanitizeUsername('  Trader_One  '), 'trader_one');
   assert.equal(sanitizeUsername('ab'), '');
   assert.equal(sanitizeUsername('bad user!'), '');
@@ -47,7 +47,7 @@ test('auth helpers hash, verify, sanitize usernames/emails, and manage session c
   assert.ok(cleared.includes('Max-Age=0'));
 });
 
-test('db user registration enforces 3-user cap and manages sessions', async () => {
+test('db user registration enforces 4-user cap and manages sessions', async () => {
   const users = [];
   const sessions = new Map();
 
@@ -105,24 +105,24 @@ test('db user registration enforces 3-user cap and manages sessions', async () =
 
   _setPoolForTest(mockPool);
   try {
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 4; i++) {
       await createUser({
         id: `u${i}`,
         username: `user${i}`,
         displayName: `User ${i}`,
         passwordHash: hashPassword('password123'),
-        maxUsers: 3
+        maxUsers: 4
       });
     }
-    assert.equal(await getUsersCount(), 3);
+    assert.equal(await getUsersCount(), 4);
 
     await assert.rejects(
       () => createUser({
-        id: 'u4',
-        username: 'user4',
-        displayName: 'User 4',
+        id: 'u5',
+        username: 'user5',
+        displayName: 'User 5',
         passwordHash: hashPassword('password123'),
-        maxUsers: 3
+        maxUsers: 4
       }),
       (err) => err.code === 'MAX_USERS_REACHED'
     );

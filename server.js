@@ -23,6 +23,9 @@ import {
   buildSessionCookie,
   clearSessionCookie
 } from './lib/auth.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const webpush = require('web-push');
 import {
   initDb,
   isDbEnabled,
@@ -48,6 +51,10 @@ import {
   createUserSession,
   findUserBySessionToken,
   deleteUserSession,
+  loadOrCreateAppSetting,
+  savePushSubscription,
+  deletePushSubscription,
+  listPushSubscriptions,
   closeDb
 } from './lib/db.js';
 import {
@@ -59,6 +66,9 @@ import {
   formatDateIso,
   getActiveSessionDate,
   isOptionsMarketOpen,
+  isEquityExtendedHours,
+  isRegularEquityMarketOpen,
+  sanitizeMoveAlertsConfig,
   getEtClockParts,
   isUsMarketTradingDay
 } from './lib/normalizer.js';
@@ -122,7 +132,8 @@ const DEFAULT_CONFIG = {
     }
   ],
   portfolio: structuredClone(DEFAULT_PORTFOLIO),
-  customScans: []
+  customScans: [],
+  moveAlerts: sanitizeMoveAlertsConfig(null)
 };
 
 function sanitizeCustomScans(list) {
@@ -169,7 +180,8 @@ function normalizeConfigObject(raw) {
     watchlists: wlState.watchlists,
     activeWatchlistId: wlState.activeWatchlistId,
     portfolio: wlState.portfolio,
-    customScans: sanitizeCustomScans(raw.customScans)
+    customScans: sanitizeCustomScans(raw.customScans),
+    moveAlerts: sanitizeMoveAlertsConfig(raw.moveAlerts)
   };
 }
 
@@ -189,7 +201,7 @@ function loadConfig(userId = 'default') {
 const uwClient = new UnusualWhalesClient();
 const simulator = new FlowSimulator();
 
-// Global shared feed settings (one UW WebSocket/REST connection shared across all 3 users)
+// Global shared feed settings (one UW WebSocket/REST connection shared across all 4 users)
 const globalFeed = {
   mode: process.env.DEFAULT_FEED_MODE || (process.env.UW_API_KEY ? 'ws' : 'sim'),
   wsChannelMode: 'both',
@@ -248,17 +260,23 @@ function createEmptyUserState(userId, cfg) {
     userId: String(userId),
     config: cfg,
     relevantSymbolSet: new Set(),
+    watchlistSymbolSet: new Set(),
     recentPrints: [],
     recentAlerts: [],
     alertTradeIds: new Map(),
     seenServerIds: new Set(),
     seenAlertIds: new Set(),
     livePrices: {},
+    prevCloses: {},
     backfilledSessionDate: '',
     backfilledMinThresh: new Map(),
     backfillInFlight: new Set(),
+    quoteHydrateInFlight: new Set(),
+    priceWindows: new Map(),
+    activeMoveAlerts: new Map(),
     pendingPrintBatch: [],
     pendingPrices: {},
+    pendingPrevCloses: {},
     printsStream: null,
     printsStreamDate: '',
     alertsStream: null,
@@ -270,11 +288,23 @@ function createEmptyUserState(userId, cfg) {
 
 function refreshRelevantSymbolSet(st) {
   if (!st) return;
+  const wlSyms = (st.config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol);
+  if (st.config.focusedSymbol) wlSyms.push(st.config.focusedSymbol);
+  st.watchlistSymbolSet = new Set(wlSyms.filter(Boolean));
   if (st.config.scope === 'symbol') {
     st.relevantSymbolSet = new Set(st.config.focusedSymbol ? [st.config.focusedSymbol] : []);
   } else {
     st.relevantSymbolSet = new Set((st.config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol));
   }
+}
+
+function getWatchlistSymbols(st) {
+  if (!st) return [];
+  return Array.from(st.watchlistSymbolSet || []);
+}
+
+function isWatchlistSymbol(st, sym) {
+  return Boolean(st && sym) && (st.watchlistSymbolSet ? st.watchlistSymbolSet.has(sym) : st.relevantSymbolSet.has(sym));
 }
 
 function isRelevantSymbol(st, sym) {
@@ -652,7 +682,7 @@ function recordNews(item, { broadcastItem = true } = {}) {
 }
 
 function getFilteredLivePrices(st) {
-  const desired = new Set(getDesiredSymbols(st));
+  const desired = new Set(getWatchlistSymbols(st));
   const out = {};
   for (const sym of desired) {
     if (st.livePrices[sym] !== undefined) out[sym] = st.livePrices[sym];
@@ -660,8 +690,17 @@ function getFilteredLivePrices(st) {
   return out;
 }
 
+function getFilteredPrevCloses(st) {
+  const desired = new Set(getWatchlistSymbols(st));
+  const out = {};
+  for (const sym of desired) {
+    if (st.prevCloses[sym] !== undefined) out[sym] = st.prevCloses[sym];
+  }
+  return out;
+}
+
 function getSymbolStats(st) {
-  const desired = new Set(getDesiredSymbols(st));
+  const desired = new Set(getWatchlistSymbols(st));
   const symContracts = {};
   const symPrintVol = {};
   const symEarliest = {};
@@ -711,14 +750,25 @@ function getSymbolStats(st) {
     }
 
     let chg = null;
-    if (st.livePrices[s] && typeof st.livePrices[s] === 'object' && st.livePrices[s].change !== undefined) {
+    if (last !== null && st.prevCloses[s] !== undefined && Number.isFinite(st.prevCloses[s])) {
+      chg = Number((last - st.prevCloses[s]).toFixed(2));
+    } else if (st.livePrices[s] && typeof st.livePrices[s] === 'object' && st.livePrices[s].change !== undefined) {
       chg = Number(st.livePrices[s].change);
     } else if (last !== null && symEarliest[s] !== undefined) {
       chg = Number((last - symEarliest[s]).toFixed(2));
     }
 
+    let chgPct = null;
+    if (chg !== null) {
+      const prev = Number(st.prevCloses[s]);
+      const base = (Number.isFinite(prev) && prev > 0) ? prev : (last !== null ? last - chg : null);
+      if (base !== null && Number.isFinite(base) && base > 0) {
+        chgPct = Number(((chg / base) * 100).toFixed(2));
+      }
+    }
+
     if (last !== null || chg !== null || totVol > 0) {
-      out[s] = { last, chg, totVol };
+      out[s] = { last, chg, chgPct, totVol };
     }
   }
   return out;
@@ -870,6 +920,304 @@ async function ensureDayBackfill(st, { symbols = null, force = false, lookbackMs
   }
 }
 
+async function hydrateWatchlistQuotes(st, { symbols = null, force = false } = {}) {
+  if (!st || globalFeed.feedPaused || globalFeed.mode === 'sim' || !uwClient.getStatus().hasApiKey) {
+    return { updated: 0 };
+  }
+
+  const candidates = Array.isArray(symbols) && symbols.length > 0
+    ? Array.from(new Set(symbols.map(sanitizeSymbol).filter(Boolean)))
+    : getWatchlistSymbols(st);
+
+  const toFetch = candidates.filter(sym => {
+    if (st.quoteHydrateInFlight.has(sym)) return false;
+    if (force) return true;
+    const hasPrice = Number.isFinite(Number(st.livePrices[sym]));
+    const hasPrev = Number.isFinite(Number(st.prevCloses[sym]));
+    return !hasPrice || !hasPrev;
+  });
+
+  if (toFetch.length === 0) return { updated: 0 };
+  for (const sym of toFetch) st.quoteHydrateInFlight.add(sym);
+
+  let updated = 0;
+  try {
+    for (const sym of toFetch) {
+      try {
+        const q = await uwClient.getQuickLastQuote(sym, { forceRefresh: force });
+        if (!q) continue;
+        let changed = false;
+        if (Number.isFinite(q.last)) {
+          st.livePrices[sym] = q.last;
+          st.pendingPrices[sym] = q.last;
+          changed = true;
+        }
+        if (Number.isFinite(q.prevClose)) {
+          st.prevCloses[sym] = q.prevClose;
+          st.pendingPrevCloses[sym] = q.prevClose;
+          changed = true;
+        }
+        if (changed) {
+          updated++;
+          if (updated % 4 === 0) flushBatches();
+        }
+      } catch {
+        // Ignore per-symbol quote hydration errors
+      }
+    }
+    flushBatches();
+    return { updated };
+  } finally {
+    for (const sym of toFetch) st.quoteHydrateInFlight.delete(sym);
+  }
+}
+
+const MOVE_ALERT_TTL_MS = 5 * 60 * 1000;
+
+let vapidKeysCache = null;
+async function ensureVapidKeys() {
+  if (vapidKeysCache) return vapidKeysCache;
+  const envPub = String(process.env.VAPID_PUBLIC_KEY || '').trim();
+  const envPriv = String(process.env.VAPID_PRIVATE_KEY || '').trim();
+  const subject = String(process.env.VAPID_SUBJECT || 'mailto:alerts@optionsticker.app').trim();
+  if (envPub && envPriv) {
+    vapidKeysCache = { publicKey: envPub, privateKey: envPriv, subject };
+  } else {
+    vapidKeysCache = await loadOrCreateAppSetting('vapid_keys', () => {
+      const gen = webpush.generateVAPIDKeys();
+      return { publicKey: gen.publicKey, privateKey: gen.privateKey, subject };
+    });
+  }
+  webpush.setVapidDetails(vapidKeysCache.subject || subject, vapidKeysCache.publicKey, vapidKeysCache.privateKey);
+  return vapidKeysCache;
+}
+
+function shouldSendPushForAlert(cfg, now = Date.now()) {
+  const sched = cfg?.pushSchedule || 'extended';
+  if (sched === 'off') return false;
+  if (sched === 'all') return isRegularEquityMarketOpen(now) || isEquityExtendedHours(now);
+  return isEquityExtendedHours(now);
+}
+
+async function sendMoveAlertPush(userId, alertObj) {
+  try {
+    await ensureVapidKeys();
+    const subs = await listPushSubscriptions(userId);
+    if (!subs || subs.length === 0) return { sent: 0, failed: 0 };
+
+    const isUp = alertObj.direction !== 'down';
+    const sign = isUp ? '+' : '-';
+    const dirArrow = isUp ? '▲' : '▼';
+    const title = `${alertObj.isTest ? '[TEST] ' : ''}${dirArrow} ${alertObj.symbol} ${sign}${Number(alertObj.pctMove).toFixed(2)}% (${sign}$${Number(alertObj.dollarMove).toFixed(2)})`;
+    const body = `${alertObj.alertName || '10m Fast Mover'} • $${Number(alertObj.basePrice).toFixed(2)} → $${Number(alertObj.price).toFixed(2)} (${alertObj.windowMinutes || 10}m)`;
+    const payload = JSON.stringify({
+      title,
+      body,
+      symbol: alertObj.symbol,
+      url: `/?sym=${encodeURIComponent(alertObj.symbol)}`,
+      tag: `move-alert-${alertObj.symbol}`
+    });
+
+    let sent = 0;
+    let failed = 0;
+    await Promise.all(subs.map(async (sub) => {
+      try {
+        await webpush.sendNotification(sub, payload);
+        sent++;
+      } catch (err) {
+        failed++;
+        if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+          await deletePushSubscription(userId, sub.endpoint);
+        }
+      }
+    }));
+    return { sent, failed };
+  } catch {
+    return { sent: 0, failed: 0 };
+  }
+}
+
+function evaluateMoveAlert(st, symbol, price, now = Date.now(), vol = null) {
+  if (!st || !symbol || !Number.isFinite(price) || price <= 0) return null;
+  if (!isRegularEquityMarketOpen(now) && !isEquityExtendedHours(now)) return null;
+
+  const cfg = st.config?.moveAlerts;
+  if (!cfg) return null;
+  const rule = (cfg.items || []).find(i => i.id === 'fast-mover-10m');
+  if (!rule) return null;
+
+  const ovr = cfg.overrides?.[symbol] || null;
+  const symEnabled = (ovr && typeof ovr.enabled === 'boolean')
+    ? ovr.enabled
+    : (cfg.enabled === true && rule.enabled !== false);
+  if (!symEnabled) return null;
+  const pctThreshold = (ovr && Number.isFinite(ovr.pctThreshold) && ovr.pctThreshold > 0) ? ovr.pctThreshold : rule.pctThreshold;
+  const dollarThreshold = (ovr && Number.isFinite(ovr.dollarThreshold) && ovr.dollarThreshold >= 0) ? ovr.dollarThreshold : rule.dollarThreshold;
+  const minVolume = (ovr && Number.isFinite(ovr.minVolume) && ovr.minVolume >= 0)
+    ? ovr.minVolume
+    : (Number.isFinite(rule.minVolume) ? rule.minVolume : 5000);
+
+  const windowMs = (Number(rule.windowMinutes) || 10) * 60000;
+  const cutoff = now - windowMs;
+  const cleanVol = (vol !== null && vol !== undefined && Number.isFinite(Number(vol)) && Number(vol) >= 0) ? Number(vol) : null;
+
+  let samples = st.priceWindows.get(symbol);
+  if (!samples) {
+    samples = [];
+    st.priceWindows.set(symbol, samples);
+  }
+  samples.push({ ts: now, price, vol: cleanVol });
+  while (samples.length > 0 && samples[0].ts < cutoff) {
+    samples.shift();
+  }
+
+  if (samples.length < 2 || st.activeMoveAlerts.has(symbol)) return null;
+
+  if (minVolume > 0 && cleanVol !== null) {
+    let firstVol = null;
+    for (const s of samples) {
+      if (s.vol !== null && Number.isFinite(s.vol)) {
+        firstVol = s.vol;
+        break;
+      }
+    }
+    const windowVol = (firstVol !== null && cleanVol >= firstVol) ? (cleanVol - firstVol) : cleanVol;
+    if (windowVol < minVolume) return null;
+  }
+
+  let minPrice = Infinity;
+  let maxPrice = -Infinity;
+  for (const s of samples) {
+    if (s.price < minPrice) minPrice = s.price;
+    if (s.price > maxPrice) maxPrice = s.price;
+  }
+
+  const upDollar = price - minPrice;
+  const upPct = minPrice > 0 ? (upDollar / minPrice) * 100 : 0;
+  const downDollar = maxPrice - price;
+  const downPct = maxPrice > 0 ? (downDollar / maxPrice) * 100 : 0;
+
+  const upHit = upDollar >= dollarThreshold && upPct >= pctThreshold;
+  const downHit = downDollar >= dollarThreshold && downPct >= pctThreshold;
+  if (!upHit && !downHit) return null;
+
+  const isUp = upHit && (!downHit || upPct >= downPct);
+  const basePrice = isUp ? minPrice : maxPrice;
+  const dollarMove = Number((isUp ? upDollar : downDollar).toFixed(2));
+  const pctMove = Number((isUp ? upPct : downPct).toFixed(2));
+
+  const alertObj = {
+    id: `${rule.id}:${symbol}:${now}`,
+    alertId: rule.id,
+    alertName: rule.name || '10m Fast Mover',
+    symbol,
+    direction: isUp ? 'up' : 'down',
+    price: Number(price.toFixed(2)),
+    basePrice: Number(basePrice.toFixed(2)),
+    dollarMove,
+    pctMove,
+    windowMinutes: rule.windowMinutes || 10,
+    triggeredAt: now,
+    isTest: false
+  };
+
+  st.activeMoveAlerts.set(symbol, alertObj);
+  broadcastToUser(st.userId, { type: 'move-alert', alert: alertObj });
+  if (shouldSendPushForAlert(cfg, now)) {
+    sendMoveAlertPush(st.userId, alertObj).catch(() => {});
+  }
+  return alertObj;
+}
+
+function ackMoveAlerts(st, { symbol = null, all = false, reason = 'ack' } = {}) {
+  if (!st) return [];
+  const now = Date.now();
+  const targets = all
+    ? Array.from(st.activeMoveAlerts.keys())
+    : (symbol ? [sanitizeSymbol(symbol)].filter(s => s && st.activeMoveAlerts.has(s)) : []);
+
+  if (targets.length === 0) return [];
+  for (const sym of targets) {
+    st.activeMoveAlerts.delete(sym);
+    const curPrice = Number(st.livePrices[sym]);
+    if (Number.isFinite(curPrice) && curPrice > 0) {
+      st.priceWindows.set(sym, [{ ts: now, price: curPrice }]);
+    } else {
+      st.priceWindows.delete(sym);
+    }
+  }
+  broadcastToUser(st.userId, { type: 'move-alert-ack', symbols: targets, reason });
+  return targets;
+}
+
+function triggerTestMoveAlert(st, { symbol = null, direction = 'up' } = {}) {
+  if (!st) return null;
+  const fallbackSym = (st.config?.portfolio || []).find(p => p.enabled !== false)?.symbol || 'SPY';
+  const sym = sanitizeSymbol(symbol) || fallbackSym;
+  const cfg = st.config?.moveAlerts;
+  const rule = (cfg?.items || []).find(i => i.id === 'fast-mover-10m') || {
+    id: 'fast-mover-10m',
+    name: '10m Fast Mover',
+    pctThreshold: 3,
+    dollarThreshold: 0.5,
+    windowMinutes: 10
+  };
+  const ovr = cfg?.overrides?.[sym] || null;
+  const pctThreshold = (ovr && Number.isFinite(ovr.pctThreshold) && ovr.pctThreshold > 0) ? ovr.pctThreshold : rule.pctThreshold;
+  const dollarThreshold = (ovr && Number.isFinite(ovr.dollarThreshold) && ovr.dollarThreshold >= 0) ? ovr.dollarThreshold : rule.dollarThreshold;
+  const now = Date.now();
+  const isUp = direction !== 'down';
+  const cur = Number(st.livePrices[sym]);
+  const basePrice = Number.isFinite(cur) && cur > 0 ? cur : 100;
+  const pctTarget = Math.max(pctThreshold * 1.25, 3.5);
+  const dollarMove = Number(Math.max(dollarThreshold * 1.5, basePrice * (pctTarget / 100)).toFixed(2));
+  const newPrice = Number(Math.max(0.01, isUp ? basePrice + dollarMove : basePrice - dollarMove).toFixed(2));
+  const pctMove = Number(((dollarMove / basePrice) * 100).toFixed(2));
+
+  const alertObj = {
+    id: `${rule.id}:${sym}:${now}:test`,
+    alertId: rule.id,
+    alertName: rule.name || '10m Fast Mover',
+    symbol: sym,
+    direction: isUp ? 'up' : 'down',
+    price: newPrice,
+    basePrice: Number(basePrice.toFixed(2)),
+    dollarMove,
+    pctMove,
+    windowMinutes: rule.windowMinutes || 10,
+    triggeredAt: now,
+    isTest: true
+  };
+
+  st.activeMoveAlerts.set(sym, alertObj);
+  broadcastToUser(st.userId, { type: 'move-alert', alert: alertObj });
+  return alertObj;
+}
+
+function expireMoveAlerts(now = Date.now()) {
+  for (const st of userStates.values()) {
+    if (st.activeMoveAlerts.size === 0) continue;
+    const expired = [];
+    for (const [sym, a] of st.activeMoveAlerts.entries()) {
+      if (now - (a.triggeredAt || 0) >= MOVE_ALERT_TTL_MS) {
+        expired.push(sym);
+      }
+    }
+    if (expired.length > 0) {
+      for (const sym of expired) {
+        st.activeMoveAlerts.delete(sym);
+        const curPrice = Number(st.livePrices[sym]);
+        if (Number.isFinite(curPrice) && curPrice > 0) {
+          st.priceWindows.set(sym, [{ ts: now, price: curPrice }]);
+        } else {
+          st.priceWindows.delete(sym);
+        }
+      }
+      broadcastToUser(st.userId, { type: 'move-alert-ack', symbols: expired, reason: 'expired' });
+    }
+  }
+}
+
 uwClient.on('print', (print) => {
   for (const st of userStates.values()) {
     if (isRelevantSymbol(st, print.symbol)) {
@@ -890,11 +1238,16 @@ uwClient.on('news', (item) => {
   recordNews(item);
 });
 
-uwClient.on('price', ({ symbol, price }) => {
+uwClient.on('price', ({ symbol, price, prevClose, vol }) => {
   for (const st of userStates.values()) {
-    if (!isRelevantSymbol(st, symbol)) continue;
+    if (!isWatchlistSymbol(st, symbol)) continue;
     st.livePrices[symbol] = price;
     st.pendingPrices[symbol] = price;
+    if (Number.isFinite(prevClose) && prevClose > 0) {
+      st.prevCloses[symbol] = prevClose;
+      st.pendingPrevCloses[symbol] = prevClose;
+    }
+    evaluateMoveAlert(st, symbol, price, Date.now(), vol);
   }
   if (globalFeed.mode === 'sim') {
     simulator.livePrices[symbol] = price;
@@ -1038,16 +1391,26 @@ async function getOrCreateUserState(userId) {
   if (globalFeed.mode === 'sim') {
     const now = Date.now();
     const activeToday = formatDateIso(now);
-    for (let i = 60; i >= 1; i--) {
-      const p = simulator.generatePrint(st.config);
-      const ts = now - i * 180000 - Math.floor(Math.random() * 30000);
-      if (formatDateIso(ts) !== activeToday) continue;
-      p.timestamp = ts;
-      p.timeStr = formatTimeMs(ts);
-      p.dateStr = formatDateIso(ts);
-      insertPrintSorted(st, p);
-      st.seenServerIds.add(p.id);
-      st.livePrices[p.symbol] = p.spot;
+    const wlSymbols = (st.config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol);
+    let offsetIdx = 0;
+    for (const sym of wlSymbols) {
+      const snap = simulator.getStockSnapshot(sym);
+      if (snap && Number.isFinite(snap.last)) {
+        st.livePrices[sym] = snap.last;
+        if (Number.isFinite(snap.prevClose)) st.prevCloses[sym] = snap.prevClose;
+      }
+      for (let k = 0; k < 2; k++) {
+        offsetIdx++;
+        const p = simulator.generatePrint(st.config, { symbol: sym });
+        const ts = now - offsetIdx * 45000 - Math.floor(Math.random() * 15000);
+        if (formatDateIso(ts) !== activeToday) continue;
+        p.timestamp = ts;
+        p.timeStr = formatTimeMs(ts);
+        p.dateStr = formatDateIso(ts);
+        insertPrintSorted(st, p);
+        st.seenServerIds.add(p.id);
+        st.livePrices[p.symbol] = p.spot;
+      }
     }
   } else {
     await restoreUserSession(st);
@@ -1382,9 +1745,11 @@ const server = http.createServer(async (req, res) => {
         config: st.config,
         status: getServerUwStatus(),
         prices: getFilteredLivePrices(st),
+        prevCloses: getFilteredPrevCloses(st),
         symbolStats: getSymbolStats(st),
         prints: getInitPrints(st),
-        alerts: getFilteredAlerts(st)
+        alerts: getFilteredAlerts(st),
+        activeMoveAlerts: Array.from(st.activeMoveAlerts.values())
       }, req);
     }
 
@@ -1401,7 +1766,12 @@ const server = http.createServer(async (req, res) => {
           : simulator.getStockSnapshot(sym);
         if (snapshot && Number.isFinite(snapshot.last)) {
           st.livePrices[sym] = snapshot.last;
+          st.pendingPrices[sym] = snapshot.last;
           simulator.setLivePrices(st.livePrices);
+        }
+        if (snapshot && Number.isFinite(snapshot.prevClose)) {
+          st.prevCloses[sym] = snapshot.prevClose;
+          st.pendingPrevCloses[sym] = snapshot.prevClose;
         }
         return sendJson(res, 200, { ok: true, quote: snapshot }, req);
       } catch (err) {
@@ -1643,6 +2013,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         status: getServerUwStatus(),
         prices: getFilteredLivePrices(st),
+        prevCloses: getFilteredPrevCloses(st),
         prints,
         alerts: getFilteredAlerts(st)
       }, req);
@@ -1744,6 +2115,9 @@ const server = http.createServer(async (req, res) => {
       if (Array.isArray(body.customScans)) {
         next.customScans = sanitizeCustomScans(body.customScans);
       }
+      if (body.moveAlerts && typeof body.moveAlerts === 'object') {
+        next.moveAlerts = sanitizeMoveAlertsConfig(body.moveAlerts);
+      }
 
       st.config = next;
       saveConfig(st.config, st.userId);
@@ -1765,6 +2139,7 @@ const server = http.createServer(async (req, res) => {
           st.config.scope !== prevScope ||
           currentSymbols !== prevSymbols;
         ensureDayBackfill(st, { force: symbolsChanged }).catch(() => {});
+        hydrateWatchlistQuotes(st, { force: false }).catch(() => {});
       }
 
       broadcastToUser(st.userId, { type: 'config', config: st.config, status: getServerUwStatus() });
@@ -1795,6 +2170,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       ensureDayBackfill(st, { force: true }).catch(() => {});
+      hydrateWatchlistQuotes(st, { force: true }).catch(() => {});
       broadcastToUser(st.userId, { type: 'config', config: st.config, status: uwClient.getStatus() });
       return sendJson(res, 200, { ok: true, config: st.config, status: uwClient.getStatus() });
     }
@@ -1802,6 +2178,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/reconnect' && req.method === 'POST') {
       uwClient.reconnectNow();
       ensureDayBackfill(st).catch(() => {});
+      hydrateWatchlistQuotes(st, { force: false }).catch(() => {});
       return sendJson(res, 200, { ok: true, status: uwClient.getStatus() });
     }
 
@@ -1819,6 +2196,7 @@ const server = http.createServer(async (req, res) => {
         ? Math.min(480, Math.max(1, rawMins)) * 60000
         : null;
 
+      hydrateWatchlistQuotes(st, { symbols: targetSymbols, force: true }).catch(() => {});
       const { fetched, added, error } = await ensureDayBackfill(st, {
         symbols: targetSymbols,
         force: true,
@@ -1828,6 +2206,65 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error });
       }
       return sendJson(res, 200, { ok: true, fetched, added, status: uwClient.getStatus() });
+    }
+
+    if (pathname === '/api/move-alerts/ack' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const acked = ackMoveAlerts(st, {
+        symbol: body.symbol,
+        all: body.all === true || !body.symbol,
+        reason: 'ack'
+      });
+      return sendJson(res, 200, { ok: true, acked }, req);
+    }
+
+    if (pathname === '/api/move-alerts/test' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const alert = triggerTestMoveAlert(st, {
+        symbol: body.symbol,
+        direction: body.direction === 'down' ? 'down' : 'up'
+      });
+      return sendJson(res, 200, { ok: true, alert }, req);
+    }
+
+    if (pathname === '/api/push/vapid-public-key' && req.method === 'GET') {
+      const keys = await ensureVapidKeys();
+      return sendJson(res, 200, { ok: true, publicKey: keys.publicKey }, req);
+    }
+
+    if (pathname === '/api/push/subscribe' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (!body.subscription || !body.subscription.endpoint) {
+        return sendJson(res, 400, { error: 'Valid push subscription is required' });
+      }
+      await savePushSubscription(st.userId, body.subscription);
+      return sendJson(res, 200, { ok: true }, req);
+    }
+
+    if (pathname === '/api/push/unsubscribe' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      await deletePushSubscription(st.userId, body.endpoint);
+      return sendJson(res, 200, { ok: true }, req);
+    }
+
+    if (pathname === '/api/push/test' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const fallbackSym = (st.config?.portfolio || []).find(p => p.enabled !== false)?.symbol || 'SPY';
+      const sym = sanitizeSymbol(body.symbol) || fallbackSym;
+      const cur = Number(st.livePrices[sym]);
+      const basePrice = Number.isFinite(cur) && cur > 0 ? cur : 100;
+      const result = await sendMoveAlertPush(st.userId, {
+        symbol: sym,
+        alertName: '10m Fast Mover',
+        direction: 'up',
+        basePrice,
+        price: Number((basePrice * 1.035).toFixed(2)),
+        dollarMove: Number((basePrice * 0.035).toFixed(2)),
+        pctMove: 3.5,
+        windowMinutes: 10,
+        isTest: true
+      });
+      return sendJson(res, 200, { ok: true, ...result }, req);
     }
 
     if (pathname === '/api/test-print' && req.method === 'POST') {
@@ -1953,10 +2390,12 @@ function flushBatches() {
       st.pendingPrintBatch = [];
       broadcastToUser(st.userId, { type: 'prints', prints: batch });
     }
-    if (Object.keys(st.pendingPrices).length > 0) {
+    if (Object.keys(st.pendingPrices).length > 0 || Object.keys(st.pendingPrevCloses).length > 0) {
       const prices = st.pendingPrices;
+      const prevCloses = st.pendingPrevCloses;
       st.pendingPrices = {};
-      broadcastToUser(st.userId, { type: 'prices', prices });
+      st.pendingPrevCloses = {};
+      broadcastToUser(st.userId, { type: 'prices', prices, prevCloses });
     }
   }
 }
@@ -1979,46 +2418,81 @@ wss.on('connection', async (ws, req, user) => {
       config: st.config,
       status: getServerUwStatus(),
       prices: getFilteredLivePrices(st),
+      prevCloses: getFilteredPrevCloses(st),
       symbolStats: getSymbolStats(st),
       prints: getWsInitPrints(st),
       alerts: getFilteredAlerts(st),
+      activeMoveAlerts: Array.from(st.activeMoveAlerts.values()),
       news: recentNews.slice(0, 80)
     }));
+    hydrateWatchlistQuotes(st, { force: false }).catch(() => {});
   } catch (err) {
     console.error('WS init error:', err.message);
   }
 });
 
 let currentSessionDate = getActiveSessionDate(Date.now());
+let wasOptionsMarketOpen = isOptionsMarketOpen(Date.now());
 function checkSessionRollover() {
-  const nextSession = getActiveSessionDate(Date.now());
-  if (nextSession === currentSessionDate) return;
-  console.log(`Trading session rolled over (${currentSessionDate} -> ${nextSession} at 09:25 ET) — clearing previous session tape & alerts`);
-  currentSessionDate = nextSession;
-  for (const st of userStates.values()) {
-    st.backfilledSessionDate = nextSession;
-    st.recentPrints.length = 0;
-    st.recentAlerts.length = 0;
-    st.seenServerIds.clear();
-    st.seenAlertIds.clear();
-    st.alertTradeIds.clear();
-    st.backfilledMinThresh.clear();
-    st.pendingPrintBatch = [];
-    st.pendingPrices = {};
-    if (st.printsStream) { try { st.printsStream.end(); } catch {} st.printsStream = null; st.printsStreamDate = ''; }
-    if (st.alertsStream) { try { st.alertsStream.end(); } catch {} st.alertsStream = null; st.alertsStreamDate = ''; }
-    cleanupOldPrintFiles(st, nextSession);
-    cleanupOldAlertFiles(st, nextSession);
+  const now = Date.now();
+  expireMoveAlerts(now);
+  const nextSession = getActiveSessionDate(now);
+  const marketOpenNow = isOptionsMarketOpen(now);
+
+  if (nextSession !== currentSessionDate) {
+    console.log(`Trading session rolled over (${currentSessionDate} -> ${nextSession} at 09:25 ET) — clearing previous session tape & alerts`);
+    currentSessionDate = nextSession;
+    for (const st of userStates.values()) {
+      st.backfilledSessionDate = nextSession;
+      st.recentPrints.length = 0;
+      st.recentAlerts.length = 0;
+      st.seenServerIds.clear();
+      st.seenAlertIds.clear();
+      st.alertTradeIds.clear();
+      st.backfilledMinThresh.clear();
+      st.priceWindows.clear();
+      st.activeMoveAlerts.clear();
+      st.pendingPrintBatch = [];
+      st.pendingPrices = {};
+      st.pendingPrevCloses = {};
+      if (st.printsStream) { try { st.printsStream.end(); } catch {} st.printsStream = null; st.printsStreamDate = ''; }
+      if (st.alertsStream) { try { st.alertsStream.end(); } catch {} st.alertsStream = null; st.alertsStreamDate = ''; }
+      cleanupOldPrintFiles(st, nextSession);
+      cleanupOldAlertFiles(st, nextSession);
+    }
+    if (isDbEnabled()) {
+      cleanupDbSessions(nextSession).catch(() => {});
+    }
+    broadcast({ type: 'clear' });
+    for (const st of userStates.values()) {
+      hydrateWatchlistQuotes(st, { force: true }).catch(() => {});
+    }
   }
-  if (isDbEnabled()) {
-    cleanupDbSessions(nextSession).catch(() => {});
+
+  if (!wasOptionsMarketOpen && marketOpenNow) {
+    console.log('US market opened (09:30 ET) — running REST backfill & watchlist quote hydration');
+    for (const st of userStates.values()) {
+      hydrateWatchlistQuotes(st, { force: true }).catch(() => {});
+      ensureDayBackfill(st, { force: true }).catch(() => {});
+    }
   }
-  broadcast({ type: 'clear' });
+  wasOptionsMarketOpen = marketOpenNow;
 }
 setInterval(checkSessionRollover, 30000);
 
+// During pre-market (04:00-09:30 ET) and after-hours (16:00-20:00 ET), periodically refresh
+// last traded price & prev_close via low-priority REST so extended-hours moves stay live.
+setInterval(() => {
+  if (globalFeed.mode === 'sim' || globalFeed.feedPaused || !uwClient.getStatus().hasApiKey) return;
+  if (!isEquityExtendedHours(Date.now())) return;
+  for (const st of userStates.values()) {
+    hydrateWatchlistQuotes(st, { force: true }).catch(() => {});
+  }
+}, 60000);
+
 async function bootstrap() {
   await initDb();
+  await ensureVapidKeys().catch(() => {});
   if (isDbEnabled()) {
     await cleanupDbSessions(currentSessionDate);
   }
@@ -2036,6 +2510,7 @@ async function bootstrap() {
   if (globalFeed.mode !== 'sim') {
     const marketOpen = isOptionsMarketOpen();
     for (const st of userStates.values()) {
+      hydrateWatchlistQuotes(st, { force: true }).catch(() => {});
       const loaded = st.recentPrints.length;
       if (loaded > 0) {
         const gapMs = Date.now() - st.recentPrints[0].timestamp + 10000;
