@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const MAX_BUFFER = 60000;
+  const MAX_BUFFER = 15000;
   const RENDER_CHUNK = 400;
   const UI_PREFS_KEY = 'uw_livevol_tape_prefs_v2';
   const PREFS_SCHEMA_VERSION = 3;
@@ -10,6 +10,7 @@
   const ALL_COLUMNS = [
     // 1. Contract & Time
     { key: 'time',          label: 'TIME',          uwField: 'executed_at',               group: 'Contract & Time',       num: false, filterIcon: true,  defaultOn: true },
+    { key: 'rh',            label: 'RH',            uwField: 'repeated_hits',             group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: true },
     { key: 'date',          label: 'DATE',          uwField: 'executed_at',               group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: false },
     { key: 'symbol',        label: 'SYMBOL',        uwField: 'underlying_symbol',         group: 'Contract & Time',       num: false, filterIcon: true,  defaultOn: true },
     { key: 'option',        label: 'OPTION',        uwField: 'contract',                  group: 'Contract & Time',       num: false, filterIcon: false, defaultOn: true },
@@ -25,7 +26,7 @@
     { key: 'premium',       label: 'PREMIUM',       uwField: 'premium',                   group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
     { key: 'side',          label: 'SIDE',          uwField: 'tags / side',               group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: false },
     { key: 'exec',          label: 'EXEC TYPE',     uwField: 'exec',                      group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: false },
-    { key: 'theo',          label: 'THEO',          uwField: 'theo',                      group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
+    { key: 'theo',          label: 'THEO',          uwField: 'theo (UW model mid price)', group: 'Execution & Quotes',    num: true,  filterIcon: true,  defaultOn: true },
     { key: 'market',        label: 'MARKET',        uwField: 'nbbo_bid×ask',              group: 'Execution & Quotes',    num: false, filterIcon: false, defaultOn: true },
     { key: 'bid',           label: 'NBBO BID',      uwField: 'nbbo_bid',                  group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
     { key: 'ask',           label: 'NBBO ASK',      uwField: 'nbbo_ask',                  group: 'Execution & Quotes',    num: true,  filterIcon: false, defaultOn: false },
@@ -88,6 +89,534 @@
   const VALID_COL_KEYS = new Set(ALL_COLUMNS.map(c => c.key));
   const DEFAULT_COL_KEYS = ALL_COLUMNS.filter(c => c.defaultOn).map(c => c.key);
 
+  // LiveVol-style Options Chain Columns (ordered inner-to-outer from STRIKE, mirrored for Calls & Puts)
+  const OPT_CHAIN_COLUMNS = [
+    { key: 'bid',      label: 'BID',     group: 'Quotes & Liquidity', defaultOn: true  },
+    { key: 'mid',      label: 'THEO',    group: 'Quotes & Liquidity', defaultOn: true  },
+    { key: 'ask',      label: 'ASK',     group: 'Quotes & Liquidity', defaultOn: true  },
+    { key: 'last',      label: 'LAST',    group: 'Quotes & Liquidity', defaultOn: false },
+    { key: 'highPrice', label: 'HIGH',    group: 'Quotes & Liquidity', defaultOn: false },
+    { key: 'lowPrice',  label: 'LOW',     group: 'Quotes & Liquidity', defaultOn: false },
+    { key: 'avgPrice',  label: 'AVG PX',  group: 'Quotes & Liquidity', defaultOn: false },
+    { key: 'spread',    label: 'SPREAD',  group: 'Quotes & Liquidity', defaultOn: false },
+
+    { key: 'iv',       label: 'MIDIV',   group: 'IV & Greeks',        defaultOn: true  },
+    { key: 'delta',    label: 'DELTA',   group: 'IV & Greeks',        defaultOn: true  },
+    { key: 'gamma',    label: 'GAMMA',   group: 'IV & Greeks',        defaultOn: false },
+    { key: 'theta',    label: 'THETA',   group: 'IV & Greeks',        defaultOn: false },
+    { key: 'vega',     label: 'VEGA',    group: 'IV & Greeks',        defaultOn: false },
+    { key: 'rho',      label: 'RHO',     group: 'IV & Greeks',        defaultOn: false },
+    { key: 'charm',    label: 'CHARM',   group: 'IV & Greeks',        defaultOn: false },
+    { key: 'vanna',    label: 'VANNA',   group: 'IV & Greeks',        defaultOn: false },
+
+    { key: 'volume',   label: 'VOL',     group: 'Volume & OI',        defaultOn: true  },
+    { key: 'askVol',   label: 'ASK VOL', group: 'Volume & OI',        defaultOn: false },
+    { key: 'bidVol',   label: 'BID VOL', group: 'Volume & OI',        defaultOn: false },
+    { key: 'sweepVol', label: 'SWEEP',   group: 'Volume & OI',        defaultOn: false },
+    { key: 'multiVol', label: 'MULTI',   group: 'Volume & OI',        defaultOn: false },
+    { key: 'volOi',    label: 'VOL/OI',  group: 'Volume & OI',        defaultOn: false },
+    { key: 'premium',  label: 'PREM',    group: 'Volume & OI',        defaultOn: false },
+    { key: 'oi',       label: 'OI',      group: 'Volume & OI',        defaultOn: true  },
+    { key: 'oiChg',    label: 'OI CHG',  group: 'Volume & OI',        defaultOn: false }
+  ];
+  const VALID_OPT_COL_KEYS = new Set(OPT_CHAIN_COLUMNS.map(c => c.key));
+  const DEFAULT_OPT_COL_KEYS = OPT_CHAIN_COLUMNS.filter(c => c.defaultOn).map(c => c.key);
+  const OPT_COL_MAP = new Map(OPT_CHAIN_COLUMNS.map(c => [c.key, c]));
+  // Default LiveVol order: Calls read cOI cVOL cDELTA cMIDIV cBID cTHEO cASK | STRIKE | pBID pTHEO pASK pMIDIV pDELTA pVOL pOI
+  const DEFAULT_OPT_CALL_COLS = ['oi', 'volume', 'delta', 'iv', 'bid', 'mid', 'ask'];
+  const DEFAULT_OPT_PUT_COLS = ['bid', 'mid', 'ask', 'iv', 'delta', 'volume', 'oi'];
+
+  const RH_COLUMNS = [
+    { key: 'time',       label: 'TIME',            num: false, style: 'width:78px;' },
+    { key: 'symbol',     label: 'SYMBOL',          num: false, style: 'width:65px;' },
+    { key: 'contract',   label: 'CONTRACT',        num: false, style: 'min-width:130px;' },
+    { key: 'rule',       label: 'ACTION / RULE',   num: false, style: 'min-width:170px;' },
+    { key: 'trades',     label: 'TRADES',          num: true,  style: 'width:65px;' },
+    { key: 'qty',        label: 'TOTAL QTY',       num: true,  style: 'width:80px;' },
+    { key: 'premium',    label: 'TOTAL PREM',      num: true,  style: 'width:95px;' },
+    { key: 'askBidPrem', label: 'ASK vs BID PREM', num: true,  style: 'width:135px;' },
+    { key: 'volOi',      label: 'VOL / OI',        num: true,  style: 'width:75px;' },
+    { key: 'flags',      label: 'FLAGS',           num: false, style: 'width:90px;' },
+    { key: 'iv',         label: 'IV',              num: true,  style: 'width:60px;' },
+    { key: 'theo',       label: 'THEO',            num: true,  style: 'width:65px;' }
+  ];
+  const RH_COL_MAP = new Map(RH_COLUMNS.map(c => [c.key, c]));
+  const DEFAULT_RH_COL_KEYS = RH_COLUMNS.map(c => c.key);
+  const VALID_RH_COL_KEYS = new Set(DEFAULT_RH_COL_KEYS);
+
+  // LiveVol-style Time & Sales Columns
+  const TS_COLUMNS = [
+    { key: 'time',      label: 'TIME',          num: false },
+    { key: 'symbol',    label: 'SYMBOL',        num: false },
+    { key: 'option',    label: 'OPTION',        num: false },
+    { key: 'size',      label: 'QTY',           num: true  },
+    { key: 'price',     label: 'PRICE',         num: true  },
+    { key: 'theo',      label: 'THEO',          num: true  },
+    { key: 'exchange',  label: 'EXCHANGE',      num: false },
+    { key: 'condition', label: 'CONDITION',     num: false },
+    { key: 'spot',      label: 'STK PX',        num: true  },
+    { key: 'market',    label: 'OPTION MARKET', num: false },
+    { key: 'optSize',   label: 'OPTION SIZE',   num: false },
+    { key: 'iv',        label: 'TRADE IV',      num: true  },
+    { key: 'premium',   label: 'PREMIUM',       num: true  },
+    { key: 'tradeId',   label: 'TRADE ID',      num: false }
+  ];
+  const TS_COL_MAP = new Map(TS_COLUMNS.map(c => [c.key, c]));
+  const DEFAULT_TS_COL_KEYS = TS_COLUMNS.map(c => c.key);
+  const VALID_TS_COL_KEYS = new Set(DEFAULT_TS_COL_KEYS);
+
+  // LiveVol-style Volatility Chart Series Definitions (matches HV/IV Comparison box)
+  const VC_IV_DEFS = [
+    { key: 'iv30',  label: 'IV30',  defaultColor: '#ef4444', defaultOn: true  },
+    { key: 'iv60',  label: 'IV60',  defaultColor: '#eab308', defaultOn: true  },
+    { key: 'iv90',  label: 'IV90',  defaultColor: '#22c55e', defaultOn: false },
+    { key: 'iv120', label: 'IV120', defaultColor: '#2d8a6e', defaultOn: false },
+    { key: 'iv180', label: 'IV180', defaultColor: '#f59e0b', defaultOn: false },
+    { key: 'iv360', label: 'IV360', defaultColor: '#e5d79b', defaultOn: true  }
+  ];
+  const VC_HV_DEFS = [
+    { key: 'hv10',  label: 'HV10',  defaultColor: '#f8fafc', defaultOn: false },
+    { key: 'hv20',  label: 'HV20',  defaultColor: '#0ea5e9', defaultOn: false },
+    { key: 'hv30',  label: 'HV30',  defaultColor: '#64748b', defaultOn: false },
+    { key: 'hv60',  label: 'HV60',  defaultColor: '#2563eb', defaultOn: true  },
+    { key: 'hv90',  label: 'HV90',  defaultColor: '#4f46e5', defaultOn: false },
+    { key: 'hv120', label: 'HV120', defaultColor: '#7c3aed', defaultOn: false },
+    { key: 'hv180', label: 'HV180', defaultColor: '#e832d8', defaultOn: false },
+    { key: 'hv360', label: 'HV360', defaultColor: '#f48fb1', defaultOn: true  }
+  ];
+  // Legend display order matches LiveVol: HV terms first, then IV terms
+  const VC_ALL_DEFS = [...VC_HV_DEFS, ...VC_IV_DEFS];
+  const VC_DEF_MAP = new Map(VC_ALL_DEFS.map(d => [d.key, d]));
+  const VC_VALID_TERMS = new Set(VC_ALL_DEFS.map(d => d.key));
+  const VC_DEFAULT_ENABLED = VC_ALL_DEFS.filter(d => d.defaultOn).map(d => d.key);
+  const VC_DEFAULT_COLORS = Object.fromEntries(VC_ALL_DEFS.map(d => [d.key, d.defaultColor]));
+  const VC_VALID_RANGES = new Set(['3M', '6M', '1Y', '2Y', '3Y']);
+
+  // LiveVol-Style Pro Scanner Field Catalog (all UW /api/screener/stocks fields)
+  const SCAN_FIELD_CATALOG = [
+    // Price
+    { key: 'close', label: 'Last Price', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'one_day_perc', label: '1D Change %', cat: 'Price', type: 'num', fmt: 'pctSigned' },
+    { key: 'intraday_change', label: 'Intraday Change %', cat: 'Price', type: 'num', fmt: 'pctSigned' },
+    { key: 'one_week_perc', label: '1W Change %', cat: 'Price', type: 'num', fmt: 'pctSigned' },
+    { key: 'one_month_perc', label: '1M Change %', cat: 'Price', type: 'num', fmt: 'pctSigned' },
+    { key: 'three_month_perc', label: '3M Change %', cat: 'Price', type: 'num', fmt: 'pctSigned' },
+    { key: 'six_month_perc', label: '6M Change %', cat: 'Price', type: 'num', fmt: 'pctSigned' },
+    { key: 'ytd_perc', label: 'YTD Change %', cat: 'Price', type: 'num', fmt: 'pctSigned' },
+    { key: 'one_year_perc', label: '1Y Change %', cat: 'Price', type: 'num', fmt: 'pctSigned' },
+    { key: 'five_year_perc', label: '5Y Change %', cat: 'Price', type: 'num', fmt: 'pctSigned' },
+    { key: 'open', label: 'Open', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'high', label: 'Day High', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'low', label: 'Day Low', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'prev_close', label: 'Prev Close', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'bid', label: 'Bid', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'ask', label: 'Ask', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'bid_quantity', label: 'Bid Size', cat: 'Price', type: 'num', fmt: 'int' },
+    { key: 'ask_quantity', label: 'Ask Size', cat: 'Price', type: 'num', fmt: 'int' },
+    { key: 'bid_ask_spread', label: 'Bid-Ask Spread', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'week_52_high', label: '52W High', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'week_52_low', label: '52W Low', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'log_52w_range_position_perc', label: '52W Range Pos %', cat: 'Price', type: 'num', fmt: 'pct' },
+    { key: 'distance_to_52w_high_30d_stddevs', label: 'Dist to 52W High (StdDevs)', cat: 'Price', type: 'num', fmt: 'dec2' },
+    { key: 'distance_to_52w_low_30d_stddevs', label: 'Dist to 52W Low (StdDevs)', cat: 'Price', type: 'num', fmt: 'dec2' },
+    { key: 'one_week_close', label: '1W Ago Close', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'one_month_close', label: '1M Ago Close', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'three_month_close', label: '3M Ago Close', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'six_month_close', label: '6M Ago Close', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'ytd_close', label: 'YTD Start Close', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'one_year_close', label: '1Y Ago Close', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'five_year_close', label: '5Y Ago Close', cat: 'Price', type: 'num', fmt: 'price' },
+    { key: 'one_day_return_stddevs', label: '1D Return StdDevs', cat: 'Price', type: 'num', fmt: 'dec2' },
+    { key: 'one_week_return_stddevs', label: '1W Return StdDevs', cat: 'Price', type: 'num', fmt: 'dec2' },
+    { key: 'one_month_return_stddevs', label: '1M Return StdDevs', cat: 'Price', type: 'num', fmt: 'dec2' },
+    { key: 'z_score', label: 'Z-Score (30D)', cat: 'Price', type: 'num', fmt: 'dec2' },
+
+    // Volatility
+    { key: 'iv30d', label: 'IV30', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'iv_rank', label: 'IV Rank (1Y)', cat: 'Volatility', type: 'num', fmt: 'dec1' },
+    { key: 'iv_rank_1m', label: 'IV Rank (1M)', cat: 'Volatility', type: 'num', fmt: 'dec1' },
+    { key: 'iv_percentile_1y', label: 'IV Percentile (1Y)', cat: 'Volatility', type: 'num', fmt: 'dec1' },
+    { key: 'iv_percentile_1m', label: 'IV Percentile (1M)', cat: 'Volatility', type: 'num', fmt: 'dec1' },
+    { key: 'iv30d_1d', label: 'IV30 1D Ago', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'iv30d_1w', label: 'IV30 1W Ago', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'iv30d_1m', label: 'IV30 1M Ago', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'realized_volatility', label: 'Realized Vol', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'hv1', label: 'HV1 (1D)', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'hv5', label: 'HV5 (5D)', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'hv7', label: 'HV7 (7D)', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'hv14', label: 'HV14 (14D)', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'hv30', label: 'HV30 (30D)', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'hv60', label: 'HV60 (60D)', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'hv90', label: 'HV90 (90D)', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'hv180', label: 'HV180 (180D)', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'hv365', label: 'HV365 (365D)', cat: 'Volatility', type: 'num', fmt: 'pct' },
+    { key: 'steepness_180_30', label: 'IV Steepness 180/30', cat: 'Volatility', type: 'num', fmt: 'dec2' },
+    { key: 'variance_risk_premium', label: 'Variance Risk Prem', cat: 'Volatility', type: 'num', fmt: 'pctSigned' },
+
+    // Volatility Differences & Implied Moves
+    { key: 'iv30_vs_hv30', label: 'IV30 - HV30', cat: 'Volatility Differences', type: 'num', fmt: 'dec2Signed' },
+    { key: 'iv30_vs_hv60', label: 'IV30 - HV60', cat: 'Volatility Differences', type: 'num', fmt: 'dec2Signed' },
+    { key: 'iv30_1d_chg', label: 'IV30 1D Change', cat: 'Volatility Differences', type: 'num', fmt: 'dec2Signed' },
+    { key: 'iv30_1w_chg', label: 'IV30 1W Change', cat: 'Volatility Differences', type: 'num', fmt: 'dec2Signed' },
+    { key: 'iv30_1m_chg', label: 'IV30 1M Change', cat: 'Volatility Differences', type: 'num', fmt: 'dec2Signed' },
+    { key: 'implied_move_1', label: 'Implied Move 1D ($)', cat: 'Volatility Differences', type: 'num', fmt: 'price' },
+    { key: 'implied_move_perc_1', label: 'Implied Move 1D (%)', cat: 'Volatility Differences', type: 'num', fmt: 'pct' },
+    { key: 'implied_move_5', label: 'Implied Move 5D ($)', cat: 'Volatility Differences', type: 'num', fmt: 'price' },
+    { key: 'implied_move_perc_5', label: 'Implied Move 5D (%)', cat: 'Volatility Differences', type: 'num', fmt: 'pct' },
+    { key: 'implied_move_7', label: 'Implied Move 7D ($)', cat: 'Volatility Differences', type: 'num', fmt: 'price' },
+    { key: 'implied_move_perc_7', label: 'Implied Move 7D (%)', cat: 'Volatility Differences', type: 'num', fmt: 'pct' },
+    { key: 'implied_move_14', label: 'Implied Move 14D ($)', cat: 'Volatility Differences', type: 'num', fmt: 'price' },
+    { key: 'implied_move_perc_14', label: 'Implied Move 14D (%)', cat: 'Volatility Differences', type: 'num', fmt: 'pct' },
+    { key: 'implied_move_30', label: 'Implied Move 30D ($)', cat: 'Volatility Differences', type: 'num', fmt: 'price' },
+    { key: 'implied_move_perc_30', label: 'Implied Move 30D (%)', cat: 'Volatility Differences', type: 'num', fmt: 'pct' },
+    { key: 'implied_move_60', label: 'Implied Move 60D ($)', cat: 'Volatility Differences', type: 'num', fmt: 'price' },
+    { key: 'implied_move_perc_60', label: 'Implied Move 60D (%)', cat: 'Volatility Differences', type: 'num', fmt: 'pct' },
+    { key: 'implied_move_90', label: 'Implied Move 90D ($)', cat: 'Volatility Differences', type: 'num', fmt: 'price' },
+    { key: 'implied_move_perc_90', label: 'Implied Move 90D (%)', cat: 'Volatility Differences', type: 'num', fmt: 'pct' },
+    { key: 'implied_move_180', label: 'Implied Move 180D ($)', cat: 'Volatility Differences', type: 'num', fmt: 'price' },
+    { key: 'implied_move_perc_180', label: 'Implied Move 180D (%)', cat: 'Volatility Differences', type: 'num', fmt: 'pct' },
+    { key: 'implied_move_365', label: 'Implied Move 365D ($)', cat: 'Volatility Differences', type: 'num', fmt: 'price' },
+    { key: 'implied_move_perc_365', label: 'Implied Move 365D (%)', cat: 'Volatility Differences', type: 'num', fmt: 'pct' },
+
+    // Options Volume & OI
+    { key: 'total_option_volume', label: 'Option Volume', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'avg_30_day_option_volume', label: 'Avg 30D Option Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'option_volume_ratio', label: 'Option Vol / 30D Avg', cat: 'Options Volume & OI', type: 'num', fmt: 'ratio' },
+    { key: 'call_volume', label: 'Call Volume', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'put_volume', label: 'Put Volume', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'put_call_ratio', label: 'Put / Call Ratio', cat: 'Options Volume & OI', type: 'num', fmt: 'dec2' },
+    { key: 'avg_30_day_call_volume', label: 'Avg 30D Call Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'avg_30_day_put_volume', label: 'Avg 30D Put Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'avg_7_day_call_volume', label: 'Avg 7D Call Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'avg_7_day_put_volume', label: 'Avg 7D Put Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'avg_3_day_call_volume', label: 'Avg 3D Call Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'avg_3_day_put_volume', label: 'Avg 3D Put Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'prev_day_option_volume', label: 'Prev 1D Option Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'prev_2_day_option_volume', label: 'Prev 2D Option Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'prev_3_day_option_volume', label: 'Prev 3D Option Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'prev_4_day_option_volume', label: 'Prev 4D Option Vol', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'prev_call_volume', label: 'Prev Call Volume', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'prev_put_volume', label: 'Prev Put Volume', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'total_open_interest', label: 'Total Open Interest', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'call_open_interest', label: 'Call Open Interest', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'put_open_interest', label: 'Put Open Interest', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'prev_call_oi', label: 'Prev Call OI', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'prev_put_oi', label: 'Prev Put OI', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'avg_30_day_call_oi', label: 'Avg 30D Call OI', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'avg_30_day_put_oi', label: 'Avg 30D Put OI', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'call_volume_ask_side', label: 'Call Vol Ask Side', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'call_volume_bid_side', label: 'Call Vol Bid Side', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'call_volume_mid_side', label: 'Call Vol Mid Side', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'put_volume_ask_side', label: 'Put Vol Ask Side', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'put_volume_bid_side', label: 'Put Vol Bid Side', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+    { key: 'put_volume_mid_side', label: 'Put Vol Mid Side', cat: 'Options Volume & OI', type: 'num', fmt: 'int' },
+
+    // Options Flow & GEX
+    { key: 'net_premium', label: 'Net Premium', cat: 'Options Flow & GEX', type: 'num', fmt: 'moneySigned' },
+    { key: 'call_premium', label: 'Call Premium', cat: 'Options Flow & GEX', type: 'num', fmt: 'money' },
+    { key: 'put_premium', label: 'Put Premium', cat: 'Options Flow & GEX', type: 'num', fmt: 'money' },
+    { key: 'net_call_premium', label: 'Net Call Premium', cat: 'Options Flow & GEX', type: 'num', fmt: 'moneySigned' },
+    { key: 'net_put_premium', label: 'Net Put Premium', cat: 'Options Flow & GEX', type: 'num', fmt: 'moneySigned' },
+    { key: 'call_premium_mid_side', label: 'Call Prem Mid Side', cat: 'Options Flow & GEX', type: 'num', fmt: 'money' },
+    { key: 'put_premium_mid_side', label: 'Put Prem Mid Side', cat: 'Options Flow & GEX', type: 'num', fmt: 'money' },
+    { key: 'bullish_premium', label: 'Bullish Premium', cat: 'Options Flow & GEX', type: 'num', fmt: 'money' },
+    { key: 'bearish_premium', label: 'Bearish Premium', cat: 'Options Flow & GEX', type: 'num', fmt: 'money' },
+    { key: 'repeated_hits', label: 'Repeated Hits', cat: 'Options Flow & GEX', type: 'num', fmt: 'int' },
+    { key: 'cum_dir_delta', label: 'Cum Dir Delta', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'cum_dir_gamma', label: 'Cum Dir Gamma', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'cum_dir_vega', label: 'Cum Dir Vega', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_net_gex', label: 'Net GEX', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_call_gex', label: 'Call GEX', cat: 'Options Flow & GEX', type: 'num', fmt: 'compact' },
+    { key: 'gex_daily_put_gex', label: 'Put GEX', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_ratio', label: 'GEX Ratio', cat: 'Options Flow & GEX', type: 'num', fmt: 'dec2' },
+    { key: 'gex_net_change', label: 'GEX Net Change', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_perc_change', label: 'GEX Change %', cat: 'Options Flow & GEX', type: 'num', fmt: 'pctSigned' },
+    { key: 'gex_daily_net_delta', label: 'Net Delta Exposure', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_call_delta', label: 'Call Delta Exposure', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_put_delta', label: 'Put Delta Exposure', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_net_vanna', label: 'Net Vanna', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_call_vanna', label: 'Call Vanna', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_put_vanna', label: 'Put Vanna', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_net_charm', label: 'Net Charm', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_call_charm', label: 'Call Charm', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_daily_put_charm', label: 'Put Charm', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_gamma_per_one_percent_move_oi', label: 'GEX / 1% Move (OI)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_gamma_per_one_percent_move_vol', label: 'GEX / 1% Move (Vol)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_gamma_per_one_percent_move_dir', label: 'GEX / 1% Move (Dir)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_delta_per_one_percent_move_oi', label: 'DEX / 1% Move (OI)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_delta_per_one_percent_move_vol', label: 'DEX / 1% Move (Vol)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_vanna_per_one_percent_move_oi', label: 'Vanna / 1% Move (OI)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_vanna_per_one_percent_move_vol', label: 'Vanna / 1% Move (Vol)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_vanna_per_one_percent_move_dir', label: 'Vanna / 1% Move (Dir)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_charm_per_one_percent_move_oi', label: 'Charm / 1% Move (OI)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_charm_per_one_percent_move_vol', label: 'Charm / 1% Move (Vol)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+    { key: 'gex_charm_per_one_percent_move_dir', label: 'Charm / 1% Move (Dir)', cat: 'Options Flow & GEX', type: 'num', fmt: 'compactSigned' },
+
+    // Underlying Volume
+    { key: 'stock_volume', label: 'Stock Volume', cat: 'Underlying Volume', type: 'num', fmt: 'compact' },
+    { key: 'avg30_volume', label: 'Avg 30D Stock Vol', cat: 'Underlying Volume', type: 'num', fmt: 'compact' },
+    { key: 'relative_volume', label: 'Relative Volume', cat: 'Underlying Volume', type: 'num', fmt: 'ratio' },
+    { key: 'short_int', label: 'Short Interest %', cat: 'Underlying Volume', type: 'num', fmt: 'pct' },
+    { key: 'etf_share_flow', label: 'ETF Share Flow', cat: 'Underlying Volume', type: 'num', fmt: 'compactSigned' },
+    { key: 'reg_sho_status', label: 'Reg SHO Status', cat: 'Underlying Volume', type: 'str', fmt: 'str' },
+
+    // Events
+    { key: 'next_earnings_date', label: 'Next Earnings Date', cat: 'Events', type: 'str', fmt: 'str' },
+    { key: 'days_to_earnings', label: 'Days to Earnings', cat: 'Events', type: 'num', fmt: 'int' },
+    { key: 'last_earnings_date', label: 'Last Earnings Date', cat: 'Events', type: 'str', fmt: 'str' },
+    { key: 'last_earnings_price', label: 'Last Earnings Price', cat: 'Events', type: 'num', fmt: 'price' },
+    { key: 'er_time', label: 'Earnings Time', cat: 'Events', type: 'str', fmt: 'str' },
+    { key: 'earnings_perc', label: 'Last Earnings Move %', cat: 'Events', type: 'num', fmt: 'pctSigned' },
+    { key: 'rv_1d_last_12q', label: '12Q Avg Earnings Move %', cat: 'Events', type: 'num', fmt: 'pct' },
+    { key: 'next_dividend_date', label: 'Next Dividend Date', cat: 'Events', type: 'str', fmt: 'str' },
+    { key: 'days_to_dividend', label: 'Days to Dividend', cat: 'Events', type: 'num', fmt: 'int' },
+    { key: 'latest_dividend_date', label: 'Latest Div Ex-Date', cat: 'Events', type: 'str', fmt: 'str' },
+    { key: 'latest_dividend_payment_date', label: 'Latest Div Pay Date', cat: 'Events', type: 'str', fmt: 'str' },
+    { key: 'latest_dividend', label: 'Latest Dividend ($)', cat: 'Events', type: 'num', fmt: 'price' },
+    { key: 'ttm_dividend', label: 'TTM Dividend ($)', cat: 'Events', type: 'num', fmt: 'price' },
+    { key: 'dividend_yield', label: 'Dividend Yield %', cat: 'Events', type: 'num', fmt: 'pct' },
+
+    // Fundamental & Insiders
+    { key: 'symbol', label: 'Symbol', cat: 'Fundamental', type: 'str', fmt: 'sym' },
+    { key: 'full_name', label: 'Company Name', cat: 'Fundamental', type: 'str', fmt: 'str' },
+    { key: 'sector', label: 'Sector', cat: 'Fundamental', type: 'str', fmt: 'str' },
+    { key: 'industry_type', label: 'Industry', cat: 'Fundamental', type: 'str', fmt: 'str' },
+    { key: 'issue_type', label: 'Issue Type', cat: 'Fundamental', type: 'str', fmt: 'str' },
+    { key: 'is_index', label: 'Is Index', cat: 'Fundamental', type: 'str', fmt: 'str' },
+    { key: 'has_options', label: 'Has Options', cat: 'Fundamental', type: 'str', fmt: 'str' },
+    { key: 'marketcap', label: 'Market Cap', cat: 'Fundamental', type: 'num', fmt: 'money' },
+    { key: 'beta', label: 'Beta', cat: 'Fundamental', type: 'num', fmt: 'dec2' },
+    { key: 'shares_outstanding', label: 'Shares Outstanding', cat: 'Fundamental', type: 'num', fmt: 'compact' },
+    { key: 'shares_outstanding_growth_4q', label: 'Shares Growth 4Q %', cat: 'Fundamental', type: 'num', fmt: 'pctSigned' },
+    { key: 'shares_outstanding_growth_8q', label: 'Shares Growth 8Q %', cat: 'Fundamental', type: 'num', fmt: 'pctSigned' },
+    { key: 'shares_outstanding_growth_12q', label: 'Shares Growth 12Q %', cat: 'Fundamental', type: 'num', fmt: 'pctSigned' },
+    { key: 'eps_growth_4q', label: 'EPS Growth 4Q %', cat: 'Fundamental', type: 'num', fmt: 'pctSigned' },
+    { key: 'eps_growth_8q', label: 'EPS Growth 8Q %', cat: 'Fundamental', type: 'num', fmt: 'pctSigned' },
+    { key: 'eps_growth_12q', label: 'EPS Growth 12Q %', cat: 'Fundamental', type: 'num', fmt: 'pctSigned' },
+    { key: 'eps_growth_16q', label: 'EPS Growth 16Q %', cat: 'Fundamental', type: 'num', fmt: 'pctSigned' },
+    { key: 'insider_buy_volume_3m', label: 'Insider Buy Vol 3M', cat: 'Fundamental', type: 'num', fmt: 'int' },
+    { key: 'insider_sell_volume_3m', label: 'Insider Sell Vol 3M', cat: 'Fundamental', type: 'num', fmt: 'int' },
+    { key: 'insider_buy_volume_6m', label: 'Insider Buy Vol 6M', cat: 'Fundamental', type: 'num', fmt: 'int' },
+    { key: 'insider_sell_volume_6m', label: 'Insider Sell Vol 6M', cat: 'Fundamental', type: 'num', fmt: 'int' },
+    { key: 'insider_buy_volume_12m', label: 'Insider Buy Vol 12M', cat: 'Fundamental', type: 'num', fmt: 'int' },
+    { key: 'insider_sell_volume_12m', label: 'Insider Sell Vol 12M', cat: 'Fundamental', type: 'num', fmt: 'int' },
+
+    // Technicals
+    { key: 'rsi_14', label: 'RSI (14)', cat: 'Technicals', type: 'num', fmt: 'dec1' },
+    { key: 'mfi_14', label: 'MFI (14)', cat: 'Technicals', type: 'num', fmt: 'dec1' },
+    { key: 'adx_14', label: 'ADX (14)', cat: 'Technicals', type: 'num', fmt: 'dec1' },
+    { key: 'cci_14', label: 'CCI (14)', cat: 'Technicals', type: 'num', fmt: 'dec1' },
+    { key: 'willr_14', label: 'Williams %R (14)', cat: 'Technicals', type: 'num', fmt: 'dec1' },
+    { key: 'aroon_14_up', label: 'Aroon Up (14)', cat: 'Technicals', type: 'num', fmt: 'dec1' },
+    { key: 'aroon_14_down', label: 'Aroon Down (14)', cat: 'Technicals', type: 'num', fmt: 'dec1' },
+    { key: 'atr_14', label: 'ATR (14)', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'obv', label: 'OBV', cat: 'Technicals', type: 'num', fmt: 'compactSigned' },
+    { key: 'sma_10', label: 'SMA 10', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'sma_14', label: 'SMA 14', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'sma_20', label: 'SMA 20', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'sma_50', label: 'SMA 50', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'sma_200', label: 'SMA 200', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'ema_9', label: 'EMA 9', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'ema_14', label: 'EMA 14', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'ema_20', label: 'EMA 20', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'ema_21', label: 'EMA 21', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'ema_50', label: 'EMA 50', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'macd_12_26_9', label: 'MACD', cat: 'Technicals', type: 'num', fmt: 'dec2' },
+    { key: 'macd_12_26_9_signal', label: 'MACD Signal', cat: 'Technicals', type: 'num', fmt: 'dec2' },
+    { key: 'macd_12_26_9_histogram', label: 'MACD Histogram', cat: 'Technicals', type: 'num', fmt: 'dec2Signed' },
+    { key: 'bb_14_2_upper', label: 'Bollinger Upper (14,2)', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'bb_14_2_middle', label: 'Bollinger Mid (14,2)', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'bb_14_2_lower', label: 'Bollinger Lower (14,2)', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'bb_20_2_upper', label: 'Bollinger Upper (20,2)', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'bb_20_2_middle', label: 'Bollinger Mid (20,2)', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'bb_20_2_lower', label: 'Bollinger Lower (20,2)', cat: 'Technicals', type: 'num', fmt: 'price' },
+    { key: 'stoch_5_3_3_k', label: 'Stochastic %K', cat: 'Technicals', type: 'num', fmt: 'dec1' },
+    { key: 'stoch_5_3_3_d', label: 'Stochastic %D', cat: 'Technicals', type: 'num', fmt: 'dec1' }
+  ];
+  const SCAN_FIELD_MAP = new Map(SCAN_FIELD_CATALOG.map(f => [f.key, f]));
+
+  const EXAMPLE_SCANS = [
+    {
+      id: 'ex_unusual_opt_vol',
+      name: 'Unusual Option Volume',
+      description: 'Option Volume >= 1.5x 30-day average (min 2,000 contracts)',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'one_day_perc', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'option_volume_ratio', sort: 'desc', op: '>=', val: '1.5', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: '>=', val: '2000', val2: '', show: true },
+        { key: 'avg_30_day_option_volume', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv30d', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'sector', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_top_opt_vol',
+      name: 'Top Option Volume',
+      description: 'Highest total option volume today',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'one_day_perc', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'desc', op: 'none', val: '', val2: '', show: true },
+        { key: 'call_volume', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'put_volume', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'put_call_ratio', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv30d', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_high_iv',
+      name: 'High Implied Volatility',
+      description: 'IV30 >= 50% with active options volume (>= 1,000)',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv30d', sort: 'desc', op: '>=', val: '50', val2: '', show: true },
+        { key: 'iv_rank', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'hv30', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: '>=', val: '1000', val2: '', show: true },
+        { key: 'next_earnings_date', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_high_ivr',
+      name: 'High IV Rank (>= 60)',
+      description: 'Elevated 1Y IV Rank for premium selling setups',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv_rank', sort: 'desc', op: '>=', val: '60', val2: '', show: true },
+        { key: 'iv30d', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'hv30', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv30_vs_hv30', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: '>=', val: '1000', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_low_ivr',
+      name: 'Low IV Rank (<= 25)',
+      description: 'Compressed 1Y IV Rank for debit/long vol setups',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv_rank', sort: 'asc', op: '<=', val: '25', val2: '', show: true },
+        { key: 'iv30d', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'hv30', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: '>=', val: '1000', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_rich_vol',
+      name: 'IV30 > HV30 (Rich Vol)',
+      description: 'Implied volatility trading above 30D realized volatility',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv30_vs_hv30', sort: 'desc', op: '>', val: '0', val2: '', show: true },
+        { key: 'iv30d', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'hv30', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv_rank', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: '>=', val: '1000', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_cheap_vol',
+      name: 'HV30 > IV30 (Cheap Vol)',
+      description: 'Realized volatility exceeding 30D implied volatility',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv30_vs_hv30', sort: 'asc', op: '<', val: '0', val2: '', show: true },
+        { key: 'iv30d', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'hv30', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: '>=', val: '1000', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_earnings_7d',
+      name: 'Earnings In Next 7 Days',
+      description: 'Upcoming earnings reports within 0 to 7 days',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'next_earnings_date', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'days_to_earnings', sort: 'asc', op: 'range', val: '0', val2: '7', show: true },
+        { key: 'er_time', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'implied_move_perc_7', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'rv_1d_last_12q', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_dividends',
+      name: 'Upcoming Dividends',
+      description: 'Ex-dividend dates within the next 14 days',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'next_dividend_date', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'days_to_dividend', sort: 'asc', op: 'range', val: '0', val2: '14', show: true },
+        { key: 'latest_dividend', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'dividend_yield', sort: 'none', op: '>', val: '0', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_gainers',
+      name: 'Biggest Gainers',
+      description: 'Top 1D percentage gainers',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'one_day_perc', sort: 'desc', op: '>', val: '0', val2: '', show: true },
+        { key: 'relative_volume', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv30d', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_losers',
+      name: 'Biggest Losers',
+      description: 'Top 1D percentage decliners',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'one_day_perc', sort: 'asc', op: '<', val: '0', val2: '', show: true },
+        { key: 'relative_volume', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv30d', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_bull_flow',
+      name: 'Bullish Flow Leaders',
+      description: 'Highest bullish option premium today',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'bullish_premium', sort: 'desc', op: '>', val: '0', val2: '', show: true },
+        { key: 'bearish_premium', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'net_premium', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'repeated_hits', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ]
+    },
+    {
+      id: 'ex_short_int',
+      name: 'High Short Interest',
+      description: 'Short Interest >= 10% of float',
+      fields: [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'short_int', sort: 'desc', op: '>=', val: '10', val2: '', show: true },
+        { key: 'one_day_perc', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'total_option_volume', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'iv30d', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ]
+    }
+  ];
+
   let serverConfig = {
     defaultVolume: 100,
     volumeBasis: 'size',
@@ -119,6 +648,10 @@
   let prefs = loadPrefs();
   let rawPrints = []; // Always sorted newest -> oldest (timestamp desc) for the active trading day
   const seenClientIds = new Set();
+  let rawAlerts = []; // Flow alerts (RepeatedHits) for active trading day
+  const seenAlertIds = new Set();
+  const rhTradeMap = new Map(); // tradeId -> rhInfo
+  let activeView = 'tape'; // 'tape' | 'rh'
   let renderedRowCount = RENDER_CHUNK;
   let lastMatchedCache = [];
   let pausedQueue = [];
@@ -126,9 +659,15 @@
   let autoScroll = true;
   let sortCol = 'time'; // Default sort: time descending (most recent at top -> backwards to start of day)
   let sortDir = 'desc';
+  let rhSortCol = 'time'; // Default sort: latest repeated hit at top
+  let rhSortDir = 'desc';
+  let dockSortCol = 'totVol'; // LiveVol style: 'totVol' | 'symbol' | 'last' | 'change'
+  let dockSortDir = 'desc';
+  let symbolStatsCache = { valid: false, stats: {} };
   let lastUndo = null;
   let wlModalMode = 'new'; // 'new' | 'rename'
   let colSearchQuery = '';
+  let optColSearchQuery = '';
   let toastTimer = null;
   let configSaveTimer = null;
   let symbolFocusTimer = null;
@@ -141,10 +680,26 @@
       type: 'ALL',
       sweepsOnly: false,
       showDimmed: false,
+      rhOnly: false,
+      rhSoundEnabled: true,
+      rhThreshold: 250000,
       soundEnabled: false,
       maxRows: 0, // 0 = All Day (from most recent back to start of trading day)
       dockOpen: true,
-      visibleCols: [...DEFAULT_COL_KEYS]
+      quoteBoxSymbol: '',
+      quoteBoxCollapsed: false,
+      visibleCols: [...DEFAULT_COL_KEYS],
+      optVisibleCols: [...DEFAULT_OPT_COL_KEYS],
+      optCallCols: [...DEFAULT_OPT_CALL_COLS],
+      optPutCols: [...DEFAULT_OPT_PUT_COLS],
+      rhColOrder: [...DEFAULT_RH_COL_KEYS],
+      vcRange: '2Y',
+      vcEnabled: [...VC_DEFAULT_ENABLED],
+      vcColors: { ...VC_DEFAULT_COLORS },
+      vcComparisons: [],
+      customScans: [],
+      activeScanId: EXAMPLE_SCANS[0].id,
+      tsColOrder: [...DEFAULT_TS_COL_KEYS]
     };
     try {
       const parsed = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}');
@@ -163,6 +718,63 @@
         merged.visibleCols = cleaned.length >= 3 ? cleaned : [...DEFAULT_COL_KEYS];
       } else {
         merged.visibleCols = [...DEFAULT_COL_KEYS];
+      }
+      if (!merged.visibleCols.includes('rh')) {
+        const timeIdx = merged.visibleCols.indexOf('time');
+        if (timeIdx !== -1) merged.visibleCols.splice(timeIdx + 1, 0, 'rh');
+        else merged.visibleCols.unshift('rh');
+      }
+      if (Array.isArray(merged.optVisibleCols)) {
+        const cleanedOpt = merged.optVisibleCols.filter(k => VALID_OPT_COL_KEYS.has(k));
+        merged.optVisibleCols = cleanedOpt.length >= 1 ? cleanedOpt : [...DEFAULT_OPT_COL_KEYS];
+      } else {
+        merged.optVisibleCols = [...DEFAULT_OPT_COL_KEYS];
+      }
+      if (Array.isArray(parsed.optCallCols)) {
+        const cleanedCall = parsed.optCallCols.filter(k => VALID_OPT_COL_KEYS.has(k));
+        merged.optCallCols = cleanedCall.length >= 1 ? cleanedCall : [...DEFAULT_OPT_CALL_COLS];
+      } else {
+        merged.optCallCols = [...DEFAULT_OPT_CALL_COLS];
+      }
+      if (Array.isArray(parsed.optPutCols)) {
+        const cleanedPut = parsed.optPutCols.filter(k => VALID_OPT_COL_KEYS.has(k));
+        merged.optPutCols = cleanedPut.length >= 1 ? cleanedPut : [...DEFAULT_OPT_PUT_COLS];
+      } else {
+        merged.optPutCols = [...DEFAULT_OPT_PUT_COLS];
+      }
+      if (Array.isArray(parsed.rhColOrder)) {
+        const cleanedRh = parsed.rhColOrder.filter(k => VALID_RH_COL_KEYS.has(k));
+        merged.rhColOrder = cleanedRh.length >= 1 ? cleanedRh : [...DEFAULT_RH_COL_KEYS];
+      } else {
+        merged.rhColOrder = [...DEFAULT_RH_COL_KEYS];
+      }
+      if (!VC_VALID_RANGES.has(merged.vcRange)) {
+        merged.vcRange = '2Y';
+      }
+      if (Array.isArray(parsed.vcEnabled)) {
+        merged.vcEnabled = Array.from(new Set(parsed.vcEnabled.filter(k => VC_VALID_TERMS.has(k))));
+      } else {
+        merged.vcEnabled = [...VC_DEFAULT_ENABLED];
+      }
+      merged.vcColors = { ...VC_DEFAULT_COLORS, ...(parsed.vcColors && typeof parsed.vcColors === 'object' ? parsed.vcColors : {}) };
+      if (Array.isArray(parsed.vcComparisons)) {
+        merged.vcComparisons = parsed.vcComparisons
+          .filter(c => c && c.symbol && c.key && VC_VALID_TERMS.has(c.key))
+          .slice(0, 12);
+      } else {
+        merged.vcComparisons = [];
+      }
+      if (Array.isArray(parsed.customScans)) {
+        merged.customScans = parsed.customScans.filter(s => s && s.id && s.name && Array.isArray(s.fields));
+      } else {
+        merged.customScans = [];
+      }
+      if (!merged.activeScanId) merged.activeScanId = EXAMPLE_SCANS[0].id;
+      if (Array.isArray(parsed.tsColOrder)) {
+        const cleanedTs = parsed.tsColOrder.filter(k => VALID_TS_COL_KEYS.has(k));
+        merged.tsColOrder = cleanedTs.length >= 1 ? cleanedTs : [...DEFAULT_TS_COL_KEYS];
+      } else {
+        merged.tsColOrder = [...DEFAULT_TS_COL_KEYS];
       }
       return merged;
     } catch {
@@ -254,17 +866,14 @@
       }
     }
 
-    if (prefs.type !== 'ALL' && p.type !== prefs.type) {
-      return { visible: false, passesVolume: false, rule };
-    }
-    if (prefs.sweepsOnly && p.exec !== 'SWEEP') {
-      return { visible: false, passesVolume: false, rule };
-    }
-
     const metric = serverConfig.volumeBasis === 'volume' ? p.dailyVol : p.size;
     const passesVolume = metric >= rule.threshold;
     if (!passesVolume && !prefs.showDimmed) {
       return { visible: false, passesVolume: false, rule };
+    }
+    if (prefs.rhOnly) {
+      const isRh = Boolean(p.rh || rhTradeMap.has(p.id));
+      if (!isRh) return { visible: false, passesVolume: false, rule };
     }
     return { visible: true, passesVolume, rule };
   }
@@ -302,19 +911,224 @@
     } catch { /* ignore */ }
   }
 
+  function playRhAlertSound(rhType) {
+    if (!prefs.rhSoundEnabled) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      if (rhType === 'ascending') {
+        osc.frequency.setValueAtTime(587.33, now); // D5
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.15); // A5
+      } else if (rhType === 'descending') {
+        osc.frequency.setValueAtTime(880, now); // A5
+        osc.frequency.exponentialRampToValueAtTime(587.33, now + 0.15); // D5
+      } else {
+        osc.frequency.setValueAtTime(659.25, now); // E5
+        osc.frequency.setValueAtTime(659.25, now + 0.15);
+      }
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    } catch { /* ignore */ }
+  }
+
   // DOM Elements
   const $ = (id) => document.getElementById(id);
   const els = {
     tabTape: $('tab-tape'),
+    tabTs: $('tab-ts'),
+    tabRh: $('tab-rh'),
+    tabRhCount: $('tab-rh-count'),
+    tabOptions: $('tab-options'),
+    tabVolChart: $('tab-vol-chart'),
+    tabScanner: $('tab-scanner'),
+    tabNews: $('tab-news'),
+    tabNewsCount: $('tab-news-count'),
+    tabFundamentals: $('tab-fundamentals'),
     tabWatchlist: $('tab-watchlist'),
     tabWatchlistLabel: $('tab-watchlist-label'),
     tabWatchlistCount: $('tab-watchlist-count'),
+    tapeToolbar: document.querySelector('.tape-toolbar'),
+
+    fundMain: $('fund-main'),
+    fundSymForm: $('fund-sym-form'),
+    fundSymInput: $('fund-sym-input'),
+    fundCompanyName: $('fund-company-name'),
+    fundSectorBadge: $('fund-sector-badge'),
+    fundLoadingBadge: $('fund-loading-badge'),
+    btnFundRefresh: $('btn-fund-refresh'),
+    fundEmpty: $('fund-empty'),
+    fundContent: $('fund-content'),
+    fundMetricsGrid: $('fund-metrics-grid'),
+    fundLinks: $('fund-links'),
+    fundRatiosGrid: $('fund-ratios-grid'),
+    fundDescription: $('fund-description'),
+    fundEarnNext: $('fund-earn-next'),
+    fundEarnTbody: $('fund-earn-tbody'),
+    fundDivSummary: $('fund-div-summary'),
+    fundDivTbody: $('fund-div-tbody'),
+    fundFinThead: $('fund-fin-thead'),
+    fundFinTbody: $('fund-fin-tbody'),
+    fundAnalystCount: $('fund-analyst-count'),
+    fundAnalystTbody: $('fund-analyst-tbody'),
+    fundInstCount: $('fund-inst-count'),
+    fundInstTbody: $('fund-inst-tbody'),
+
+    newsMain: $('news-main'),
+    btnNewsScopePortfolio: $('btn-news-scope-portfolio'),
+    btnNewsScopeSymbol: $('btn-news-scope-symbol'),
+    btnNewsScopeAll: $('btn-news-scope-all'),
+    newsSymbolInput: $('news-symbol-input'),
+    btnNewsGo: $('btn-news-go'),
+    newsSearchInput: $('news-search-input'),
+    newsMajorOnly: $('news-major-only'),
+    newsLivePill: $('news-live-pill'),
+    newsCount: $('news-count'),
+    btnNewsRefresh: $('btn-news-refresh'),
+    newsTbody: $('news-tbody'),
+    newsEmpty: $('news-empty'),
+    newsEmptyTitle: $('news-empty-title'),
+    newsEmptySub: $('news-empty-sub'),
+
+    tsMain: $('ts-main'),
+    tsSymForm: $('ts-sym-form'),
+    tsSymInput: $('ts-sym-input'),
+    tsContractPicker: $('ts-contract-picker'),
+    btnTsContractTrigger: $('btn-ts-contract-trigger'),
+    tsContractLabel: $('ts-contract-label'),
+    tsContractPopover: $('ts-contract-popover'),
+    tsCpExpiry: $('ts-cp-expiry'),
+    tsCpStrike: $('ts-cp-strike'),
+    btnTsCpRefresh: $('btn-ts-cp-refresh'),
+    tsCpSelectedPreview: $('ts-cp-selected-preview'),
+    btnTsCpAll: $('btn-ts-cp-all'),
+    tsCpTbody: $('ts-cp-tbody'),
+    tsDateInput: $('ts-date-input'),
+    btnTsToday: $('btn-ts-today'),
+    tsDisplaySelect: $('ts-display-select'),
+    tsMinQty: $('ts-min-qty'),
+    tsLoadingBadge: $('ts-loading-badge'),
+    tsCountBadge: $('ts-count-badge'),
+    btnTsRefresh: $('btn-ts-refresh'),
+    btnTsExport: $('btn-ts-export'),
+    tsScroll: $('ts-scroll'),
+    tsThead: $('ts-thead'),
+    tsTbody: $('ts-tbody'),
+    tsEmpty: $('ts-empty'),
+    btnTsPrev: $('btn-ts-prev'),
+    tsTimeReadout: $('ts-time-readout'),
+    tsTimeSlider: $('ts-time-slider'),
+    btnTsAllDay: $('btn-ts-all-day'),
+    btnTsNext: $('btn-ts-next'),
+
+    scannerMain: $('scanner-main'),
+    btnScanNew: $('btn-scan-new'),
+    scanCustomList: $('scan-custom-list'),
+    btnScanExToggle: $('btn-scan-ex-toggle'),
+    scanExArrow: $('scan-ex-arrow'),
+    scanExampleList: $('scan-example-list'),
+    scanActiveTitle: $('scan-active-title'),
+    scanActiveDesc: $('scan-active-desc'),
+    scanLoadingBadge: $('scan-loading-badge'),
+    scanTotalCount: $('scan-total-count'),
+    btnScanEdit: $('btn-scan-edit'),
+    btnScanClone: $('btn-scan-clone'),
+    btnScanRun: $('btn-scan-run'),
+    btnScanExport: $('btn-scan-export'),
+    scanScroll: $('scan-scroll'),
+    scanThead: $('scan-thead'),
+    scanTbody: $('scan-tbody'),
+    scanEmpty: $('scan-empty'),
+    modalScanConstructor: $('modal-scan-constructor'),
+    scName: $('sc-name'),
+    scDesc: $('sc-desc'),
+    scFieldSearch: $('sc-field-search'),
+    scFieldTree: $('sc-field-tree'),
+    scFieldsBody: $('sc-fields-body'),
+    scPreviewThead: $('sc-preview-thead'),
+    scPreviewTbody: $('sc-preview-tbody'),
+    scPreviewEmpty: $('sc-preview-empty'),
+    scPreviewCount: $('sc-preview-count'),
+    btnScPreview: $('btn-sc-preview'),
+    btnScSave: $('btn-sc-save'),
+
+    volChartMain: $('vol-chart-main'),
+    vcRangeSelect: $('vc-range-select'),
+    btnVcStudies: $('btn-vc-studies'),
+    vcSymForm: $('vc-sym-form'),
+    vcSymInput: $('vc-sym-input'),
+    vcLoadingBadge: $('vc-loading-badge'),
+    btnVcRefresh: $('btn-vc-refresh'),
+    btnVcExport: $('btn-vc-export'),
+    vcStage: $('vc-stage'),
+    vcCanvas: $('vc-canvas'),
+    vcLegend: $('vc-legend'),
+    vcHoverDate: $('vc-hover-date'),
+    vcStudiesModal: $('vc-studies-modal'),
+    vcStudiesClose: $('vc-studies-close'),
+    vcSeriesGrid: $('vc-series-grid'),
+    vcCompareForm: $('vc-compare-form'),
+    vcCmpSym: $('vc-cmp-sym'),
+    vcCmpColor: $('vc-cmp-color'),
+    vcCmpTypeIv: $('vc-cmp-type-iv'),
+    vcCmpTypeHv: $('vc-cmp-type-hv'),
+    vcCmpTerm: $('vc-cmp-term'),
+    vcCmpAdd: $('vc-cmp-add'),
+    vcCmpList: $('vc-cmp-list'),
+    vcEmpty: $('vc-empty'),
+
+    optionsMain: $('options-main'),
+    optTermRibbon: $('opt-term-ribbon'),
+    btnOptColumns: $('btn-opt-columns'),
+    btnOptExpand: $('btn-opt-expand'),
+    btnOptCollapse: $('btn-opt-collapse'),
+    optStrikesSelect: $('opt-strikes-select'),
+    optExpFilter: $('opt-exp-filter'),
+    optSymForm: $('opt-sym-form'),
+    optSymInput: $('opt-sym-input'),
+    optLoadingBadge: $('opt-loading-badge'),
+    btnOptRefresh: $('btn-opt-refresh'),
+    btnOptExport: $('btn-opt-export'),
+    optSpotSym: $('opt-spot-sym'),
+    optSpotPrice: $('opt-spot-price'),
+    optSpotChg: $('opt-spot-chg'),
+    optExpSummary: $('opt-exp-summary'),
+    optScroll: $('opt-scroll'),
+    optThead: $('opt-thead'),
+    optTbody: $('opt-tbody'),
+    optEmpty: $('opt-empty'),
+    optSplitResizer: $('opt-split-resizer'),
+    optTradesDrawer: $('opt-trades-drawer'),
+    optTdContract: $('opt-td-contract'),
+    btnOptTdRefresh: $('btn-opt-td-refresh'),
+    btnOptTdClose: $('btn-opt-td-close'),
+    optTdMinQty: $('opt-td-min-qty'),
+    optTdStatus: $('opt-td-status'),
+    btnOptTdExport: $('btn-opt-td-export'),
+    optTdTbody: $('opt-td-tbody'),
+    optTdEmpty: $('opt-td-empty'),
+    popOptColumns: $('popover-opt-columns'),
+    optColsActiveCount: $('opt-cols-active-count'),
+    btnOptColsDefault: $('btn-opt-cols-default'),
+    btnOptColsAll: $('btn-opt-cols-all'),
+    optColsSearch: $('opt-cols-search'),
+    optColsChecklist: $('opt-cols-checklist'),
     btnBackfill: $('btn-backfill'),
     btnTestPrint: $('btn-test-print'),
     btnSound: $('btn-sound'),
     btnStatus: $('btn-status'),
     statusText: $('status-text'),
     statusRate: $('status-rate'),
+    btnFeedPause: $('btn-feed-pause'),
+    feedPauseIcon: $('feed-pause-icon'),
+    feedPauseText: $('feed-pause-text'),
 
     errorStrip: $('error-strip'),
     errorStripText: $('error-strip-text'),
@@ -348,8 +1162,8 @@
     chipQtyVal: $('chip-qty-val'),
     chipQtyClear: $('chip-qty-clear'),
 
-    btnSweeps: $('btn-sweeps'),
     btnDimmed: $('btn-dimmed'),
+    btnRhOnly: $('btn-rh-only'),
     btnAutoscroll: $('btn-autoscroll'),
     autoscrollTrack: $('autoscroll-track'),
     queuedCount: $('queued-count'),
@@ -357,10 +1171,44 @@
     btnClearTape: $('btn-clear-tape'),
     btnExportCsv: $('btn-export-csv'),
 
+    btnTbSaveWl: $('btn-tb-save-wl'),
+    quoteBox: $('quote-box'),
+    qbForm: $('qb-form'),
+    qbInput: $('qb-input'),
+    qbSearchBtn: $('qb-search-btn'),
+    qbIdentity: document.querySelector('#quote-box .qb-identity'),
+    qbSym: $('qb-sym'),
+    qbName: $('qb-name'),
+    qbWatchBtn: $('qb-watch-btn'),
+    qbRefreshBtn: $('qb-refresh-btn'),
+    qbCollapseBtn: $('qb-collapse-btn'),
+    qbBody: $('qb-body'),
+    qbStatus: $('qb-status'),
+    qbLast: $('qb-last'),
+    qbChgWrap: $('qb-chg-wrap'),
+    qbVolLbl: $('qb-vol-lbl'),
+    qbVol: $('qb-vol'),
+    qbBid: $('qb-bid'),
+    qbAsk: $('qb-ask'),
+    qbNbboSize: $('qb-nbbo-size'),
+    qbIv30: $('qb-iv30'),
+    qbIv30ChgWrap: $('qb-iv30-chg-wrap'),
+    qbIvr: $('qb-ivr'),
+    qbIv60: $('qb-iv60'),
+    qbIv90: $('qb-iv90'),
+    qbHv10: $('qb-hv10'),
+    qbHv20: $('qb-hv20'),
+    qbHv30: $('qb-hv30'),
+    qbHv60: $('qb-hv60'),
+    qbSector: $('qb-sector'),
+    qbEarnings: $('qb-earnings'),
+    qbDividend: $('qb-dividend'),
+
     dock: $('watchlist-dock'),
     dockWlHeading: $('dock-wl-heading'),
     dockWlSwitcherRow: $('dock-wl-switcher-row'),
     dockWatchlistSelect: $('dock-watchlist-select'),
+    btnWlSave: $('btn-wl-save'),
     btnWlNew: $('btn-wl-new'),
     btnWlDelete: $('btn-wl-delete'),
     dockNameForm: $('dock-name-form'),
@@ -378,10 +1226,30 @@
     btnCopyPortfolio: $('btn-copy-portfolio'),
     btnHideDock: $('btn-hide-dock'),
 
+    tapeMain: $('tape-main'),
     tapeScroll: $('tape-scroll'),
     tapeThead: $('tape-thead'),
     tapeTbody: $('tape-tbody'),
     tapeEmpty: $('tape-empty'),
+
+    rhMain: $('rh-main'),
+    btnRhColumns: $('btn-rh-columns'),
+    rhThresholdInput: $('rh-threshold-input'),
+    btnRhSound: $('btn-rh-sound'),
+    btnClearRh: $('btn-clear-rh'),
+    btnExportRhCsv: $('btn-export-rh-csv'),
+    rhScroll: $('rh-scroll'),
+    rhThead: $('rh-thead'),
+    rhTbody: $('rh-tbody'),
+    rhEmpty: $('rh-empty'),
+    rhPopupContainer: $('rh-popup-container'),
+    popRhColumns: $('popover-rh-columns'),
+    rhColsActiveCount: $('rh-cols-active-count'),
+    btnRhColsAll: $('btn-rh-cols-all'),
+    btnRhColsDefault: $('btn-rh-cols-default'),
+    rhColsChecklist: $('rh-cols-checklist'),
+    optColTabCalls: $('opt-col-tab-calls'),
+    optColTabPuts: $('opt-col-tab-puts'),
 
     footShown: $('foot-shown'),
     footFiltered: $('foot-filtered'),
@@ -462,6 +1330,9 @@
 
   function closePopovers() {
     els.popColumns.classList.add('hidden');
+    if (els.popRhColumns) els.popRhColumns.classList.add('hidden');
+    if (els.popOptColumns) els.popOptColumns.classList.add('hidden');
+    if (els.vcStudiesModal) els.vcStudiesModal.classList.add('hidden');
     els.popQty.classList.add('hidden');
   }
 
@@ -473,12 +1344,42 @@
     savePrefs();
     els.dock.classList.toggle('hidden', !open);
     els.tabWatchlist.classList.toggle('active', open);
-    els.tabTape.classList.toggle('active', !open);
+    els.tabTape.classList.toggle('active', activeView === 'tape');
+    if (els.tabRh) els.tabRh.classList.toggle('active', activeView === 'rh');
+    if (els.tabOptions) els.tabOptions.classList.toggle('active', activeView === 'options');
+    if (els.tabVolChart) els.tabVolChart.classList.toggle('active', activeView === 'vol-chart');
+    if (els.tabScanner) els.tabScanner.classList.toggle('active', activeView === 'scanner');
+    if (els.tabTs) els.tabTs.classList.toggle('active', activeView === 'ts');
+  }
+
+  const PORTFOLIO_STORAGE_KEY = 'options_ticker_saved_watchlists_v1';
+
+  function backupWatchlistsToStorage() {
+    try {
+      const payload = {
+        watchlists: serverConfig.watchlists,
+        activeWatchlistId: serverConfig.activeWatchlistId,
+        portfolio: serverConfig.portfolio,
+        defaultVolume: serverConfig.defaultVolume,
+        volumeBasis: serverConfig.volumeBasis
+      };
+      localStorage.setItem(PORTFOLIO_STORAGE_KEY, JSON.stringify(payload));
+    } catch {}
+  }
+
+  function getStorageWatchlistsBackup() {
+    try {
+      const raw = localStorage.getItem(PORTFOLIO_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
   }
 
   // Server Config Persistence
   async function persistServerConfig(partial, immediate = true) {
     serverConfig = { ...serverConfig, ...partial };
+    backupWatchlistsToStorage();
     const push = async () => {
       try {
         const res = await fetch('/api/config', {
@@ -489,6 +1390,7 @@
         if (res.ok) {
           const data = await res.json();
           serverConfig = data.config;
+          backupWatchlistsToStorage();
           uwStatus = data.status;
           renderStatus();
         }
@@ -515,14 +1417,34 @@
     }, immediate);
   }
 
+  function updatePauseButton() {
+    const isPaused = Boolean(serverConfig.feedPaused || uwStatus.feedPaused || uwStatus.status === 'paused');
+    if (els.btnFeedPause) {
+      els.btnFeedPause.classList.toggle('is-paused', isPaused);
+      if (isPaused) {
+        if (els.feedPauseIcon) els.feedPauseIcon.textContent = '▶';
+        if (els.feedPauseText) els.feedPauseText.textContent = 'Resume';
+        els.btnFeedPause.title = 'Resume receiving live data from Unusual Whales API';
+      } else {
+        if (els.feedPauseIcon) els.feedPauseIcon.textContent = '⏸';
+        if (els.feedPauseText) els.feedPauseText.textContent = 'Pause';
+        els.btnFeedPause.title = 'Pause receiving live data from Unusual Whales API';
+      }
+    }
+  }
+
   // Render UW Connection Status
   function renderStatus() {
     const mode = uwStatus.mode || serverConfig.mode;
     const st = uwStatus.status;
+    const isPaused = Boolean(serverConfig.feedPaused || uwStatus.feedPaused || st === 'paused');
     let cls = 'sim';
     let label = 'Demo · Sim';
 
-    if (mode === 'ws') {
+    if (isPaused) {
+      cls = 'paused';
+      label = 'Feed · Paused';
+    } else if (mode === 'ws') {
       if (st === 'connected') { cls = 'live'; label = 'UW WS · Live'; }
       else if (st === 'connecting' || st === 'reconnecting') { cls = 'warn'; label = 'UW WS · Connecting'; }
       else if (st === 'error') { cls = 'err'; label = 'UW WS · Error'; }
@@ -535,7 +1457,8 @@
 
     els.btnStatus.className = `status-btn ${cls}`;
     els.statusText.textContent = label;
-    els.statusRate.textContent = (mode !== 'sim' && st === 'connected') ? `${uwStatus.msgsPerSec || 0}/s` : '';
+    els.statusRate.textContent = isPaused ? 'Paused' : ((mode !== 'sim' && st === 'connected') ? `${uwStatus.msgsPerSec || 0}/s` : '');
+    updatePauseButton();
 
     if (uwStatus.lastError && mode !== 'sim') {
       els.errorStripText.textContent = uwStatus.lastError;
@@ -578,8 +1501,8 @@
     els.popVolBasis.value = serverConfig.volumeBasis;
     els.rowsSelect.value = String(prefs.maxRows);
     els.tapeSearch.value = prefs.symbolSearch;
-    els.btnSound.textContent = prefs.soundEnabled ? '🔊' : '🔇';
-    els.btnSweeps.classList.toggle('active', prefs.sweepsOnly);
+    els.btnSound.textContent = prefs.rhSoundEnabled ? '🔊' : '🔇';
+    els.btnSound.title = prefs.rhSoundEnabled ? 'Repeated hits alert sounds ON (click to mute)' : 'Repeated hits alert sounds MUTED (click to enable)';
     els.btnDimmed.classList.toggle('active', prefs.showDimmed);
     els.btnColumns.textContent = `COLUMNS (${prefs.visibleCols.length})`;
 
@@ -601,7 +1524,6 @@
     els.dockWatchlistSelect.innerHTML = wlOptionsHtml;
     els.dockWlSwitcherRow.classList.toggle('hidden', watchlists.length <= 1);
     els.btnWlDelete.classList.toggle('hidden', watchlists.length <= 1);
-    els.btnTbNameWl.textContent = wlNamed ? '✎ Rename' : 'Name Watchlist';
 
     // Dock Watchlist Name Heading & Input
     els.dockWlHeading.textContent = wlNamed ? wlDisplay : 'Current Watchlist';
@@ -629,10 +1551,6 @@
     }
     els.symbolDropdown.innerHTML = symOpts.join('');
 
-    document.querySelectorAll('.type-btn').forEach(btn => {
-      btn.classList.toggle('active-blue', btn.dataset.type === prefs.type);
-    });
-
     // Filter chips
     let filterCount = 1; // Always scoped to either SYMBOL or WATCHLIST
     if (symMode) {
@@ -656,8 +1574,17 @@
     const ovrSuffix = ovrCount > 0 ? ` · ${ovrCount} ovr` : '';
     els.chipQtyVal.textContent = `≥ ${Number(serverConfig.defaultVolume || 0).toLocaleString()}${ovrSuffix}`;
     if (serverConfig.defaultVolume > 0 || ovrCount > 0) filterCount++;
-    if (prefs.type !== 'ALL') filterCount++;
-    if (prefs.sweepsOnly) filterCount++;
+    if (prefs.rhOnly) filterCount++;
+
+    els.btnDimmed.classList.toggle('active', Boolean(prefs.showDimmed));
+    if (els.btnRhOnly) {
+      els.btnRhOnly.classList.toggle('active', Boolean(prefs.rhOnly));
+    }
+    if (els.rhThresholdInput && document.activeElement !== els.rhThresholdInput) {
+      els.rhThresholdInput.value = prefs.rhThreshold || 250000;
+    }
+    updateRhSoundButton();
+    updateRhTabBadge();
 
     els.filtersCount.textContent = filterCount;
     els.tabWatchlistLabel.textContent = wlNamed ? wlDisplay : 'Watchlist';
@@ -665,10 +1592,10 @@
     els.footOvr.textContent = `${ovrCount} override${ovrCount === 1 ? '' : 's'}`;
   }
 
-  // Render Table Header
+  // Render Table Header (preserves custom right-click-dragged prefs.visibleCols order)
   function renderTableHeader() {
-    const visibleSet = new Set(prefs.visibleCols);
-    const cols = ALL_COLUMNS.filter(c => visibleSet.has(c.key));
+    const colMap = new Map(ALL_COLUMNS.map(c => [c.key, c]));
+    const cols = prefs.visibleCols.map(k => colMap.get(k)).filter(Boolean);
     const hasQtyRule = serverConfig.defaultVolume > 0 || (serverConfig.portfolio || []).some(p => p.volumeOverride !== null);
 
     const funnelSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>`;
@@ -681,122 +1608,560 @@
         ? `<span class="funnel-icon ${isActiveFunnel ? 'active-box' : ''}" data-funnel="${col.key}">${funnelSvg}</span>`
         : '';
 
+      const isRh = col.key === 'rh';
+      const rhClass = isRh ? ' col-header-rh' : '';
+
       if (col.num) {
-        return `<th class="num" data-sort="${col.key}" title="UW field: ${escHtml(col.uwField)}"><span class="th-inner right">${funnel}<span>${escHtml(col.label)}${sortArrow}</span></span></th>`;
+        return `<th class="num${rhClass}" data-sort="${col.key}" data-drag-col="${col.key}" title="UW field: ${escHtml(col.uwField)} (Right-click &amp; drag to move column)"><span class="th-inner right">${funnel}<span>${escHtml(col.label)}${sortArrow}</span></span></th>`;
       }
-      return `<th data-sort="${col.key}" title="UW field: ${escHtml(col.uwField)}"><span class="th-inner"><span>${escHtml(col.label)}${sortArrow}</span>${funnel}</span></th>`;
+      return `<th class="${rhClass.trim()}" data-sort="${col.key}" data-drag-col="${col.key}" title="UW field: ${escHtml(col.uwField)} (Right-click &amp; drag to move column)"><span class="th-inner"><span>${escHtml(col.label)}${sortArrow}</span>${funnel}</span></th>`;
     }).join('')}</tr>`;
   }
 
-  // Render Grouped UW Columns Checklist Popover
+  const DRAG_GRIP_SVG = `<svg width="11" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="1" y1="1.5" x2="11" y2="1.5"/><line x1="1" y1="5" x2="11" y2="5"/><line x1="1" y1="8.5" x2="11" y2="8.5"/></svg>`;
+
+  function buildDragBarRowHtml({ key, label, sub = '', checked = false, dataAttr = 'data-col-key', title = '' }) {
+    return `
+      <div class="col-drag-row ${checked ? 'is-checked' : 'is-unchecked'}" data-row-col="${escHtml(key)}" title="${escHtml(title || (checked ? 'Drag ≡ up/down to reorder' : 'Click to show column'))}">
+        <span class="col-drag-handle" aria-hidden="true">${DRAG_GRIP_SVG}</span>
+        <span class="col-drag-label">${escHtml(label)}${sub ? `<span class="col-drag-sub mono">${escHtml(sub)}</span>` : ''}</span>
+        <input type="checkbox" class="col-drag-chk" ${dataAttr}="${escHtml(key)}" ${checked ? 'checked' : ''} />
+      </div>
+    `;
+  }
+
+  // Render LiveVol-Style Vertical Drag-Bar Trade Tape Columns Popover
   function renderColumnsChecklist() {
-    const vis = new Set(prefs.visibleCols);
+    const colMap = new Map(ALL_COLUMNS.map(c => [c.key, c]));
+    const activeKeys = prefs.visibleCols.filter(k => colMap.has(k));
+    const activeSet = new Set(activeKeys);
     const q = colSearchQuery.trim().toLowerCase();
-    els.columnsActiveCount.textContent = `${vis.size} / ${ALL_COLUMNS.length} fields visible`;
+    els.columnsActiveCount.textContent = `${activeKeys.length} / ${ALL_COLUMNS.length} active`;
 
-    const groups = new Map();
-    for (const col of ALL_COLUMNS) {
-      if (q && !col.label.toLowerCase().includes(q) && !col.uwField.toLowerCase().includes(q) && !col.key.toLowerCase().includes(q)) {
-        continue;
-      }
-      if (!groups.has(col.group)) groups.set(col.group, []);
-      groups.get(col.group).push(col);
-    }
+    const matches = (col) => !q
+      || col.label.toLowerCase().includes(q)
+      || col.uwField.toLowerCase().includes(q)
+      || col.key.toLowerCase().includes(q);
 
-    if (groups.size === 0) {
-      els.columnsChecklist.innerHTML = `<div style="padding:14px 6px; text-align:center; color:var(--text-muted);">No UW fields match "${escHtml(colSearchQuery)}"</div>`;
+    const activeCols = activeKeys.map(k => colMap.get(k)).filter(c => c && matches(c));
+    const inactiveCols = ALL_COLUMNS.filter(c => !activeSet.has(c.key) && matches(c));
+
+    if (activeCols.length === 0 && inactiveCols.length === 0) {
+      els.columnsChecklist.innerHTML = `<div style="padding:14px 6px; text-align:center; color:var(--text-muted);">No columns match "${escHtml(colSearchQuery)}"</div>`;
       return;
     }
 
     let html = '';
-    for (const [groupName, cols] of groups.entries()) {
-      html += `<div class="col-group-title">${escHtml(groupName)}</div><div class="col-group-grid">`;
-      for (const col of cols) {
-        html += `
-          <label class="col-check-item" title="UW field: ${escHtml(col.uwField)}">
-            <span class="col-check-left">
-              <input type="checkbox" data-col-key="${col.key}" ${vis.has(col.key) ? 'checked' : ''} />
-              <span>${escHtml(col.label)}</span>
-            </span>
-            <span class="col-uw-field">${escHtml(col.uwField)}</span>
-          </label>
-        `;
-      }
-      html += '</div>';
+    if (activeCols.length > 0) {
+      html += activeCols.map(col => buildDragBarRowHtml({
+        key: col.key,
+        label: col.label,
+        sub: col.uwField,
+        checked: true,
+        dataAttr: 'data-col-key',
+        title: `Drag ≡ to reorder · UW field: ${col.uwField}`
+      })).join('');
+    }
+    if (inactiveCols.length > 0) {
+      html += `<div class="col-drag-section-lbl">Available (${inactiveCols.length})</div>`;
+      html += inactiveCols.map(col => buildDragBarRowHtml({
+        key: col.key,
+        label: col.label,
+        sub: col.uwField,
+        checked: false,
+        dataAttr: 'data-col-key',
+        title: `Click to add · UW field: ${col.uwField}`
+      })).join('');
     }
     els.columnsChecklist.innerHTML = html;
   }
 
-  // Render Left Watchlist & Overrides Dock
+  function renderRhColumnsChecklist() {
+    if (!els.rhColsChecklist) return;
+    const activeKeys = (Array.isArray(prefs.rhColOrder) && prefs.rhColOrder.length > 0)
+      ? prefs.rhColOrder.filter(k => RH_COL_MAP.has(k))
+      : [...DEFAULT_RH_COL_KEYS];
+    const activeSet = new Set(activeKeys);
+    if (els.rhColsActiveCount) {
+      els.rhColsActiveCount.textContent = `${activeKeys.length} / ${RH_COLUMNS.length} active`;
+    }
+    const activeCols = activeKeys.map(k => RH_COL_MAP.get(k)).filter(Boolean);
+    const inactiveCols = RH_COLUMNS.filter(c => !activeSet.has(c.key));
+
+    let html = activeCols.map(col => buildDragBarRowHtml({
+      key: col.key,
+      label: col.label,
+      checked: true,
+      dataAttr: 'data-rh-col-key',
+      title: `Drag ≡ to reorder ${col.label}`
+    })).join('');
+
+    if (inactiveCols.length > 0) {
+      html += `<div class="col-drag-section-lbl">Available (${inactiveCols.length})</div>`;
+      html += inactiveCols.map(col => buildDragBarRowHtml({
+        key: col.key,
+        label: col.label,
+        checked: false,
+        dataAttr: 'data-rh-col-key',
+        title: `Click to show ${col.label}`
+      })).join('');
+    }
+    els.rhColsChecklist.innerHTML = html;
+  }
+
+  // LiveVol Watchlist Symbol Stats Calculation
+  let serverSymbolStats = {};
+
+  function computeSymbolStats() {
+    const symContracts = {};
+    const symEarliest = {};
+    const symLatest = {};
+    const symPrintVol = {};
+
+    // rawPrints is sorted newest -> oldest (descending)
+    for (let i = rawPrints.length - 1; i >= 0; i--) {
+      const p = rawPrints[i];
+      if (!p || !p.symbol) continue;
+      const s = p.symbol;
+
+      if (p.optionChain) {
+        if (!symContracts[s]) symContracts[s] = {};
+        const dv = Number(p.dailyVol || 0);
+        const sz = Number(p.size || 0);
+        if (dv > 0) {
+          if (dv > (symContracts[s][p.optionChain] || 0)) {
+            symContracts[s][p.optionChain] = dv;
+          }
+        } else {
+          symContracts[s][p.optionChain] = (symContracts[s][p.optionChain] || 0) + sz;
+        }
+      }
+      symPrintVol[s] = (symPrintVol[s] || 0) + (p.size || 0);
+
+      if (p.spot !== null && p.spot !== undefined) {
+        const spotNum = Number(p.spot);
+        if (Number.isFinite(spotNum)) {
+          if (symEarliest[s] === undefined) symEarliest[s] = spotNum;
+          symLatest[s] = spotNum;
+        }
+      }
+    }
+
+    const stats = {};
+    const symbols = new Set([
+      ...Object.keys(symContracts),
+      ...Object.keys(symLatest),
+      ...Object.keys(serverSymbolStats || {}),
+      ...(serverConfig.portfolio || []).map(p => p.symbol)
+    ]);
+
+    for (const s of symbols) {
+      const srv = serverSymbolStats?.[s] || null;
+      let totVol = 0;
+      if (symContracts[s]) {
+        for (const c in symContracts[s]) totVol += symContracts[s][c];
+      }
+      if (!totVol && symPrintVol[s]) totVol = symPrintVol[s];
+      if (srv && Number(srv.totVol) > totVol) {
+        totVol = Number(srv.totVol);
+      }
+
+      let last = null;
+      if (livePrices[s] !== undefined) {
+        last = typeof livePrices[s] === 'object' ? Number(livePrices[s].price) : Number(livePrices[s]);
+      } else if (symLatest[s] !== undefined) {
+        last = symLatest[s];
+      } else if (srv && srv.last !== null && srv.last !== undefined) {
+        last = Number(srv.last);
+      }
+
+      let chg = null;
+      if (livePrices[s] && typeof livePrices[s] === 'object' && livePrices[s].change !== undefined) {
+        chg = Number(livePrices[s].change);
+      } else if (last !== null && symEarliest[s] !== undefined) {
+        chg = Number((last - symEarliest[s]).toFixed(2));
+      } else if (srv && srv.chg !== null && srv.chg !== undefined) {
+        chg = Number(srv.chg);
+      }
+
+      stats[s] = { last, chg, totVol };
+    }
+
+    symbolStatsCache.stats = stats;
+    symbolStatsCache.valid = true;
+    return stats;
+  }
+
+  function getSymbolStats(sym) {
+    if (!symbolStatsCache.valid) computeSymbolStats();
+    return symbolStatsCache.stats[sym] || { last: null, chg: null, totVol: 0 };
+  }
+
+  function updateDockSortArrows() {
+    const arrows = document.querySelectorAll('.dock-sort-arrow');
+    arrows.forEach(el => {
+      const col = el.getAttribute('data-sort-arrow');
+      if (col === dockSortCol) {
+        el.textContent = dockSortDir === 'desc' ? '▾' : '▴';
+      } else {
+        el.textContent = '';
+      }
+    });
+  }
+
+  function getSortedPortfolio(portfolio) {
+    const list = [...portfolio];
+    list.sort((a, b) => {
+      const statsA = getSymbolStats(a.symbol);
+      const statsB = getSymbolStats(b.symbol);
+      let res = 0;
+      if (dockSortCol === 'symbol') {
+        res = a.symbol.localeCompare(b.symbol);
+      } else if (dockSortCol === 'last') {
+        const vA = (statsA.last !== null && Number.isFinite(statsA.last)) ? statsA.last : -Infinity;
+        const vB = (statsB.last !== null && Number.isFinite(statsB.last)) ? statsB.last : -Infinity;
+        res = vA - vB;
+      } else if (dockSortCol === 'change') {
+        const vA = (statsA.chg !== null && Number.isFinite(statsA.chg)) ? statsA.chg : -Infinity;
+        const vB = (statsB.chg !== null && Number.isFinite(statsB.chg)) ? statsB.chg : -Infinity;
+        res = vA - vB;
+      } else if (dockSortCol === 'totVol') {
+        const vA = statsA.totVol || 0;
+        const vB = statsB.totVol || 0;
+        res = vA - vB;
+      } else if (dockSortCol === 'qty') {
+        const vA = (a.volumeOverride !== null && a.volumeOverride !== undefined && a.volumeOverride !== '') ? Number(a.volumeOverride) : Number(serverConfig.defaultVolume || 0);
+        const vB = (b.volumeOverride !== null && b.volumeOverride !== undefined && b.volumeOverride !== '') ? Number(b.volumeOverride) : Number(serverConfig.defaultVolume || 0);
+        res = vA - vB;
+      }
+      return dockSortDir === 'asc' ? res : -res;
+    });
+    return list;
+  }
+
+  // Render Left Watchlist & Symbols Dock in LiveVol Format
   function renderDock() {
     const portfolio = serverConfig.portfolio || [];
-    const ovrCount = portfolio.filter(p => p.volumeOverride !== null && p.volumeOverride !== undefined).length;
+    const ovrCount = portfolio.filter(p => p.volumeOverride !== null && p.volumeOverride !== undefined && p.volumeOverride !== '').length;
     els.btnResetOverrides.classList.toggle('hidden', ovrCount === 0);
 
-    const enabledCount = portfolio.filter(p => p.enabled !== false).length;
-    els.dockStatus.textContent = `${enabledCount}/${portfolio.length} active`;
+    els.dockStatus.textContent = `${portfolio.length} symbol${portfolio.length === 1 ? '' : 's'}`;
 
     if (portfolio.length === 0) {
       els.dockList.innerHTML = `<div style="padding:20px 10px; text-align:center; color:var(--text-muted);">No symbols in <strong>${escHtml(getWatchlistDisplayName(getActiveWatchlist()))}</strong> yet.<br/>Add tickers above or use Bulk Edit.</div>`;
       return;
     }
 
-    const counts = {};
-    for (const p of rawPrints) {
-      const rule = getEffectiveRule(p.symbol);
-      const metric = serverConfig.volumeBasis === 'volume' ? p.dailyVol : p.size;
-      if (metric >= rule.threshold) counts[p.symbol] = (counts[p.symbol] || 0) + 1;
-    }
-
+    updateDockSortArrows();
+    const sorted = getSortedPortfolio(portfolio);
     const symMode = isSymbolScope();
     const focused = sanitizeSymbol(serverConfig.focusedSymbol);
+    const defVol = serverConfig.defaultVolume || 0;
 
-    els.dockList.innerHTML = portfolio.map(item => {
-      const hasOvr = item.volumeOverride !== null && item.volumeOverride !== undefined && item.volumeOverride !== '';
+    els.dockList.innerHTML = sorted.map(item => {
       const isSelected = symMode && focused === item.symbol;
-      const spot = livePrices[item.symbol];
-      const c = counts[item.symbol] || 0;
+      const stats = getSymbolStats(item.symbol);
+      const lastStr = stats.last !== null && Number.isFinite(stats.last) ? stats.last.toFixed(2) : '—';
+      let chgStr = '—';
+      let chgClass = 'zero';
+      if (stats.chg !== null && Number.isFinite(stats.chg)) {
+        chgStr = (stats.chg > 0 ? '' : '') + stats.chg.toFixed(2);
+        chgClass = stats.chg > 0 ? 'pos' : stats.chg < 0 ? 'neg' : 'zero';
+      }
+      const totVolStr = stats.totVol ? stats.totVol.toLocaleString() : '—';
+      const hasOvr = item.volumeOverride !== null && item.volumeOverride !== undefined && item.volumeOverride !== '';
 
       return `
-        <div class="dock-row ${isSelected ? 'selected' : ''} ${item.enabled === false ? 'muted' : ''}" data-dock-row="${item.symbol}">
-          <input type="checkbox" data-toggle-sym="${item.symbol}" ${item.enabled !== false ? 'checked' : ''} title="${item.enabled !== false ? 'Mute' : 'Unmute'} ${item.symbol} in Watchlist view" style="accent-color:var(--green); cursor:pointer; margin:0;" />
-          <button type="button" class="dock-sym-btn" data-select-sym="${item.symbol}" title="Click to display ${item.symbol} in SYMBOL view">
+        <div class="dock-row ${isSelected ? 'selected' : ''}" data-dock-row="${item.symbol}">
+          <span class="dock-grip" title="Symbol handle">
+            <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+              <circle cx="2.5" cy="2" r="1.2"/>
+              <circle cx="7.5" cy="2" r="1.2"/>
+              <circle cx="2.5" cy="7" r="1.2"/>
+              <circle cx="7.5" cy="7" r="1.2"/>
+              <circle cx="2.5" cy="12" r="1.2"/>
+              <circle cx="7.5" cy="12" r="1.2"/>
+            </svg>
+          </span>
+          <button type="button" class="dock-sym-btn" data-select-sym="${item.symbol}" title="Click to filter tape to ${item.symbol}">
             <span>${item.symbol}</span>
-            <span class="dock-tick-badge" data-dock-cnt="${item.symbol}">${c > 0 ? c : ''}</span>
           </button>
-          <span class="dock-spot mono" data-dock-spot="${item.symbol}">${spot !== undefined ? Number(spot).toFixed(2) : '—'}</span>
           <input
             type="number"
             min="0"
             step="10"
             data-ovr-input="${item.symbol}"
             value="${hasOvr ? item.volumeOverride : ''}"
-            placeholder="${serverConfig.defaultVolume}"
-            title="${hasOvr ? `${item.symbol} override: ≥ ${item.volumeOverride}` : `Inheriting default (${serverConfig.defaultVolume}). Type a number to override.`}"
-            class="num-input dock-ovr-input ${hasOvr ? 'overridden' : ''}"
+            placeholder="${defVol}"
+            title="${hasOvr ? `${item.symbol} override: ≥ ${item.volumeOverride}` : `Default volume: ${defVol}. Type a number to override for ${item.symbol}.`}"
+            class="dock-ovr-input ${hasOvr ? 'overridden' : ''}"
           />
-          <div class="dock-actions">
-            ${hasOvr ? `<button type="button" class="row-icon-btn" data-clear-ovr="${item.symbol}" title="Revert to default (${serverConfig.defaultVolume})">↺</button>` : ''}
-            <button type="button" class="row-icon-btn del" data-del-sym="${item.symbol}" title="Remove ${item.symbol}">✕</button>
-          </div>
+          <span class="dock-last mono num-font" data-dock-last="${item.symbol}">${lastStr}</span>
+          <span class="dock-chg mono num-font ${chgClass}" data-dock-chg="${item.symbol}">${chgStr}</span>
+          <span class="dock-tot-vol mono num-font" data-dock-tot-vol="${item.symbol}">${totVolStr}</span>
+          <button type="button" class="dock-del-btn" data-del-sym="${item.symbol}" title="Delete ${item.symbol} from watchlist" aria-label="Delete ${item.symbol}">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+              <line x1="10" y1="11" x2="10" y2="17"></line>
+              <line x1="14" y1="11" x2="14" y2="17"></line>
+            </svg>
+          </button>
         </div>
       `;
     }).join('');
+    updateQuoteBoxWatchBtn();
   }
 
   function updateDockLiveNumbers() {
-    const counts = {};
-    for (const p of rawPrints) {
-      const rule = getEffectiveRule(p.symbol);
-      const metric = serverConfig.volumeBasis === 'volume' ? p.dailyVol : p.size;
-      if (metric >= rule.threshold) counts[p.symbol] = (counts[p.symbol] || 0) + 1;
-    }
+    symbolStatsCache.valid = false;
+    computeSymbolStats();
     for (const item of serverConfig.portfolio || []) {
-      const cntEl = els.dockList.querySelector(`[data-dock-cnt="${item.symbol}"]`);
-      if (cntEl) cntEl.textContent = counts[item.symbol] > 0 ? counts[item.symbol] : '';
-      const spotEl = els.dockList.querySelector(`[data-dock-spot="${item.symbol}"]`);
-      if (spotEl && livePrices[item.symbol] !== undefined) {
-        spotEl.textContent = Number(livePrices[item.symbol]).toFixed(2);
+      const s = item.symbol;
+      const stats = getSymbolStats(s);
+
+      const lastEl = els.dockList.querySelector(`[data-dock-last="${s}"]`);
+      if (lastEl) {
+        lastEl.textContent = stats.last !== null && Number.isFinite(stats.last) ? stats.last.toFixed(2) : '—';
+      }
+
+      const chgEl = els.dockList.querySelector(`[data-dock-chg="${s}"]`);
+      if (chgEl) {
+        if (stats.chg !== null && Number.isFinite(stats.chg)) {
+          chgEl.textContent = (stats.chg > 0 ? '' : '') + stats.chg.toFixed(2);
+          chgEl.className = `dock-chg mono num-font ${stats.chg > 0 ? 'pos' : stats.chg < 0 ? 'neg' : 'zero'}`;
+        } else {
+          chgEl.textContent = '—';
+          chgEl.className = 'dock-chg mono num-font zero';
+        }
+      }
+
+      const totVolEl = els.dockList.querySelector(`[data-dock-tot-vol="${s}"]`);
+      if (totVolEl) {
+        totVolEl.textContent = stats.totVol ? stats.totVol.toLocaleString() : '—';
+      }
+    }
+    updateQuoteBoxLivePrice();
+  }
+
+  let dockLiveTimer = null;
+  function scheduleDockLiveUpdate() {
+    updateQuoteBoxLivePrice();
+    if (!prefs.dockOpen) return;
+    if (dockLiveTimer) return;
+    dockLiveTimer = setTimeout(() => {
+      dockLiveTimer = null;
+      if (prefs.dockOpen) updateDockLiveNumbers();
+    }, 800);
+  }
+
+  // LiveVol-Style Top-Left Quote, IV/HV & Events Box
+  let quoteBoxSymbol = '';
+  let quoteBoxData = null;
+  let quoteBoxReqSeq = 0;
+
+  function setQuoteBoxCollapsed(collapsed) {
+    prefs.quoteBoxCollapsed = Boolean(collapsed);
+    savePrefs();
+    if (els.qbBody) els.qbBody.classList.toggle('collapsed', prefs.quoteBoxCollapsed);
+    if (els.qbCollapseBtn) els.qbCollapseBtn.textContent = prefs.quoteBoxCollapsed ? '▸' : '▾';
+  }
+
+  function fmtCompactVol(v) {
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return '—';
+    const n = Number(v);
+    if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+    if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+    if (n >= 1e4) return `${(n / 1e3).toFixed(1)}K`;
+    return Math.round(n).toLocaleString();
+  }
+
+  function fmtChangeStackHtml(chg, pct) {
+    if (chg === null || chg === undefined || !Number.isFinite(Number(chg))) {
+      return { cls: 'zero', html: '' };
+    }
+    const c = Number(chg);
+    const p = (pct !== null && pct !== undefined && Number.isFinite(Number(pct))) ? Number(pct) : null;
+    const cls = c > 0 ? 'pos' : c < 0 ? 'neg' : 'zero';
+    const arrow = c > 0 ? '↑' : c < 0 ? '↓' : '•';
+    const chgTxt = `${arrow} ${Math.abs(c).toFixed(2)}`;
+    const pctTxt = p !== null ? `(${p > 0 ? '+' : ''}${p.toFixed(2)}%)` : '';
+    return {
+      cls,
+      html: `<span>${chgTxt}</span>${pctTxt ? `<span>${pctTxt}</span>` : ''}`
+    };
+  }
+
+  function updateQuoteBoxWatchBtn() {
+    if (!els.qbWatchBtn) return;
+    if (!quoteBoxData || !quoteBoxData.symbol) {
+      els.qbWatchBtn.classList.add('hidden');
+      return;
+    }
+    const sym = quoteBoxData.symbol;
+    const inWatch = (serverConfig.portfolio || []).some(p => p.symbol === sym);
+    els.qbWatchBtn.classList.remove('hidden');
+    els.qbWatchBtn.classList.toggle('in-watch', inWatch);
+    els.qbWatchBtn.textContent = inWatch ? '✓ WATCH' : '+ WATCH';
+    els.qbWatchBtn.title = inWatch ? `${sym} is in your active watchlist` : `Add ${sym} to active watchlist`;
+  }
+
+  function renderQuoteBox(data) {
+    if (!els.quoteBox || !data) return;
+    quoteBoxData = data;
+    quoteBoxSymbol = data.symbol;
+
+    if (els.qbStatus) {
+      els.qbStatus.classList.add('hidden');
+      els.qbStatus.classList.remove('error');
+    }
+    if (els.qbSym) els.qbSym.textContent = data.symbol || '—';
+    if (els.qbName) {
+      els.qbName.textContent = data.fullName || data.symbol || '';
+      els.qbName.title = data.fullName || data.symbol || '';
+    }
+
+    // Price & Change
+    if (els.qbLast) els.qbLast.textContent = fmtOptNum(data.last, 2);
+    if (els.qbChgWrap) {
+      const st = fmtChangeStackHtml(data.change, data.changePct);
+      els.qbChgWrap.className = `qb-chg-stack mono num-font ${st.cls}`;
+      els.qbChgWrap.innerHTML = st.html;
+    }
+
+    if (els.qbVolLbl && els.qbVol) {
+      if (data.lastSize !== null && data.lastSize !== undefined && Number.isFinite(Number(data.lastSize))) {
+        els.qbVolLbl.textContent = 'SIZE';
+        els.qbVol.textContent = Number(data.lastSize).toLocaleString();
+      } else {
+        els.qbVolLbl.textContent = 'VOL';
+        els.qbVol.textContent = fmtCompactVol(data.dayVol);
+        els.qbVol.title = data.dayVol ? `Stock Day Volume: ${Number(data.dayVol).toLocaleString()}` : '';
+      }
+    }
+
+    // Bid / Ask / Size
+    if (els.qbBid) els.qbBid.textContent = fmtOptNum(data.bid, 2);
+    if (els.qbAsk) els.qbAsk.textContent = fmtOptNum(data.ask, 2);
+    if (els.qbNbboSize) {
+      const bs = data.bidSize !== null && data.bidSize !== undefined ? Number(data.bidSize).toLocaleString() : '—';
+      const as = data.askSize !== null && data.askSize !== undefined ? Number(data.askSize).toLocaleString() : '—';
+      els.qbNbboSize.textContent = `${bs} x ${as}`;
+    }
+
+    // IV30 & Change + IVR
+    if (els.qbIv30) els.qbIv30.textContent = fmtOptNum(data.iv30, 2);
+    if (els.qbIv30ChgWrap) {
+      const ivSt = fmtChangeStackHtml(data.iv30Change, data.iv30ChangePct);
+      els.qbIv30ChgWrap.className = `qb-chg-stack mono num-font ${ivSt.cls}`;
+      els.qbIv30ChgWrap.innerHTML = ivSt.html;
+    }
+    if (els.qbIvr) {
+      els.qbIvr.textContent = (data.ivRank !== null && data.ivRank !== undefined) ? `${Number(data.ivRank).toFixed(1)}%` : '—';
+    }
+
+    // IV60 / IV90 / HV10 / HV20 / HV30 / HV60
+    if (els.qbIv60) els.qbIv60.textContent = fmtOptNum(data.iv60, 2);
+    if (els.qbIv90) els.qbIv90.textContent = fmtOptNum(data.iv90, 2);
+    if (els.qbHv10) els.qbHv10.textContent = fmtOptNum(data.hv10, 2);
+    if (els.qbHv20) els.qbHv20.textContent = fmtOptNum(data.hv20, 2);
+    if (els.qbHv30) els.qbHv30.textContent = fmtOptNum(data.hv30, 2);
+    if (els.qbHv60) els.qbHv60.textContent = fmtOptNum(data.hv60, 2);
+
+    // Sector
+    if (els.qbSector) {
+      els.qbSector.textContent = data.sector || '—';
+      els.qbSector.title = data.sector || '';
+    }
+
+    // Earnings
+    if (els.qbEarnings) {
+      if (data.earningsDate) {
+        const parts = [data.earningsDate];
+        if (data.earningsTime) parts.push(data.earningsTime);
+        if (data.earningsConfirmed === false) parts.push('(NOT CONFIRMED)');
+        const txt = parts.join(' ');
+        els.qbEarnings.textContent = txt;
+        els.qbEarnings.title = txt;
+      } else {
+        els.qbEarnings.textContent = '—';
+        els.qbEarnings.title = '';
+      }
+    }
+
+    // Dividend
+    if (els.qbDividend) {
+      if (data.dividendDate) {
+        const amtStr = (data.dividendAmount !== null && data.dividendAmount !== undefined) ? ` $${Number(data.dividendAmount).toFixed(2)}` : '';
+        const suffix = data.dividendUpcoming ? '' : ' (last)';
+        els.qbDividend.className = `qb-ev-val mono ${data.dividendUpcoming ? 'upcoming' : ''}`;
+        els.qbDividend.innerHTML = `${escHtml(data.dividendDate)}${escHtml(amtStr)}${suffix ? `<span class="qb-ev-muted">${suffix}</span>` : ''}`;
+        els.qbDividend.title = `${data.dividendUpcoming ? 'Upcoming Ex-Div' : 'Last Ex-Div'}: ${data.dividendDate}${amtStr}`;
+      } else {
+        els.qbDividend.className = 'qb-ev-val mono';
+        els.qbDividend.textContent = '—';
+        els.qbDividend.title = '';
+      }
+    }
+
+    updateQuoteBoxWatchBtn();
+    if (optChainSymbol === data.symbol) updateOptSpotBar();
+  }
+
+  function updateQuoteBoxLivePrice() {
+    if (activeView === 'options' && optChainSymbol) {
+      updateOptSpotBar();
+    }
+    if (!quoteBoxData || !quoteBoxData.symbol) return;
+    const lp = livePrices[quoteBoxData.symbol];
+    if (lp === undefined || !Number.isFinite(Number(lp))) return;
+    const price = Number(lp);
+    if (els.qbLast) els.qbLast.textContent = price.toFixed(2);
+    if (quoteBoxData.prevClose !== null && quoteBoxData.prevClose !== undefined && Number.isFinite(Number(quoteBoxData.prevClose))) {
+      const prev = Number(quoteBoxData.prevClose);
+      const chg = price - prev;
+      const pct = prev > 0 ? (chg / prev) * 100 : null;
+      if (els.qbChgWrap) {
+        const st = fmtChangeStackHtml(chg, pct);
+        els.qbChgWrap.className = `qb-chg-stack mono num-font ${st.cls}`;
+        els.qbChgWrap.innerHTML = st.html;
+      }
+    }
+  }
+
+  async function loadQuoteBox(rawSymbol, { forceRefresh = false, silent = false } = {}) {
+    const sym = sanitizeSymbol(rawSymbol);
+    if (!sym) return;
+    const seq = ++quoteBoxReqSeq;
+    quoteBoxSymbol = sym;
+    prefs.quoteBoxSymbol = sym;
+    savePrefs();
+
+    if (els.qbRefreshBtn) els.qbRefreshBtn.classList.add('spinning');
+    if (els.qbStatus && !silent) {
+      els.qbStatus.textContent = `Loading ${sym}...`;
+      els.qbStatus.classList.remove('hidden', 'error');
+    }
+
+    try {
+      const qs = forceRefresh ? '?refresh=1' : '';
+      const res = await fetch(`/api/quote/${encodeURIComponent(sym)}${qs}`);
+      const json = await res.json();
+      if (seq !== quoteBoxReqSeq) return; // superseded by newer lookup
+      if (!res.ok || !json.quote) {
+        throw new Error(json.error || `Quote unavailable for ${sym}`);
+      }
+      renderQuoteBox(json.quote);
+    } catch (err) {
+      if (seq !== quoteBoxReqSeq) return;
+      if (els.qbStatus) {
+        els.qbStatus.textContent = err.message || `Could not load ${sym}`;
+        els.qbStatus.classList.remove('hidden');
+        els.qbStatus.classList.add('error');
+      }
+    } finally {
+      if (seq === quoteBoxReqSeq && els.qbRefreshBtn) {
+        els.qbRefreshBtn.classList.remove('spinning');
       }
     }
   }
@@ -814,6 +2179,25 @@
     switch (colKey) {
       case 'time':
         return `<td class="col-side mono">${escHtml(p.timeStr)}</td>`;
+      case 'rh': {
+        const rh = p.rh || rhTradeMap.get(p.id);
+        if (!rh) {
+          return `<td class="mono col-rh" style="text-align:center; color:var(--text-dim); opacity:0.35;">—</td>`;
+        }
+        let label = 'RH';
+        let rhClass = 'rh-neutral';
+        let title = 'RepeatedHits';
+        if (rh.rhType === 'ascending') {
+          label = 'RHA ↑';
+          rhClass = 'rh-ascending';
+          title = 'RepeatedHitsAscendingFill (paying up)';
+        } else if (rh.rhType === 'descending') {
+          label = 'RHD ↓';
+          rhClass = 'rh-descending';
+          title = 'RepeatedHitsDescendingFill (stepping down)';
+        }
+        return `<td class="mono col-rh" style="text-align:center;"><span class="rh-col-badge ${rhClass}" title="${title}">${label}</span></td>`;
+      }
       case 'date':
         return `<td class="mono">${escHtml(p.dateStr || '—')}</td>`;
       case 'symbol':
@@ -821,10 +2205,10 @@
       case 'option':
         return `<td class="col-side">${escHtml(p.optionLabel || `${p.symbol} ${p.expiry} ${Number(p.strike).toFixed(2)} ${p.type[0]}`)}</td>`;
       case 'optionChain':
-        return `<td class="mono" style="color:var(--text-muted);">${escHtml(p.optionChain || '—')}</td>`;
+        return `<td class="mono col-chain" style="color:var(--text-muted);">${escHtml(p.optionChain || '—')}</td>`;
       case 'optionType': {
         const isCall = p.type === 'CALL';
-        return `<td class="mono" style="color:${isCall ? 'var(--green-tape)' : 'var(--red-tape)'}; font-weight:700;">${escHtml(p.type)}</td>`;
+        return `<td class="mono ${isCall ? 'type-call' : 'type-put'}" style="color:${isCall ? 'var(--green-tape)' : 'var(--red-tape)'}; font-weight:700;">${escHtml(p.type)}</td>`;
       }
       case 'strike':
         return `<td class="num num-font">${fmtOptNum(p.strike, 2)}</td>`;
@@ -845,12 +2229,20 @@
       case 'side': {
         const sc = sideClass(p.side);
         const col = sc === 'side-ask' ? 'var(--green-tape)' : sc === 'side-bid' ? 'var(--red-tape)' : 'var(--text-bright)';
-        return `<td class="mono" style="color:${col}; font-weight:600;">${escHtml(p.side || 'MID')}</td>`;
+        return `<td class="mono col-cell-side ${sc}" style="color:${col}; font-weight:600;">${escHtml(p.side || 'MID')}</td>`;
       }
       case 'exec':
         return `<td class="mono" style="color:${p.exec === 'SWEEP' ? 'var(--amber-bright)' : 'var(--text)'};">${escHtml(p.exec || '—')}</td>`;
-      case 'theo':
-        return `<td class="num num-font">${fmtOptNum(p.greeks?.theo, 2)}</td>`;
+      case 'theo': {
+        const theoVal = p.theo ?? p.greeks?.theo;
+        const edge = (theoVal !== null && theoVal !== undefined && p.price !== null && p.price !== undefined)
+          ? Number((theoVal - p.price).toFixed(2))
+          : null;
+        const titleAttr = (theoVal !== null && edge !== null)
+          ? `title="UW Theo: $${Number(theoVal).toFixed(2)} | Fill: $${Number(p.price).toFixed(2)} | Edge: ${edge >= 0 ? '+' : ''}${edge.toFixed(2)}"`
+          : (theoVal !== null ? `title="UW Theo: $${Number(theoVal).toFixed(2)}"` : '');
+        return `<td class="num num-font" ${titleAttr}>${fmtOptNum(theoVal, 2)}</td>`;
+      }
       case 'market': {
         const mkt = (p.bid !== null && p.bid !== undefined && p.ask !== null && p.ask !== undefined)
           ? `${Number(p.bid).toFixed(2)} x ${Number(p.ask).toFixed(2)}`
@@ -978,15 +2370,27 @@
     const flash = animate
       ? (sCls === 'side-ask' ? 'flash-ask' : sCls === 'side-bid' ? 'flash-bid' : 'flash-mid')
       : '';
+    const rh = p.rh || rhTradeMap.get(p.id);
+    let rhRowCls = '';
+    if (rh) {
+      rhRowCls = 'rh-row ' + (rh.rhType === 'ascending' ? 'rh-row-ascending' : rh.rhType === 'descending' ? 'rh-row-descending' : 'rh-row-neutral');
+    }
     const visCols = prefs.visibleCols;
     const tds = visCols.map(k => buildCell(k, p, ev)).join('');
-    return `<tr data-print-id="${escHtml(p.id)}" class="${sCls} ${flash} ${ev.passesVolume ? '' : 'dimmed'}">${tds}</tr>`;
+    return `<tr data-print-id="${escHtml(p.id)}" class="${sCls} ${flash} ${ev.passesVolume ? '' : 'dimmed'} ${rhRowCls}">${tds}</tr>`;
   }
 
   function sortValue(p, key) {
     switch (key) {
       case 'time':
       case 'date': return p.timestamp || 0;
+      case 'rh': {
+        const rh = p.rh || rhTradeMap.get(p.id);
+        if (!rh) return 0;
+        if (rh.rhType === 'ascending') return 3;
+        if (rh.rhType === 'descending') return 2;
+        return 1;
+      }
       case 'symbol': return p.symbol || '';
       case 'option': return p.optionLabel || '';
       case 'optionChain': return p.optionChain || '';
@@ -999,7 +2403,7 @@
       case 'premium': return p.premium || 0;
       case 'side': return p.side || '';
       case 'exec': return p.exec || '';
-      case 'theo': return p.greeks?.theo ?? -1;
+      case 'theo': return (p.theo ?? p.greeks?.theo) ?? -1;
       case 'bid': return p.bid ?? -1;
       case 'ask': return p.ask ?? -1;
       case 'nbboBidSize': return p.nbboBidSize ?? -1;
@@ -1109,12 +2513,41 @@
   function mergePrintsFromBatch(list) {
     if (!Array.isArray(list) || list.length === 0) return 0;
     const activeDay = rawPrints[0]?.dateStr || list[0]?.dateStr || null;
-    let added = 0;
+    const candidates = [];
     for (const p of list) {
       if (!p || !p.id || seenClientIds.has(p.id)) continue;
       if (activeDay && p.dateStr && p.dateStr < activeDay) continue;
-      if (insertRawPrintSorted(p)) added++;
+      seenClientIds.add(p.id);
+      candidates.push(p);
     }
+    if (candidates.length === 0) return 0;
+
+    if (rawPrints.length === 0) {
+      candidates.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      rawPrints = candidates;
+      enforceClientBufferCap();
+      return candidates.length;
+    }
+
+    let added = 0;
+    for (const p of candidates) {
+      if (p.timestamp >= rawPrints[0].timestamp) {
+        rawPrints.unshift(p);
+      } else if (p.timestamp <= rawPrints[rawPrints.length - 1].timestamp) {
+        rawPrints.push(p);
+      } else {
+        let lo = 0;
+        let hi = rawPrints.length - 1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >>> 1;
+          if (rawPrints[mid].timestamp >= p.timestamp) lo = mid + 1;
+          else hi = mid - 1;
+        }
+        rawPrints.splice(lo, 0, p);
+      }
+      added++;
+    }
+    enforceClientBufferCap();
     return added;
   }
 
@@ -1259,10 +2692,50 @@
 
     if (newlyInserted.length === 0) return;
 
+    if (activeView === 'options' && optTradesContract) {
+      const matchedContractPrints = newlyInserted.filter(p => p.optionChain === optTradesContract);
+      if (matchedContractPrints.length > 0) {
+        const seenIds = new Set(optTradesRows.map(t => t.id).filter(Boolean));
+        const fresh = matchedContractPrints.filter(p => !p.id || !seenIds.has(p.id));
+        if (fresh.length > 0) {
+          optTradesRows = [...fresh, ...optTradesRows].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+          renderOptTradesDrawer();
+        }
+      }
+    }
+
+    if (activeView === 'ts' && tsSymbol && tsDate === getTodayEtDateStr()) {
+      const matchedTs = newlyInserted.filter(p => p.symbol === tsSymbol && (!tsContract || p.optionChain === tsContract));
+      if (matchedTs.length > 0) {
+        const seenIds = new Set(tsRawRows.map(t => t.id).filter(Boolean));
+        const fresh = matchedTs.filter(p => !p.id || !seenIds.has(p.id));
+        if (fresh.length > 0) {
+          tsRawRows = [...fresh, ...tsRawRows].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+          populateTsContracts();
+          renderTsTable();
+        }
+      }
+    }
+
+    if (activeView !== 'tape') {
+      tapeDirty = true;
+      scheduleDockLiveUpdate();
+      return;
+    }
+
     const isDefaultTimeDesc = sortCol === 'time' && sortDir === 'desc';
     let lastSide = null;
     const visibleNew = [];
+    let inScopeCount = 0;
+    const symMode = isSymbolScope();
+    const focused = sanitizeSymbol(serverConfig.focusedSymbol);
+
     for (const p of newlyInserted) {
+      const rule = getEffectiveRule(p.symbol);
+      const inScope = symMode
+        ? (Boolean(focused) && p.symbol === focused)
+        : (rule.inPortfolio && rule.enabled);
+      if (inScope) inScopeCount++;
       const ev = evaluatePrint(p);
       if (ev.visible) {
         visibleNew.push({ p, ev });
@@ -1284,16 +2757,1044 @@
         }
       }
 
-      if (lastSide) playChime(lastSide);
       const { matched, filteredOut, askCnt, bidCnt, midCnt, totalPrem } = getFilteredRows();
       lastMatchedCache = matched;
       const effectiveTotalShown = Number(prefs.maxRows) > 0 ? Math.min(matched.length, Number(prefs.maxRows)) : matched.length;
       updateFooterStats(matched, effectiveTotalShown, filteredOut, askCnt, bidCnt, midCnt, totalPrem);
-      updateDockLiveNumbers();
-    } else {
+      scheduleDockLiveUpdate();
+    } else if (visibleNew.length > 0 || (hasHistoricalInsert && inScopeCount > 0)) {
       renderTapeFull(false);
-      if (lastSide) playChime(lastSide);
+    } else if (inScopeCount > 0) {
+      // Trades occurred for watchlist tickers but were filtered out by volume or other filters
+      const { matched, filteredOut, askCnt, bidCnt, midCnt, totalPrem } = getFilteredRows();
+      lastMatchedCache = matched;
+      const effectiveTotalShown = Number(prefs.maxRows) > 0 ? Math.min(matched.length, Number(prefs.maxRows)) : matched.length;
+      updateFooterStats(matched, effectiveTotalShown, filteredOut, askCnt, bidCnt, midCnt, totalPrem);
+      scheduleDockLiveUpdate();
+    } else {
+      scheduleDockLiveUpdate();
     }
+  }
+
+  // Repeated Hits (Flow Alerts) UI Handlers
+  function updateRhTabBadge() {
+    if (els.tabRhCount) {
+      els.tabRhCount.textContent = String(rawAlerts.length);
+    }
+  }
+
+  function updateRhSoundButton() {
+    if (!els.btnRhSound) return;
+    if (prefs.rhSoundEnabled) {
+      els.btnRhSound.textContent = '🔔 Sound On';
+      els.btnRhSound.classList.remove('dimmed');
+    } else {
+      els.btnRhSound.textContent = '🔇 Sound Off';
+      els.btnRhSound.classList.add('dimmed');
+    }
+  }
+
+  let tapeDirty = false;
+
+  function switchView(view) {
+    activeView = view;
+    closePopovers();
+    els.tabTape.classList.toggle('active', view === 'tape');
+    els.tabRh.classList.toggle('active', view === 'rh');
+    if (els.tabOptions) els.tabOptions.classList.toggle('active', view === 'options');
+    if (els.tabVolChart) els.tabVolChart.classList.toggle('active', view === 'vol-chart');
+    if (els.tabScanner) els.tabScanner.classList.toggle('active', view === 'scanner');
+    if (els.tabNews) els.tabNews.classList.toggle('active', view === 'news');
+    if (els.tabFundamentals) els.tabFundamentals.classList.toggle('active', view === 'fundamentals');
+    if (els.tabTs) els.tabTs.classList.toggle('active', view === 'ts');
+
+    els.tapeMain.classList.toggle('hidden', view !== 'tape');
+    els.rhMain.classList.toggle('hidden', view !== 'rh');
+    if (els.optionsMain) els.optionsMain.classList.toggle('hidden', view !== 'options');
+    if (els.volChartMain) els.volChartMain.classList.toggle('hidden', view !== 'vol-chart');
+    if (els.scannerMain) els.scannerMain.classList.toggle('hidden', view !== 'scanner');
+    if (els.newsMain) els.newsMain.classList.toggle('hidden', view !== 'news');
+    if (els.fundMain) els.fundMain.classList.toggle('hidden', view !== 'fundamentals');
+    if (els.tsMain) els.tsMain.classList.toggle('hidden', view !== 'ts');
+    if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'vol-chart' || view === 'scanner' || view === 'ts' || view === 'news' || view === 'fundamentals');
+
+    if (view === 'tape') {
+      if (tapeDirty) {
+        tapeDirty = false;
+        renderTapeFull(true);
+      }
+    } else if (view === 'rh') {
+      renderRhTable();
+    } else if (view === 'options') {
+      const targetSym = optChainSymbol
+        || quoteBoxSymbol
+        || sanitizeSymbol(prefs.quoteBoxSymbol)
+        || sanitizeSymbol(serverConfig.focusedSymbol)
+        || serverConfig.portfolio?.[0]?.symbol
+        || '';
+      renderOptTableHeader();
+      if (targetSym && targetSym !== optChainSymbol) {
+        loadOptionsSymbol(targetSym);
+      } else if (targetSym && optExpiries.length === 0) {
+        loadOptionsSymbol(targetSym);
+      } else {
+        updateOptSpotBar();
+        renderOptTableBody();
+      }
+    } else if (view === 'vol-chart') {
+      if (els.vcRangeSelect) els.vcRangeSelect.value = prefs.vcRange || '2Y';
+      renderVcStudiesModal();
+      const targetSym = vcSymbol
+        || optChainSymbol
+        || quoteBoxSymbol
+        || sanitizeSymbol(prefs.quoteBoxSymbol)
+        || sanitizeSymbol(serverConfig.focusedSymbol)
+        || serverConfig.portfolio?.[0]?.symbol
+        || '';
+      if (targetSym && (!vcData || vcData.symbol !== targetSym || vcData.range !== (prefs.vcRange || '2Y'))) {
+        loadVolChart(targetSym);
+      } else {
+        requestAnimationFrame(() => {
+          renderVcLegend(vcHoverIdx);
+          drawVolChart();
+        });
+      }
+    } else if (view === 'scanner') {
+      renderScanSidebar();
+      if (!scanUniverseRows.length) {
+        loadScannerUniverse(false);
+      } else {
+        runActiveScan();
+      }
+    } else if (view === 'ts') {
+      if (els.tsDateInput && !els.tsDateInput.value) {
+        els.tsDateInput.value = getTodayEtDateStr();
+      }
+      renderTsHeader();
+      const targetSym = tsSymbol
+        || optChainSymbol
+        || quoteBoxSymbol
+        || sanitizeSymbol(prefs.quoteBoxSymbol)
+        || sanitizeSymbol(serverConfig.focusedSymbol)
+        || serverConfig.portfolio?.[0]?.symbol
+        || '';
+      if (targetSym && targetSym !== tsSymbol) {
+        loadTimeAndSales(targetSym);
+      } else {
+        renderTsTable();
+      }
+    } else if (view === 'news') {
+      newsUnreadCount = 0;
+      updateNewsTabCount();
+      updateNewsLivePill();
+      if (!newsHasLoadedOnce) {
+        loadNewsFeed(false);
+      } else {
+        renderNewsTable();
+      }
+    } else if (view === 'fundamentals') {
+      const targetSym = fundSymbol
+        || quoteBoxSymbol
+        || optChainSymbol
+        || sanitizeSymbol(prefs.quoteBoxSymbol)
+        || sanitizeSymbol(serverConfig.focusedSymbol)
+        || serverConfig.portfolio?.[0]?.symbol
+        || '';
+      if (targetSym && (!fundData || fundData.symbol !== targetSym)) {
+        loadFundamentals(targetSym);
+      }
+    }
+  }
+
+  function rhSortValue(alert, key) {
+    switch (key) {
+      case 'time':       return Number(alert.timestamp) || 0;
+      case 'symbol':     return String(alert.symbol || '');
+      case 'contract':   return String(alert.optionLabel || alert.optionChain || '');
+      case 'rule':       return String(alert.rhType || alert.ruleName || '');
+      case 'trades':     return Number(alert.tradeCount || 0);
+      case 'qty':        return Number(alert.size || 0);
+      case 'premium':    return Number(alert.premium || 0);
+      case 'askBidPrem': return Number(alert.askPrem || 0);
+      case 'volOi':      return Number(alert.volOiRatio || 0);
+      case 'flags':      return (alert.hasSweep ? 4 : 0) + (alert.isOpening ? 2 : 0) + (alert.hasFloor ? 1 : 0);
+      case 'iv':         return alert.ivPct !== null && alert.ivPct !== undefined ? Number(alert.ivPct) : -Infinity;
+      case 'theo':       return alert.theo !== null && alert.theo !== undefined ? Number(alert.theo) : -Infinity;
+      default:           return Number(alert.timestamp) || 0;
+    }
+  }
+
+  function getSortedRhAlerts() {
+    if (rhSortCol === 'time' && rhSortDir === 'desc') {
+      return rawAlerts;
+    }
+    const dir = rhSortDir === 'asc' ? 1 : -1;
+    return [...rawAlerts].sort((a, b) => {
+      const va = rhSortValue(a, rhSortCol);
+      const vb = rhSortValue(b, rhSortCol);
+      let cmp = 0;
+      if (typeof va === 'string' || typeof vb === 'string') {
+        cmp = String(va).localeCompare(String(vb));
+      } else {
+        cmp = va - vb;
+      }
+      if (cmp !== 0) return cmp * dir;
+      return (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0);
+    });
+  }
+
+  function renderRhHeader() {
+    if (!els.rhThead) return;
+    const order = (prefs.rhColOrder && prefs.rhColOrder.length > 0) ? prefs.rhColOrder : DEFAULT_RH_COL_KEYS;
+    els.rhThead.innerHTML = `<tr>${order.map(k => {
+      const col = RH_COL_MAP.get(k);
+      if (!col) return '';
+      const isSort = rhSortCol === col.key;
+      const sortArrow = isSort ? (rhSortDir === 'desc' ? ' ▾' : ' ▴') : '';
+      return `<th class="${col.num ? 'num' : ''}" style="${col.style || ''}" data-sort="${escHtml(col.key)}" data-drag-col="${escHtml(col.key)}" title="${escHtml(col.label)} (Click to sort, Right-click &amp; drag to move column)">${escHtml(col.label)}${sortArrow}</th>`;
+    }).join('')}</tr>`;
+  }
+
+  function buildRhCell(colKey, alert, ctx) {
+    switch (colKey) {
+      case 'time':
+        return `<td class="mono" style="color:${ctx.sideColor};">${escHtml(alert.timeStr || '—')}</td>`;
+      case 'symbol':
+        return `<td class="mono" style="color:${ctx.sideColor}; font-weight:700;">${escHtml(alert.symbol)}</td>`;
+      case 'contract':
+        return `<td class="mono" style="color:${ctx.sideColor};">${escHtml(alert.optionLabel || alert.optionChain || '—')}</td>`;
+      case 'rule':
+        return `<td><span class="rh-badge ${ctx.rhClass}">RH${ctx.arrow ? ` ${ctx.arrow}` : ''}</span><span class="mono" style="font-size:11px;">${escHtml(ctx.ruleLabel)}</span></td>`;
+      case 'trades':
+        return `<td class="num num-font">${alert.tradeCount || 1}</td>`;
+      case 'qty':
+        return `<td class="num num-font">${Number(alert.size || 0).toLocaleString()}</td>`;
+      case 'premium':
+        return `<td class="num num-font" style="font-weight:700; color:var(--amber-bright);">${fmtPremium(alert.premium)}</td>`;
+      case 'askBidPrem':
+        return `<td class="num num-font" style="font-size:11px;"><span style="color:var(--green-tape);">${fmtPremium(alert.askPrem)}</span> / <span style="color:var(--red-tape);">${fmtPremium(alert.bidPrem)}</span></td>`;
+      case 'volOi':
+        return `<td class="num num-font">${alert.volOiRatio ? `${Number(alert.volOiRatio).toFixed(2)}x` : '—'}</td>`;
+      case 'flags':
+        return `<td>${ctx.flags.join(' ') || '—'}</td>`;
+      case 'iv':
+        return `<td class="num num-font">${alert.ivPct !== null && alert.ivPct !== undefined ? `${Number(alert.ivPct).toFixed(2)}%` : '—'}</td>`;
+      case 'theo':
+        return `<td class="num num-font">${alert.theo !== null && alert.theo !== undefined ? `$${Number(alert.theo).toFixed(2)}` : '—'}</td>`;
+      default:
+        return '<td>—</td>';
+    }
+  }
+
+  function buildRhRowHTML(alert) {
+    const arrow = alert.rhType === 'ascending' ? '↑' : alert.rhType === 'descending' ? '↓' : '';
+    const rhClass = alert.rhType === 'ascending' ? 'rh-ascending' : alert.rhType === 'descending' ? 'rh-descending' : 'rh-neutral';
+    const rowClass = alert.rhType === 'ascending' ? 'rh-row-ascending' : alert.rhType === 'descending' ? 'rh-row-descending' : 'rh-row-neutral';
+    const ruleLabel = alert.rhType === 'ascending'
+      ? 'RepeatedHitsAscendingFill (paying up)'
+      : alert.rhType === 'descending'
+      ? 'RepeatedHitsDescendingFill (stepping down)'
+      : 'RepeatedHits';
+
+    const flags = [];
+    if (alert.hasSweep) flags.push('<span class="flag-badge" style="color:var(--amber-bright);">SWEEP</span>');
+    if (alert.isOpening) flags.push('<span class="flag-badge" style="color:var(--green-tape);">OPEN</span>');
+    if (alert.hasFloor) flags.push('<span class="flag-badge">FLOOR</span>');
+
+    const sc = sideClass(alert.side);
+    const sideColor = sc === 'side-ask' ? 'var(--green-tape)' : sc === 'side-bid' ? 'var(--red-tape)' : 'var(--text-bright)';
+    const ctx = { arrow, rhClass, ruleLabel, flags, sideColor };
+    const order = (prefs.rhColOrder && prefs.rhColOrder.length > 0) ? prefs.rhColOrder : DEFAULT_RH_COL_KEYS;
+    const tds = order.map(k => buildRhCell(k, alert, ctx)).join('');
+
+    return `<tr class="${rowClass}" data-alert-id="${escHtml(alert.id)}" data-symbol="${escHtml(alert.symbol)}" title="Click to view ${escHtml(alert.symbol)} on Trades Tape">${tds}</tr>`;
+  }
+
+  function renderRhTable() {
+    renderRhHeader();
+    if (!els.rhTbody) return;
+    if (rawAlerts.length === 0) {
+      els.rhTbody.innerHTML = '';
+      if (els.rhEmpty) els.rhEmpty.classList.remove('hidden');
+      return;
+    }
+    if (els.rhEmpty) els.rhEmpty.classList.add('hidden');
+    const sorted = getSortedRhAlerts();
+    els.rhTbody.innerHTML = sorted.map(a => buildRhRowHTML(a)).join('');
+  }
+
+  function showRhPopup(alert) {
+    if (!els.rhPopupContainer) return;
+    const arrow = alert.rhType === 'ascending' ? '↑' : alert.rhType === 'descending' ? '↓' : '';
+    const rhClass = alert.rhType === 'ascending' ? 'rh-ascending' : alert.rhType === 'descending' ? 'rh-descending' : 'rh-neutral';
+    const ruleLabel = alert.rhType === 'ascending'
+      ? 'RepeatedHitsAscendingFill (paying up)'
+      : alert.rhType === 'descending'
+      ? 'RepeatedHitsDescendingFill (stepping down)'
+      : 'RepeatedHits';
+
+    const card = document.createElement('div');
+    card.className = `rh-popup-card ${rhClass}`;
+    card.innerHTML = `
+      <div class="rh-popup-head">
+        <span class="rh-badge ${rhClass}">RH${arrow ? ` ${arrow}` : ''}</span>
+        <span class="rh-popup-title">${escHtml(ruleLabel)}</span>
+        <button type="button" class="rh-popup-close" aria-label="Dismiss">✕</button>
+      </div>
+      <div class="rh-popup-body">
+        <div class="rh-popup-contract">${escHtml(alert.symbol)} ${escHtml(alert.optionLabel || alert.optionChain || '')}</div>
+        <div class="rh-popup-metrics">
+          <span>${Number(alert.size || 0).toLocaleString()} contracts</span> · 
+          <strong style="color:var(--amber-bright);">${fmtPremium(alert.premium)}</strong> · 
+          <span>${alert.tradeCount || 1} fills</span>
+        </div>
+      </div>
+    `;
+
+    card.querySelector('.rh-popup-close').addEventListener('click', (e) => {
+      e.stopPropagation();
+      card.remove();
+    });
+
+    card.addEventListener('click', () => {
+      switchView('rh');
+      card.remove();
+    });
+
+    els.rhPopupContainer.appendChild(card);
+
+    while (els.rhPopupContainer.children.length > 4) {
+      els.rhPopupContainer.removeChild(els.rhPopupContainer.firstChild);
+    }
+
+    setTimeout(() => {
+      if (card.parentNode) {
+        card.style.opacity = '0';
+        card.style.transform = 'translateX(20px)';
+        setTimeout(() => card.remove(), 200);
+      }
+    }, 7000);
+  }
+
+  function ingestAlert(alert, matchedTradeIds, { batchMode = false } = {}) {
+    if (!alert || !alert.symbol) return;
+    if (seenAlertIds.has(alert.id)) return;
+    seenAlertIds.add(alert.id);
+
+    const ts = Number(alert.timestamp) || 0;
+    const isNewTop = rawAlerts.length === 0 || ts >= (Number(rawAlerts[0].timestamp) || 0);
+    if (isNewTop) {
+      rawAlerts.unshift(alert);
+    } else {
+      rawAlerts.push(alert);
+      if (!batchMode) rawAlerts.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+    }
+    if (!batchMode && rawAlerts.length > 1000) {
+      const removed = rawAlerts.pop();
+      seenAlertIds.delete(removed.id);
+    }
+    updateRhTabBadge();
+
+    const tids = Array.isArray(matchedTradeIds) && matchedTradeIds.length > 0
+      ? matchedTradeIds
+      : (Array.isArray(alert.tradeIds) ? alert.tradeIds : []);
+
+    const rhInfo = {
+      alertId: alert.id,
+      symbol: alert.symbol,
+      ruleName: alert.ruleName,
+      rhType: alert.rhType || 'neutral',
+      totalPremium: alert.premium,
+      tradeCount: alert.tradeCount,
+      timestamp: alert.timestamp
+    };
+
+    const tagDomRow = (strId) => {
+      const tr = document.querySelector(`tr[data-print-id="${CSS.escape(strId)}"]`);
+      if (!tr) return false;
+      tr.classList.remove('rh-row', 'rh-row-ascending', 'rh-row-descending', 'rh-row-neutral');
+      const rhRowCls = rhInfo.rhType === 'ascending' ? 'rh-row-ascending' : rhInfo.rhType === 'descending' ? 'rh-row-descending' : 'rh-row-neutral';
+      tr.classList.add('rh-row', rhRowCls);
+
+      const rhCell = tr.querySelector('td.col-rh');
+      if (rhCell) {
+        let label = 'RH';
+        let rhClass = 'rh-neutral';
+        let title = 'RepeatedHits';
+        if (rhInfo.rhType === 'ascending') {
+          label = 'RHA ↑';
+          rhClass = 'rh-ascending';
+          title = 'RepeatedHitsAscendingFill (paying up)';
+        } else if (rhInfo.rhType === 'descending') {
+          label = 'RHD ↓';
+          rhClass = 'rh-descending';
+          title = 'RepeatedHitsDescendingFill (stepping down)';
+        }
+        rhCell.innerHTML = `<span class="rh-col-badge ${rhClass}" title="${title}">${label}</span>`;
+      }
+      return true;
+    };
+
+    let matchedAnyPrint = false;
+    let matchedAnyDomRow = false;
+    for (const tid of tids) {
+      const strId = String(tid);
+      rhTradeMap.set(strId, rhInfo);
+      if (rhTradeMap.size > 20000) {
+        const firstKey = rhTradeMap.keys().next().value;
+        rhTradeMap.delete(firstKey);
+      }
+
+      const print = rawPrints.find(p => String(p.id) === strId);
+      if (print) {
+        print.rh = rhInfo;
+        matchedAnyPrint = true;
+      }
+      if (tagDomRow(strId)) matchedAnyDomRow = true;
+    }
+
+    // Fallback match by contract + timestamp when REST flow-alerts omit tradeIds
+    if (!matchedAnyPrint && alert.optionChain && alert.timestamp) {
+      for (const p of rawPrints) {
+        if (p.optionChain === alert.optionChain && Math.abs((p.timestamp || 0) - alert.timestamp) <= 3000) {
+          p.rh = rhInfo;
+          rhTradeMap.set(String(p.id), rhInfo);
+          matchedAnyPrint = true;
+          if (tagDomRow(String(p.id))) matchedAnyDomRow = true;
+        }
+      }
+    }
+
+    // If none of the constituent prints are in the tape buffer, insert the Repeated Hit itself into the tape
+    let insertedToTape = false;
+    if (!matchedAnyPrint && !seenClientIds.has(alert.id)) {
+      rhTradeMap.set(String(alert.id), rhInfo);
+      mergePrintsFromBatch([{ ...alert, rh: rhInfo }]);
+      insertedToTape = true;
+    }
+
+    if (!batchMode) {
+      const threshold = Number(prefs.rhThreshold) || 250000;
+      if ((alert.premium || 0) >= threshold) {
+        playRhAlertSound(alert.rhType);
+        showRhPopup(alert);
+      }
+    }
+
+    if (activeView === 'rh') {
+      if (els.rhEmpty) els.rhEmpty.classList.add('hidden');
+      if (els.rhTbody && !batchMode) {
+        if (rhSortCol === 'time' && rhSortDir === 'desc' && isNewTop) {
+          const rowHtml = buildRhRowHTML(alert);
+          els.rhTbody.insertAdjacentHTML('afterbegin', rowHtml);
+        } else {
+          renderRhTable();
+        }
+      }
+    } else if (!batchMode && (insertedToTape || (matchedAnyDomRow && prefs.rhOnly))) {
+      renderTapeFull(false);
+    }
+  }
+
+  function ingestAlerts(alerts) {
+    if (!Array.isArray(alerts) || alerts.length === 0) return;
+    for (const a of alerts) {
+      ingestAlert(a, a.tradeIds, { batchMode: true });
+    }
+    rawAlerts.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
+    if (rawAlerts.length > 1000) {
+      const removed = rawAlerts.splice(1000);
+      for (const r of removed) seenAlertIds.delete(r.id);
+    }
+  }
+
+  function exportRhToCsv() {
+    if (rawAlerts.length === 0) {
+      showToast('No repeated hits alerts to export');
+      return;
+    }
+    const headers = ['TIME', 'SYMBOL', 'CONTRACT', 'RULE', 'TRADES', 'TOTAL_QTY', 'TOTAL_PREM', 'ASK_PREM', 'BID_PREM', 'VOL_OI', 'FLAGS', 'IV', 'THEO'];
+    const lines = [headers.map(h => `"${h}"`).join(',')];
+    for (const a of rawAlerts) {
+      const row = [
+        a.timeStr || '',
+        a.symbol || '',
+        a.optionLabel || a.optionChain || '',
+        a.ruleName || '',
+        a.tradeCount || 1,
+        a.size || 0,
+        a.premium || 0,
+        a.askPrem || 0,
+        a.bidPrem || 0,
+        a.volOiRatio || 0,
+        [a.hasSweep ? 'SWEEP' : '', a.isOpening ? 'OPENING' : '', a.hasFloor ? 'FLOOR' : ''].filter(Boolean).join(' '),
+        a.ivPct ?? '',
+        a.theo ?? ''
+      ].map(v => {
+        const s = String(v);
+        return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      });
+      lines.push(row.join(','));
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `repeated_hits_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${rawAlerts.length} repeated hits alerts to CSV`);
+  }
+
+  // =========================================================================
+  // LiveVol-Style Options Chain Tab (Calls | STRIKE | Puts by Expiration)
+  // =========================================================================
+  const OPT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let optChainSymbol = '';
+  let optExpiries = [];
+  let optExpandedExpiries = new Set();
+  let optLoadedChains = new Map(); // expiry -> { strikes, callOi, putOi, callVolume, putVolume, ... }
+  let optLoadingExpiries = new Set();
+  let optReqSeq = 0;
+
+  function fmtOptExpLabel(iso, { uppercase = false, alwaysYear = false } = {}) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
+    const [y, m, d] = iso.split('-');
+    const curYear = String(new Date().getFullYear());
+    const mon = OPT_MONTHS[Number(m) - 1] || m;
+    const yrPart = (alwaysYear || y !== curYear) ? `'${y.slice(2)}` : '';
+    const label = `${mon}${Number(d)}${yrPart}`;
+    return uppercase ? label.toUpperCase() : label;
+  }
+
+  function getOptCallCols() {
+    const keys = (Array.isArray(prefs.optCallCols) && prefs.optCallCols.length > 0) ? prefs.optCallCols : DEFAULT_OPT_CALL_COLS;
+    const cols = keys.map(k => OPT_COL_MAP.get(k)).filter(Boolean);
+    return cols.length > 0 ? cols : DEFAULT_OPT_CALL_COLS.map(k => OPT_COL_MAP.get(k));
+  }
+
+  function getOptPutCols() {
+    const keys = (Array.isArray(prefs.optPutCols) && prefs.optPutCols.length > 0) ? prefs.optPutCols : DEFAULT_OPT_PUT_COLS;
+    const cols = keys.map(k => OPT_COL_MAP.get(k)).filter(Boolean);
+    return cols.length > 0 ? cols : DEFAULT_OPT_PUT_COLS.map(k => OPT_COL_MAP.get(k));
+  }
+
+  function getOptSpotPrice() {
+    if (!optChainSymbol) return null;
+    if (Number.isFinite(Number(livePrices[optChainSymbol]))) return Number(livePrices[optChainSymbol]);
+    if (quoteBoxData && quoteBoxData.symbol === optChainSymbol && Number.isFinite(Number(quoteBoxData.last))) {
+      return Number(quoteBoxData.last);
+    }
+    return null;
+  }
+
+  function updateOptSpotBar() {
+    if (!els.optSpotSym) return;
+    if (!optChainSymbol) {
+      els.optSpotSym.textContent = '—';
+      els.optSpotPrice.textContent = '—';
+      els.optSpotChg.textContent = '';
+      return;
+    }
+    els.optSpotSym.textContent = optChainSymbol;
+    const spot = getOptSpotPrice();
+    els.optSpotPrice.textContent = spot !== null ? spot.toFixed(2) : '—';
+
+    let chg = null;
+    let pct = null;
+    if (quoteBoxData && quoteBoxData.symbol === optChainSymbol) {
+      if (spot !== null && Number.isFinite(Number(quoteBoxData.prevClose)) && Number(quoteBoxData.prevClose) > 0) {
+        chg = spot - Number(quoteBoxData.prevClose);
+        pct = (chg / Number(quoteBoxData.prevClose)) * 100;
+      } else if (Number.isFinite(Number(quoteBoxData.change))) {
+        chg = Number(quoteBoxData.change);
+        pct = Number.isFinite(Number(quoteBoxData.changePct)) ? Number(quoteBoxData.changePct) : null;
+      }
+    }
+    if (chg !== null) {
+      const cls = chg > 0 ? 'pos' : chg < 0 ? 'neg' : 'zero';
+      const arrow = chg > 0 ? '↑' : chg < 0 ? '↓' : '•';
+      const pctStr = pct !== null ? ` (${pct > 0 ? '+' : ''}${pct.toFixed(2)}%)` : '';
+      els.optSpotChg.className = `opt-spot-chg num-font ${cls}`;
+      els.optSpotChg.textContent = `${arrow} ${Math.abs(chg).toFixed(2)}${pctStr}`;
+    } else {
+      els.optSpotChg.className = 'opt-spot-chg num-font zero';
+      els.optSpotChg.textContent = '';
+    }
+
+    if (els.optExpSummary) {
+      const filteredExps = getFilteredOptExpiries();
+      const openCnt = filteredExps.filter(e => optExpandedExpiries.has(e.expiry)).length;
+      els.optExpSummary.textContent = `${filteredExps.length} expiration${filteredExps.length === 1 ? '' : 's'} · ${openCnt} expanded`;
+    }
+  }
+
+  function getFilteredOptExpiries() {
+    const f = els.optExpFilter?.value || 'all';
+    return optExpiries.filter(e => {
+      if (f === 'monthly') return e.isMonthly;
+      if (f === '60') return e.dte <= 60;
+      if (f === '180') return e.dte <= 180;
+      return true;
+    });
+  }
+
+  function renderOptTermRibbon() {
+    if (!els.optTermRibbon) return;
+    const list = getFilteredOptExpiries();
+    if (!optChainSymbol || list.length === 0) {
+      els.optTermRibbon.innerHTML = '';
+      return;
+    }
+    els.optTermRibbon.innerHTML = list.map(e => {
+      const isOpen = optExpandedExpiries.has(e.expiry);
+      const expLbl = fmtOptExpLabel(e.expiry, { uppercase: false, alwaysYear: false });
+      const ivStr = e.atmIv !== null && e.atmIv !== undefined ? Number(e.atmIv).toFixed(2) : '—';
+      const hasChg = e.atmIvChg !== null && e.atmIvChg !== undefined && Number.isFinite(Number(e.atmIvChg));
+      const chgNum = hasChg ? Number(e.atmIvChg) : null;
+      const chgStr = hasChg ? `${chgNum > 0 ? '+' : ''}${chgNum.toFixed(2)}` : '—';
+      const chgCls = !hasChg || Math.abs(chgNum) < 0.005 ? 'flat' : (chgNum > 0 ? 'pos' : 'neg');
+      const prevStr = e.prevAtmIv !== null && e.prevAtmIv !== undefined ? ` (Prev: ${Number(e.prevAtmIv).toFixed(2)}%)` : '';
+      return `
+        <button type="button" class="opt-term-chip ${isOpen ? 'open' : ''}" data-opt-chip="${escHtml(e.expiry)}" title="${escHtml(e.expiry)} (${e.dte}d) · ATM IV ${ivStr}% · Chg ${chgStr}${prevStr}">
+          <span class="opt-term-exp">${escHtml(expLbl)}</span>
+          <span class="opt-term-iv">${escHtml(ivStr)}</span>
+          <span class="opt-term-move ${chgCls}">${escHtml(chgStr)}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function renderOptTableHeader() {
+    if (!els.optThead) return;
+    const callCols = getOptCallCols();
+    const putCols = getOptPutCols();
+
+    if (els.btnOptColumns) {
+      els.btnOptColumns.textContent = `COLUMNS (${Math.max(callCols.length, putCols.length)})`;
+    }
+
+    const ths = [
+      ...callCols.map(c => `<th data-opt-col="c_${c.key}" data-drag-col="${escHtml(c.key)}" data-drag-group="call" title="Call ${escHtml(c.label)} (Right-click &amp; drag to move column)">c${escHtml(c.label)}</th>`),
+      `<th class="opt-th-strike">STRIKE</th>`,
+      ...putCols.map(c => `<th data-opt-col="p_${c.key}" data-drag-col="${escHtml(c.key)}" data-drag-group="put" title="Put ${escHtml(c.label)} (Right-click &amp; drag to move column)">p${escHtml(c.label)}</th>`)
+    ];
+    els.optThead.innerHTML = `<tr>${ths.join('')}</tr>`;
+  }
+
+  function buildOsiFallback(sym, expiry, sideChar, strike) {
+    const cleanSym = String(sym || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const parts = String(expiry || '').split('-');
+    if (!cleanSym || parts.length !== 3) return '';
+    const yymmdd = `${parts[0].slice(2)}${parts[1]}${parts[2]}`;
+    const strikeInt = Math.round(Number(strike) * 1000);
+    return `${cleanSym}${yymmdd}${sideChar}${String(strikeInt).padStart(8, '0')}`;
+  }
+
+  function formatOptCell(colKey, sideData, { isItm = false, hotThreshold = 250, optionSymbol = '', contractLabel = '' } = {}) {
+    const itmCls = isItm ? ' opt-itm' : '';
+    if (!sideData) {
+      return `<td class="opt-muted${itmCls}"></td>`;
+    }
+    const v = sideData[colKey];
+    switch (colKey) {
+      case 'oi':
+        return `<td class="${itmCls.trim()}">${v > 0 ? Number(v).toLocaleString() : ''}</td>`;
+      case 'oiChg': {
+        if (v === null || v === undefined || v === 0) return `<td class="opt-muted${itmCls}"></td>`;
+        const cCls = v > 0 ? ' opt-pos' : ' opt-neg';
+        return `<td class="${(itmCls + cCls).trim()}">${v > 0 ? '+' : ''}${Number(v).toLocaleString()}</td>`;
+      }
+      case 'volume': {
+        if (!v || v <= 0) return `<td class="${itmCls.trim()}"></td>`;
+        const osi = sideData.optionSymbol || optionSymbol || '';
+        const volCls = v >= hotThreshold ? ' opt-vol-hot' : ' opt-vol-active';
+        const selCls = (osi && osi === optTradesContract) ? ' opt-vol-selected' : '';
+        const clickCls = osi ? ' opt-vol-clickable' : '';
+        const attrs = osi ? ` data-opt-vol-sym="${escHtml(osi)}" data-opt-vol-label="${escHtml(contractLabel)}" title="Click to view individual trades for ${escHtml(contractLabel || osi)}"` : '';
+        return `<td class="${(itmCls + volCls + clickCls + selCls).trim()}"${attrs}>${Number(v).toLocaleString()}</td>`;
+      }
+      case 'askVol':
+      case 'bidVol':
+      case 'sweepVol':
+      case 'multiVol':
+        return `<td class="${itmCls.trim()}">${v > 0 ? Number(v).toLocaleString() : ''}</td>`;
+      case 'volOi':
+        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && v > 0 ? `${Number(v).toFixed(2)}x` : ''}</td>`;
+      case 'premium':
+        return `<td class="${itmCls.trim()}">${v > 0 ? fmtPremium(v) : ''}</td>`;
+      case 'bid':
+      case 'mid':
+      case 'ask':
+      case 'last':
+      case 'highPrice':
+      case 'lowPrice':
+      case 'avgPrice':
+      case 'spread':
+        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) && (colKey === 'mid' || Number(v) > 0) ? Number(v).toFixed(2) : ''}</td>`;
+      case 'iv':
+        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v).toFixed(2) : ''}</td>`;
+      case 'delta':
+        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) ? Math.abs(Number(v)).toFixed(2) : ''}</td>`;
+      case 'gamma':
+      case 'theta':
+      case 'vega':
+      case 'rho':
+      case 'charm':
+      case 'vanna':
+        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v).toFixed(3) : ''}</td>`;
+      default:
+        return `<td class="${itmCls.trim()}"></td>`;
+    }
+  }
+
+  function filterStrikesAroundSpot(strikes, spot) {
+    const mode = els.optStrikesSelect?.value || 'all';
+    if (mode === 'all' || !Array.isArray(strikes) || strikes.length === 0) return strikes;
+    const half = Math.max(5, Number(mode) || 15);
+    if (spot === null || !Number.isFinite(spot)) {
+      const midIdx = Math.floor(strikes.length / 2);
+      return strikes.slice(Math.max(0, midIdx - half), midIdx + half + 1);
+    }
+    let closestIdx = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i < strikes.length; i++) {
+      const d = Math.abs(strikes[i].strike - spot);
+      if (d < bestDiff) {
+        bestDiff = d;
+        closestIdx = i;
+      }
+    }
+    const start = Math.max(0, closestIdx - half);
+    const end = Math.min(strikes.length, closestIdx + half + 1);
+    return strikes.slice(start, end);
+  }
+
+  function renderOptTableBody() {
+    if (!els.optTbody) return;
+    const list = getFilteredOptExpiries();
+    if (!optChainSymbol || list.length === 0) {
+      els.optTbody.innerHTML = '';
+      if (els.optEmpty) els.optEmpty.classList.remove('hidden');
+      updateOptSpotBar();
+      return;
+    }
+    if (els.optEmpty) els.optEmpty.classList.add('hidden');
+
+    const callCols = getOptCallCols();
+    const putCols = getOptPutCols();
+    const totalCols = callCols.length + 1 + putCols.length;
+    const spot = getOptSpotPrice();
+
+    const rowsHtml = [];
+    for (const expObj of list) {
+      const exp = expObj.expiry;
+      const isOpen = optExpandedExpiries.has(exp);
+      const isLoading = optLoadingExpiries.has(exp);
+      const chain = optLoadedChains.get(exp);
+
+      const cOi = chain ? chain.callOi : expObj.callOi;
+      const pOi = chain ? chain.putOi : expObj.putOi;
+      const cVol = chain ? chain.callVolume : expObj.callVolume;
+      const pVol = chain ? chain.putVolume : expObj.putVolume;
+      const expTitle = `${fmtOptExpLabel(exp, { uppercase: true, alwaysYear: true })} - ${expObj.dte} DAYS`;
+      const weeklyBadge = expObj.isMonthly ? '' : '<span class="opt-exp-weekly-tag" title="Weekly / Non-Monthly Expiration">W</span>';
+      const hasExpChg = expObj.atmIvChg !== null && expObj.atmIvChg !== undefined && Number.isFinite(Number(expObj.atmIvChg));
+      const expChgNum = hasExpChg ? Number(expObj.atmIvChg) : null;
+      const expChgHtml = hasExpChg
+        ? ` (<span style="color:${Math.abs(expChgNum) < 0.005 ? 'var(--text-dim)' : (expChgNum > 0 ? 'var(--green-tape)' : 'var(--red-tape)')};">${expChgNum > 0 ? '+' : ''}${expChgNum.toFixed(2)}</span>)`
+        : '';
+      const ivChip = expObj.atmIv !== null && expObj.atmIv !== undefined
+        ? `<span><span class="opt-exp-stat-lbl">IV:</span><span class="opt-exp-stat-val iv">${Number(expObj.atmIv).toFixed(2)}%${expChgHtml}</span></span>`
+        : '';
+
+      rowsHtml.push(`
+        <tr class="opt-exp-row ${isOpen ? 'is-open' : ''}" data-opt-exp="${escHtml(exp)}">
+          <td colspan="${totalCols}">
+            <div class="opt-exp-bar">
+              <span class="opt-exp-left">
+                <span class="opt-exp-arrow">${isOpen ? '▼' : '▶'}</span>
+                <span>${escHtml(expTitle)}</span>
+                ${weeklyBadge}
+              </span>
+              <span class="opt-exp-stats">
+                <span><span class="opt-exp-stat-lbl">CALL OI:</span><span class="opt-exp-stat-val">${Number(cOi || 0).toLocaleString()}</span></span>
+                <span><span class="opt-exp-stat-lbl">CALL VOL:</span><span class="opt-exp-stat-val vol">${Number(cVol || 0).toLocaleString()}</span></span>
+                <span><span class="opt-exp-stat-lbl">PUT VOL:</span><span class="opt-exp-stat-val vol">${Number(pVol || 0).toLocaleString()}</span></span>
+                <span><span class="opt-exp-stat-lbl">PUT OI:</span><span class="opt-exp-stat-val">${Number(pOi || 0).toLocaleString()}</span></span>
+                ${ivChip}
+              </span>
+            </div>
+          </td>
+        </tr>
+      `);
+
+      if (!isOpen) continue;
+
+      if (isLoading && !chain) {
+        rowsHtml.push(`<tr class="opt-loading-row"><td colspan="${totalCols}" class="mono">Loading ${escHtml(optChainSymbol)} ${escHtml(exp)} strikes &amp; greeks...</td></tr>`);
+        continue;
+      }
+
+      const rawStrikes = chain?.strikes || [];
+      const visibleStrikes = filterStrikesAroundSpot(rawStrikes, spot);
+      if (visibleStrikes.length === 0) {
+        rowsHtml.push(`<tr class="opt-loading-row"><td colspan="${totalCols}" class="mono">No strikes available for ${escHtml(exp)}</td></tr>`);
+        continue;
+      }
+
+      // Compute dynamic volume heat threshold for this expiry
+      let maxVol = 0;
+      for (const s of visibleStrikes) {
+        if ((s.call?.volume || 0) > maxVol) maxVol = s.call.volume;
+        if ((s.put?.volume || 0) > maxVol) maxVol = s.put.volume;
+      }
+      const hotThreshold = Math.max(50, Math.round(maxVol * 0.45));
+      const shortExp = fmtOptExpLabel(exp, { uppercase: false, alwaysYear: false });
+
+      // Find index of ATM spot divider (last strike <= spot)
+      let atmAfterIdx = -1;
+      if (spot !== null && Number.isFinite(spot)) {
+        for (let i = 0; i < visibleStrikes.length - 1; i++) {
+          if (visibleStrikes[i].strike <= spot && visibleStrikes[i + 1].strike > spot) {
+            atmAfterIdx = i;
+            break;
+          }
+        }
+      }
+
+      for (let i = 0; i < visibleStrikes.length; i++) {
+        const s = visibleStrikes[i];
+        const callItm = spot !== null && s.strike < spot;
+        const putItm = spot !== null && s.strike > spot;
+        const isAtmClose = spot !== null && Math.abs(s.strike - spot) <= (spot * 0.015);
+        const strikeTxt = `${optChainSymbol} ${shortExp} ${Number(s.strike).toFixed(2)}`;
+        const rowCls = [
+          'opt-strike-row',
+          isAtmClose ? 'opt-atm-row' : '',
+          i === atmAfterIdx ? 'opt-atm-after' : ''
+        ].filter(Boolean).join(' ');
+
+        const callOsi = s.call?.optionSymbol || buildOsiFallback(optChainSymbol, exp, 'C', s.strike);
+        const putOsi = s.put?.optionSymbol || buildOsiFallback(optChainSymbol, exp, 'P', s.strike);
+        const cCells = callCols.map(c => formatOptCell(c.key, s.call, {
+          isItm: callItm,
+          hotThreshold,
+          optionSymbol: callOsi,
+          contractLabel: `${strikeTxt} C`
+        })).join('');
+        const pCells = putCols.map(c => formatOptCell(c.key, s.put, {
+          isItm: putItm,
+          hotThreshold,
+          optionSymbol: putOsi,
+          contractLabel: `${strikeTxt} P`
+        })).join('');
+        rowsHtml.push(`<tr class="${rowCls}">${cCells}<td class="opt-strike-cell">${escHtml(strikeTxt)}</td>${pCells}</tr>`);
+      }
+    }
+
+    els.optTbody.innerHTML = rowsHtml.join('');
+    renderOptTermRibbon();
+    updateOptSpotBar();
+  }
+
+  async function loadExpiryChain(expiry, { forceRefresh = false } = {}) {
+    if (!optChainSymbol || !expiry) return;
+    const targetSym = optChainSymbol;
+    if (!forceRefresh && optLoadedChains.has(expiry)) {
+      renderOptTableBody();
+      return;
+    }
+    optLoadingExpiries.add(expiry);
+    renderOptTableBody();
+
+    try {
+      const qs = `expiry=${encodeURIComponent(expiry)}${forceRefresh ? '&refresh=1' : ''}`;
+      const res = await fetch(`/api/options/chain/${encodeURIComponent(targetSym)}?${qs}`);
+      const json = await res.json();
+      if (targetSym !== optChainSymbol) return;
+      if (res.ok && json.ok) {
+        optLoadedChains.set(expiry, json);
+        if (Number.isFinite(Number(json.spot))) {
+          livePrices[targetSym] = Number(json.spot);
+        }
+      }
+    } catch (err) {
+      console.warn(`Chain load failed for ${targetSym} ${expiry}:`, err.message);
+    } finally {
+      optLoadingExpiries.delete(expiry);
+      if (targetSym === optChainSymbol) {
+        renderOptTableBody();
+      }
+    }
+  }
+
+  async function toggleOptExpiry(expiry, { scrollIntoView = false } = {}) {
+    if (!expiry) return;
+    if (optExpandedExpiries.has(expiry)) {
+      optExpandedExpiries.delete(expiry);
+      renderOptTableBody();
+      return;
+    }
+    optExpandedExpiries.add(expiry);
+    await loadExpiryChain(expiry);
+    if (scrollIntoView) {
+      const row = els.optTbody?.querySelector(`tr.opt-exp-row[data-opt-exp="${CSS.escape(expiry)}"]`);
+      if (row) row.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  async function loadOptionsSymbol(rawSymbol, { forceRefresh = false } = {}) {
+    const sym = sanitizeSymbol(rawSymbol);
+    if (!sym) return;
+    const seq = ++optReqSeq;
+    const symChanged = sym !== optChainSymbol;
+    optChainSymbol = sym;
+    if (symChanged) {
+      optExpiries = [];
+      optExpandedExpiries.clear();
+      optLoadedChains.clear();
+      optLoadingExpiries.clear();
+    }
+    if (els.optLoadingBadge) els.optLoadingBadge.classList.remove('hidden');
+    renderOptTableHeader();
+    updateOptSpotBar();
+
+    // Ensure Quote Box is synced with the symbol too
+    if (quoteBoxSymbol !== sym) {
+      loadQuoteBox(sym, { silent: true });
+    }
+
+    try {
+      const qs = forceRefresh ? '?refresh=1' : '';
+      const res = await fetch(`/api/options/expiries/${encodeURIComponent(sym)}${qs}`);
+      const json = await res.json();
+      if (seq !== optReqSeq) return;
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || `No options chains found for ${sym}`);
+      }
+      optExpiries = Array.isArray(json.expiries) ? json.expiries : [];
+      if (Number.isFinite(Number(json.spot))) {
+        livePrices[sym] = Number(json.spot);
+      }
+
+      if (optExpiries.length > 0 && optExpandedExpiries.size === 0) {
+        // Automatically open the nearest expiration like LiveVol
+        const firstExp = optExpiries[0].expiry;
+        optExpandedExpiries.add(firstExp);
+        renderOptTableBody();
+        await loadExpiryChain(firstExp, { forceRefresh });
+      } else if (forceRefresh && optExpandedExpiries.size > 0) {
+        renderOptTableBody();
+        for (const exp of Array.from(optExpandedExpiries)) {
+          if (seq !== optReqSeq) return;
+          await loadExpiryChain(exp, { forceRefresh: true });
+        }
+      } else {
+        renderOptTableBody();
+      }
+    } catch (err) {
+      if (seq !== optReqSeq) return;
+      showToast(err.message || `Could not load options for ${sym}`);
+      renderOptTableBody();
+    } finally {
+      if (seq === optReqSeq && els.optLoadingBadge) {
+        els.optLoadingBadge.classList.add('hidden');
+      }
+    }
+  }
+
+  let optColEditSide = 'call'; // 'call' | 'put'
+
+  function renderOptColumnsChecklist() {
+    if (!els.optColsChecklist) return;
+    const isCall = optColEditSide !== 'put';
+    const pfx = isCall ? 'c' : 'p';
+    const sideKeys = isCall
+      ? ((Array.isArray(prefs.optCallCols) && prefs.optCallCols.length > 0) ? prefs.optCallCols : DEFAULT_OPT_CALL_COLS)
+      : ((Array.isArray(prefs.optPutCols) && prefs.optPutCols.length > 0) ? prefs.optPutCols : DEFAULT_OPT_PUT_COLS);
+    const activeKeys = sideKeys.filter(k => OPT_COL_MAP.has(k));
+    const activeSet = new Set(activeKeys);
+    const q = optColSearchQuery.trim().toLowerCase();
+
+    if (els.optColTabCalls) els.optColTabCalls.classList.toggle('active', isCall);
+    if (els.optColTabPuts) els.optColTabPuts.classList.toggle('active', !isCall);
+    if (els.optColsActiveCount) {
+      els.optColsActiveCount.textContent = `${activeKeys.length} / ${OPT_CHAIN_COLUMNS.length} ${isCall ? 'Call' : 'Put'} cols active`;
+    }
+
+    const matches = (col) => !q
+      || `${pfx}${col.label}`.toLowerCase().includes(q)
+      || col.label.toLowerCase().includes(q)
+      || col.key.toLowerCase().includes(q)
+      || col.group.toLowerCase().includes(q);
+
+    const activeCols = activeKeys.map(k => OPT_COL_MAP.get(k)).filter(c => c && matches(c));
+    const inactiveCols = OPT_CHAIN_COLUMNS.filter(c => !activeSet.has(c.key) && matches(c));
+
+    if (activeCols.length === 0 && inactiveCols.length === 0) {
+      els.optColsChecklist.innerHTML = `<div style="padding:14px 6px; text-align:center; color:var(--text-muted);">No matching columns</div>`;
+      return;
+    }
+
+    let html = '';
+    if (activeCols.length > 0) {
+      html += activeCols.map(col => buildDragBarRowHtml({
+        key: col.key,
+        label: `${pfx}${col.label}`,
+        checked: true,
+        dataAttr: 'data-opt-col-key',
+        title: `Drag ≡ up/down to reorder ${pfx}${col.label}`
+      })).join('');
+    }
+    if (inactiveCols.length > 0) {
+      html += `<div class="col-drag-section-lbl">Available (${inactiveCols.length})</div>`;
+      html += inactiveCols.map(col => buildDragBarRowHtml({
+        key: col.key,
+        label: `${pfx}${col.label}`,
+        checked: false,
+        dataAttr: 'data-opt-col-key',
+        title: `Click to show ${pfx}${col.label}`
+      })).join('');
+    }
+    els.optColsChecklist.innerHTML = html;
+  }
+
+  function exportOptionsCsv() {
+    const openExps = getFilteredOptExpiries().filter(e => optExpandedExpiries.has(e.expiry) && optLoadedChains.has(e.expiry));
+    if (openExps.length === 0) {
+      showToast('Expand at least one expiration series before exporting');
+      return;
+    }
+    const callCols = getOptCallCols();
+    const putCols = getOptPutCols();
+    const headers = ['SYMBOL', 'EXPIRY', 'DTE', ...callCols.map(c => `c${c.label}`), 'STRIKE', ...putCols.map(c => `p${c.label}`)];
+    const lines = [headers.map(h => `"${h}"`).join(',')];
+    for (const e of openExps) {
+      const chain = optLoadedChains.get(e.expiry);
+      for (const s of (chain?.strikes || [])) {
+        const vals = [
+          optChainSymbol,
+          e.expiry,
+          e.dte,
+          ...callCols.map(c => s.call?.[c.key] ?? ''),
+          s.strike,
+          ...putCols.map(c => s.put?.[c.key] ?? '')
+        ];
+        lines.push(vals.map(v => {
+          const str = String(v);
+          return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+        }).join(','));
+      }
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${optChainSymbol}_options_chain_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${openExps.length} expiration${openExps.length === 1 ? '' : 's'} for ${optChainSymbol}`);
   }
 
   // Trade Detail & Quick Symbol Override Modal
@@ -1305,6 +3806,11 @@
     const passes = metricVal >= rule.threshold;
     const g = p.greeks || {};
     const fmtG = (v, d = 3) => (v !== null && v !== undefined) ? Number(v).toFixed(d) : '—';
+    const theoVal = p.theo ?? g.theo;
+    const edge = (theoVal !== null && theoVal !== undefined && p.price !== null && p.price !== undefined)
+      ? Number((theoVal - p.price).toFixed(2))
+      : null;
+    const edgeStr = edge !== null ? ` (Edge: ${edge >= 0 ? '+' : ''}${edge.toFixed(2)})` : '';
 
     els.detailTitle.textContent = p.optionLabel || `${p.symbol} ${p.expiry} ${p.strike} ${p.type[0]}`;
     els.detailSub.textContent = `${p.dateStr || ''} ${p.timeStr} · ${p.optionChain || ''} · ${p.exchange} · ${p.condition || p.exec} · ${p.side}`;
@@ -1325,7 +3831,7 @@
 
       <div class="grid-2">
         <div class="stat-cell"><div class="stat-cell-label">Qty / Premium</div><div class="stat-cell-val mono">${p.size.toLocaleString()} · ${fmtPremium(p.premium)}</div></div>
-        <div class="stat-cell"><div class="stat-cell-label">Price / Theo</div><div class="stat-cell-val mono">$${Number(p.price).toFixed(2)} / ${g.theo !== null && g.theo !== undefined ? `$${Number(g.theo).toFixed(2)}` : '—'}</div></div>
+        <div class="stat-cell"><div class="stat-cell-label">Price / Theo (UW Model)</div><div class="stat-cell-val mono">$${Number(p.price).toFixed(2)} / ${theoVal !== null && theoVal !== undefined ? `$${Number(theoVal).toFixed(2)}${edgeStr}` : '—'}</div></div>
         <div class="stat-cell"><div class="stat-cell-label">NBBO / EWMA</div><div class="stat-cell-val mono">${p.bid !== null && p.ask !== null ? `${Number(p.bid).toFixed(2)} x ${Number(p.ask).toFixed(2)}` : '—'}${p.ewmaBid !== null && p.ewmaBid !== undefined ? ` (EWMA ${Number(p.ewmaBid).toFixed(2)}×${Number(p.ewmaAsk).toFixed(2)})` : ''}</div></div>
         <div class="stat-cell"><div class="stat-cell-label">Underlying / % OTM / IV</div><div class="stat-cell-val mono">${p.spot !== null ? Number(p.spot).toFixed(2) : '—'} · ${p.otmPct !== null && p.otmPct !== undefined ? `${p.otmPct}%` : '—'} · ${p.ivPct !== null ? `${Number(p.ivPct).toFixed(2)}%` : '—'}</div></div>
         <div class="stat-cell"><div class="stat-cell-label">Vol / OI · Trades</div><div class="stat-cell-val mono">${p.dailyVol.toLocaleString()} / ${p.oi.toLocaleString()} (${p.volOiRatio ?? 0}x) · ${p.tradeCount ?? 1}</div></div>
@@ -1372,6 +3878,11 @@
   function cellPlainValue(colKey, p, ev) {
     switch (colKey) {
       case 'time': return p.timeStr ?? '';
+      case 'rh': {
+        const rh = p.rh || rhTradeMap.get(p.id);
+        if (!rh) return '';
+        return rh.rhType === 'ascending' ? 'RHA' : rh.rhType === 'descending' ? 'RHD' : 'RH';
+      }
       case 'date': return p.dateStr ?? '';
       case 'symbol': return p.symbol ?? '';
       case 'option': return p.optionLabel || p.optionChain || '';
@@ -1385,7 +3896,7 @@
       case 'premium': return p.premium ?? '';
       case 'side': return p.side ?? '';
       case 'exec': return p.exec ?? '';
-      case 'theo': return p.greeks?.theo ?? '';
+      case 'theo': return (p.theo ?? p.greeks?.theo) ?? '';
       case 'market': return (p.bid !== null && p.ask !== null) ? `${p.bid} x ${p.ask}` : '';
       case 'bid': return p.bid ?? '';
       case 'ask': return p.ask ?? '';
@@ -1444,7 +3955,8 @@
   function exportVisibleCsv() {
     const { matched } = getFilteredRows();
     const rows = Number(prefs.maxRows) > 0 ? matched.slice(0, Number(prefs.maxRows)) : matched;
-    const visCols = ALL_COLUMNS.filter(c => prefs.visibleCols.includes(c.key));
+    const colMap = new Map(ALL_COLUMNS.map(c => [c.key, c]));
+    const visCols = prefs.visibleCols.map(k => colMap.get(k)).filter(Boolean);
     const header = visCols.map(c => `"${c.label.replace(/"/g, '""')}"`);
     const lines = [header.join(',')];
     for (const { p, ev } of rows) {
@@ -1591,12 +4103,25 @@
       index: idx
     };
     list.splice(idx, 1);
-    updateActiveWatchlistSymbols(list, true);
-    renderToolbar();
-    renderTableHeader();
-    renderDock();
-    renderTapeFull();
-    showToast(`Removed ${sym} from ${getWatchlistDisplayName(getActiveWatchlist())}`, true);
+    if (isSymbolScope() && sanitizeSymbol(serverConfig.focusedSymbol) === sym) {
+      serverConfig.scope = 'watchlist';
+      const active = getActiveWatchlist();
+      const nextLists = getWatchlists().map(w => w.id === active.id ? { ...w, symbols: list } : w);
+      serverConfig.watchlists = nextLists;
+      serverConfig.portfolio = list;
+      persistServerConfig({ scope: 'watchlist', watchlists: nextLists, activeWatchlistId: active.id, portfolio: list }, true);
+      renderToolbar();
+      renderTableHeader();
+      renderDock();
+      renderTapeFull();
+    } else {
+      updateActiveWatchlistSymbols(list, true);
+      renderToolbar();
+      renderTableHeader();
+      renderDock();
+      renderTapeFull();
+    }
+    showToast(`Deleted ${sym} from ${getWatchlistDisplayName(getActiveWatchlist())}`, true);
   }
 
   function handleUndo() {
@@ -1649,24 +4174,39 @@
       showToast('Enter your Unusual Whales API token to backfill the last hour of trades');
       return;
     }
+    const emptyBtn = document.getElementById('btn-empty-backfill');
     els.btnBackfill.disabled = true;
     els.btnBackfill.textContent = '↻ Loading 1h...';
+    if (emptyBtn) {
+      emptyBtn.disabled = true;
+      emptyBtn.textContent = '↻ Loading 1h...';
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+
     try {
       const symbols = isSymbolScope() && serverConfig.focusedSymbol ? [serverConfig.focusedSymbol] : undefined;
       const res = await fetch('/api/backfill', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'day-trades', symbols })
+        body: JSON.stringify({ source: 'day-trades', symbols }),
+        signal: controller.signal
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Backfill failed');
       await loadInitialStateFromHttp();
       showToast(`Backfilled ${data.added.toLocaleString()} new prints (${data.fetched.toLocaleString()} scanned from the last hour)`);
     } catch (err) {
-      showToast(err.message);
+      showToast(err.name === 'AbortError' ? 'Backfill request timed out — please try again.' : err.message);
     } finally {
+      clearTimeout(timeoutId);
       els.btnBackfill.disabled = false;
       els.btnBackfill.textContent = '↻ Backfill 1h';
+      if (emptyBtn) {
+        emptyBtn.disabled = false;
+        emptyBtn.textContent = '↻ Backfill REST';
+      }
     }
   }
 
@@ -1674,25 +4214,60 @@
   async function loadInitialStateFromHttp() {
     if (isFetchingHttpState) return;
     isFetchingHttpState = true;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
+
     try {
-      const res = await fetch('/api/state', { cache: 'no-store' });
+      const res = await fetch('/api/state', { cache: 'no-store', signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (data.config) serverConfig = data.config;
+      if (data.config) {
+        serverConfig = data.config;
+        backupWatchlistsToStorage();
+        syncCustomScansFromServer(data.config);
+      } else {
+        const backup = getStorageWatchlistsBackup();
+        if (backup && Array.isArray(backup.portfolio) && backup.portfolio.length > 0) {
+          serverConfig = { ...serverConfig, ...backup };
+          persistServerConfig(backup, true);
+        }
+      }
       if (data.status) uwStatus = data.status;
       if (data.prices) Object.assign(livePrices, data.prices);
+      if (data.symbolStats) {
+        serverSymbolStats = data.symbolStats;
+        symbolStatsCache.valid = false;
+      }
       if (Array.isArray(data.prints) && data.prints.length > 0) {
         mergePrintsFromBatch(data.prints);
+      }
+      if (Array.isArray(data.alerts) && data.alerts.length > 0) {
+        ingestAlerts(data.alerts);
       }
       renderStatus();
       renderToolbar();
       renderTableHeader();
       renderDock();
       renderTapeFull(true);
+      renderRhTable();
+      ensureInitialQuoteBox();
     } catch (err) {
       console.warn('HTTP state fetch failed:', err.message);
     } finally {
+      clearTimeout(timeoutId);
       isFetchingHttpState = false;
+    }
+  }
+
+  function syncCustomScansFromServer(cfg) {
+    if (!cfg || typeof cfg !== 'object') return;
+    if (Array.isArray(cfg.customScans) && cfg.customScans.length > 0) {
+      prefs.customScans = cfg.customScans;
+      savePrefs();
+      renderScanSidebar();
+      if (activeView === 'scanner') runActiveScan();
+    } else if (Array.isArray(prefs.customScans) && prefs.customScans.length > 0) {
+      persistServerConfig({ customScans: prefs.customScans }, true);
     }
   }
 
@@ -1715,61 +4290,171 @@
     els.testPreview.innerHTML = `<strong class="mono">${escHtml(sym)}</strong> · Active threshold: <strong class="mono">≥ ${r.threshold}</strong> (${r.isOverride ? 'override' : 'default'}) → <strong style="color:${pass ? 'var(--green-tape)' : 'var(--red-tape)'};">${pass ? 'PASSES' : 'FILTERED'}</strong>`;
   }
 
-  // Local WebSocket Connection
+  // Live Feed Stream Connection (WebSocket with automatic HTTP Delta Fallback)
+  let lastLiveMsgTs = Date.now();
+  let isPollingDelta = false;
+  let wsConnected = false;
+  let wsInitReceived = false;
+
+  async function pollDelta() {
+    if (isPollingDelta || serverConfig.feedPaused) return;
+    if (wsConnected && (Date.now() - lastLiveMsgTs < 25000)) return;
+    isPollingDelta = true;
+    try {
+      const newestTs = rawPrints[0]?.timestamp || 0;
+      const res = await fetch(`/api/poll?since=${newestTs}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.status) { uwStatus = data.status; renderStatus(); }
+      if (data.prices) { Object.assign(livePrices, data.prices); updateDockLiveNumbers(); }
+      if (Array.isArray(data.alerts) && data.alerts.length > 0) {
+        ingestAlerts(data.alerts);
+      }
+      if (Array.isArray(data.prints) && data.prints.length > 0) {
+        ingestBatch(data.prints);
+      }
+      lastLiveMsgTs = Date.now();
+    } catch {
+      // Quiet fallback
+    } finally {
+      isPollingDelta = false;
+    }
+  }
+
+  // Fallback delta poller: polls delta every 30 seconds only if WebSocket is disconnected or quiet
+  setInterval(pollDelta, 30000);
+
   function connectStream() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const sock = new WebSocket(`${proto}//${location.host}/stream`);
 
+    sock.onopen = () => {
+      wsConnected = true;
+      lastLiveMsgTs = Date.now();
+    };
+
     sock.onmessage = (ev) => {
+      lastLiveMsgTs = Date.now();
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
 
-      if (msg.type === 'init') {
-        serverConfig = msg.config;
-        uwStatus = msg.status;
-        livePrices = { ...livePrices, ...(msg.prices || {}) };
-        resetRawPrintsFromInit(msg.prints);
-        renderStatus();
-        renderToolbar();
-        renderTableHeader();
-        renderDock();
-        renderTapeFull(true);
-      } else if (msg.type === 'config') {
-        serverConfig = msg.config;
-        if (msg.status) uwStatus = msg.status;
-        renderStatus();
-        renderToolbar();
-        renderTableHeader();
-        renderDock();
-        renderTapeFull(true);
-      } else if (msg.type === 'status') {
-        uwStatus = msg.status;
-        renderStatus();
-      } else if (msg.type === 'prints') {
-        ingestBatch(msg.prints);
-      } else if (msg.type === 'prices') {
-        Object.assign(livePrices, msg.prices || {});
-        updateDockLiveNumbers();
-      } else if (msg.type === 'clear') {
-        rawPrints = [];
-        seenClientIds.clear();
-        pausedQueue = [];
-        els.queuedCount.classList.add('hidden');
-        renderTapeFull(true);
+      try {
+        if (msg.type === 'init') {
+          wsInitReceived = true;
+          serverConfig = msg.config;
+          syncCustomScansFromServer(msg.config);
+          uwStatus = msg.status;
+          livePrices = { ...livePrices, ...(msg.prices || {}) };
+          if (msg.symbolStats) {
+            serverSymbolStats = msg.symbolStats;
+            symbolStatsCache.valid = false;
+          }
+          if (Array.isArray(msg.news)) {
+            seedLiveNews(msg.news);
+          }
+          resetRawPrintsFromInit(msg.prints);
+          if (Array.isArray(msg.alerts)) {
+            ingestAlerts(msg.alerts);
+          }
+          renderStatus();
+          renderToolbar();
+          renderTableHeader();
+          renderDock();
+          renderTapeFull(true);
+          renderRhTable();
+          updateNewsLivePill();
+          ensureInitialQuoteBox();
+        } else if (msg.type === 'alert') {
+          ingestAlert(msg.alert, msg.matchedTradeIds);
+        } else if (msg.type === 'news') {
+          ingestNewsItem(msg.item);
+        } else if (msg.type === 'config') {
+          serverConfig = msg.config;
+          syncCustomScansFromServer(msg.config);
+          if (msg.status) uwStatus = msg.status;
+          renderStatus();
+          renderToolbar();
+          renderTableHeader();
+          renderDock();
+          renderTapeFull(true);
+          if (activeView === 'news' && newsScope === 'portfolio') {
+            loadNewsFeed(false);
+          }
+        } else if (msg.type === 'feed_paused') {
+          serverConfig.feedPaused = msg.paused;
+          if (msg.status) uwStatus = msg.status;
+          renderStatus();
+          updateNewsLivePill();
+          showToast(msg.paused ? 'API Data Feed PAUSED' : 'API Data Feed RESUMED');
+        } else if (msg.type === 'status') {
+          uwStatus = msg.status;
+          renderStatus();
+          updateNewsLivePill();
+        } else if (msg.type === 'prints') {
+          ingestBatch(msg.prints);
+        } else if (msg.type === 'prices') {
+          Object.assign(livePrices, msg.prices || {});
+          scheduleDockLiveUpdate();
+        } else if (msg.type === 'clear') {
+          rawPrints = [];
+          seenClientIds.clear();
+          pausedQueue = [];
+          els.queuedCount.classList.add('hidden');
+          renderTapeFull(true);
+        }
+      } catch (err) {
+        console.error('Error handling WebSocket message:', err);
       }
     };
 
-    sock.onclose = () => setTimeout(connectStream, 2000);
+    sock.onerror = () => {
+      pollDelta();
+    };
+
+    sock.onclose = () => {
+      wsConnected = false;
+      pollDelta();
+      setTimeout(connectStream, 2000);
+    };
   }
 
   // Event Listeners
-  els.tabTape.addEventListener('click', () => setDockOpen(false));
+  els.tabTape.addEventListener('click', () => switchView('tape'));
+  if (els.tabTs) els.tabTs.addEventListener('click', () => switchView('ts'));
+  els.tabRh.addEventListener('click', () => switchView('rh'));
+  if (els.tabOptions) els.tabOptions.addEventListener('click', () => switchView('options'));
+  if (els.tabVolChart) els.tabVolChart.addEventListener('click', () => switchView('vol-chart'));
+  if (els.tabScanner) els.tabScanner.addEventListener('click', () => switchView('scanner'));
+  if (els.tabNews) els.tabNews.addEventListener('click', () => switchView('news'));
+  if (els.tabFundamentals) els.tabFundamentals.addEventListener('click', () => switchView('fundamentals'));
   els.tabWatchlist.addEventListener('click', () => setDockOpen(!prefs.dockOpen));
   els.btnHideDock.addEventListener('click', () => setDockOpen(false));
 
   els.btnBackfill.addEventListener('click', triggerBackfill);
   $('btn-empty-backfill').addEventListener('click', triggerBackfill);
   els.btnStatus.addEventListener('click', openUwModal);
+
+  els.btnFeedPause.addEventListener('click', async () => {
+    const isCurrentlyPaused = Boolean(serverConfig.feedPaused || uwStatus.status === 'paused');
+    const nextPaused = !isCurrentlyPaused;
+    serverConfig.feedPaused = nextPaused;
+    updatePauseButton();
+    renderStatus();
+    try {
+      const endpoint = nextPaused ? '/api/feed/pause' : '/api/feed/resume';
+      const res = await fetch(endpoint, { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.status) uwStatus = data.status;
+        serverConfig.feedPaused = data.paused;
+        updatePauseButton();
+        renderStatus();
+        showToast(nextPaused ? 'API Data Feed PAUSED — stopped receiving data' : 'API Data Feed RESUMED — streaming live data');
+      }
+    } catch (err) {
+      showToast(`Feed error: ${err.message}`);
+    }
+  });
   els.btnErrSettings.addEventListener('click', openUwModal);
   els.btnErrRest.addEventListener('click', () => {
     persistServerConfig({ mode: 'rest' }, true);
@@ -1777,10 +4462,13 @@
   });
 
   els.btnSound.addEventListener('click', () => {
-    prefs.soundEnabled = !prefs.soundEnabled;
+    prefs.rhSoundEnabled = !prefs.rhSoundEnabled;
+    prefs.soundEnabled = false;
     savePrefs();
     renderToolbar();
-    if (prefs.soundEnabled) playChime('ASK');
+    updateRhSoundButton();
+    if (prefs.rhSoundEnabled) playRhAlertSound('ascending');
+    showToast(prefs.rhSoundEnabled ? 'Repeated hits alert sound: ON' : 'Repeated hits alert sound: MUTED');
   });
 
   // COLUMNS Popover (all UW real-time option trade fields)
@@ -1794,7 +4482,7 @@
       renderColumnsChecklist();
       const rect = els.btnColumns.getBoundingClientRect();
       els.popColumns.style.top = `${rect.bottom + 4}px`;
-      els.popColumns.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 572))}px`;
+      els.popColumns.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 284))}px`;
       els.popColumns.classList.remove('hidden');
     }
   });
@@ -1826,11 +4514,17 @@
     const chk = e.target.closest('[data-col-key]');
     if (!chk) return;
     const key = chk.dataset.colKey;
-    const set = new Set(prefs.visibleCols);
-    if (chk.checked) set.add(key);
-    else if (set.size > 3) set.delete(key);
-    else { chk.checked = true; return; }
-    prefs.visibleCols = ALL_COLUMNS.map(c => c.key).filter(k => set.has(k));
+    const cur = [...prefs.visibleCols];
+    if (chk.checked) {
+      if (!cur.includes(key)) cur.push(key);
+    } else if (cur.length > 3) {
+      const idx = cur.indexOf(key);
+      if (idx !== -1) cur.splice(idx, 1);
+    } else {
+      chk.checked = true;
+      return;
+    }
+    prefs.visibleCols = cur;
     savePrefs();
     els.columnsActiveCount.textContent = `${prefs.visibleCols.length} / ${ALL_COLUMNS.length} fields visible`;
     renderToolbar();
@@ -1867,9 +4561,7 @@
     showToast(`Displaying watchlist: ${getWatchlistDisplayName(targetWl)}`);
   });
 
-  // Name Current Watchlist & Create New Watchlist Controls (Top Toolbar + Left Dock + Modal)
-  els.btnTbNameWl.addEventListener('click', () => openWatchlistModal('rename'));
-  els.btnTbNewWl.addEventListener('click', () => openWatchlistModal('new'));
+  // Name Current Watchlist & Create New Watchlist Controls (Left Dock + Modal)
   els.btnWlNew.addEventListener('click', () => openWatchlistModal('new'));
 
   els.dockNameForm.addEventListener('submit', (e) => {
@@ -2065,21 +4757,7 @@
     setDockOpen(true);
   });
 
-  document.querySelectorAll('.type-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      prefs.type = btn.dataset.type;
-      savePrefs();
-      renderToolbar();
-      renderTapeFull();
-    });
-  });
 
-  els.btnSweeps.addEventListener('click', () => {
-    prefs.sweepsOnly = !prefs.sweepsOnly;
-    savePrefs();
-    renderToolbar();
-    renderTapeFull();
-  });
 
   els.btnDimmed.addEventListener('click', () => {
     prefs.showDimmed = !prefs.showDimmed;
@@ -2088,11 +4766,34 @@
     renderTapeFull();
   });
 
+  els.btnRhOnly.addEventListener('click', () => {
+    prefs.rhOnly = !prefs.rhOnly;
+    savePrefs();
+    renderToolbar();
+    renderTapeFull(true);
+    showToast(prefs.rhOnly ? 'Filtering tape to Repeated Hits trades only' : 'Showing all trades');
+  });
+
+  function handleExplicitSaveWatchlist() {
+    backupWatchlistsToStorage();
+    persistServerConfig({
+      watchlists: serverConfig.watchlists,
+      activeWatchlistId: serverConfig.activeWatchlistId,
+      portfolio: serverConfig.portfolio,
+      defaultVolume: serverConfig.defaultVolume,
+      volumeBasis: serverConfig.volumeBasis
+    }, true);
+    const count = (serverConfig.portfolio || []).length;
+    showToast(`✓ Watchlist (${count} symbols) permanently saved to disk and browser!`);
+  }
+  els.btnWlSave?.addEventListener('click', handleExplicitSaveWatchlist);
+
   function resetTapeFilters() {
     prefs.symbolSearch = '';
     prefs.type = 'ALL';
     prefs.sweepsOnly = false;
     prefs.showDimmed = false;
+    prefs.rhOnly = false;
     savePrefs();
     switchToWatchlistScope();
   }
@@ -2122,6 +4823,60 @@
   });
   els.btnExportCsv.addEventListener('click', exportVisibleCsv);
 
+  // Repeated Hits Pane Controls
+  els.btnRhSound?.addEventListener('click', () => {
+    prefs.rhSoundEnabled = !prefs.rhSoundEnabled;
+    savePrefs();
+    updateRhSoundButton();
+    if (prefs.rhSoundEnabled) playRhAlertSound('ascending');
+  });
+
+  els.rhThresholdInput?.addEventListener('input', (e) => {
+    const val = Math.max(0, Number(e.target.value) || 0);
+    prefs.rhThreshold = val;
+    savePrefs();
+  });
+
+  els.btnClearRh?.addEventListener('click', () => {
+    rawAlerts = [];
+    rhTradeMap.clear();
+    updateRhTabBadge();
+    renderRhTable();
+    renderTapeFull(false);
+    showToast('Cleared Repeated Hits alerts');
+  });
+
+  els.btnExportRhCsv?.addEventListener('click', exportRhToCsv);
+
+  els.rhThead?.addEventListener('click', (e) => {
+    const th = e.target.closest('th[data-sort]');
+    if (!th) return;
+    const key = th.dataset.sort;
+    if (rhSortCol === key) rhSortDir = rhSortDir === 'desc' ? 'asc' : 'desc';
+    else { rhSortCol = key; rhSortDir = 'desc'; }
+    renderRhTable();
+  });
+
+  els.rhTbody?.addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-symbol]');
+    if (!tr) return;
+    const sym = tr.getAttribute('data-symbol');
+    if (!sym) return;
+    switchView('tape');
+    if (isSymbolScope()) {
+      serverConfig.focusedSymbol = sym;
+      els.symbolFocusInput.value = sym;
+      renderToolbar();
+      renderTapeFull(true);
+    } else {
+      prefs.symbolSearch = sym;
+      els.tapeSearch.value = sym;
+      renderToolbar();
+      renderTapeFull(true);
+    }
+    showToast(`Filtering tape for ${sym} repeated hits`);
+  });
+
   // Table Sorting & Funnel Clicks
   els.tapeThead.addEventListener('click', (e) => {
     const funnel = e.target.closest('[data-funnel]');
@@ -2144,6 +4899,26 @@
     const tr = e.target.closest('tr[data-print-id]');
     if (tr) openDetail(tr.dataset.printId);
   });
+
+  // Left Dock Header Sorting (Click or Double-Click to Sort High-to-Low / Low-to-High or Alphabetical)
+  const dockHeadEl = document.querySelector('.dock-col-head');
+  if (dockHeadEl) {
+    const handleDockSort = (e) => {
+      const th = e.target.closest('[data-dock-sort]');
+      if (!th) return;
+      e.preventDefault();
+      const col = th.dataset.dockSort;
+      if (dockSortCol === col) {
+        dockSortDir = dockSortDir === 'desc' ? 'asc' : 'desc';
+      } else {
+        dockSortCol = col;
+        dockSortDir = col === 'symbol' ? 'asc' : 'desc';
+      }
+      renderDock();
+    };
+    dockHeadEl.addEventListener('click', handleDockSort);
+    dockHeadEl.addEventListener('dblclick', handleDockSort);
+  }
 
   // Left Dock Symbol Events
   els.addSymForm.addEventListener('submit', (e) => {
@@ -2174,6 +4949,27 @@
     const sel = e.target.closest('[data-select-sym]');
     if (sel) {
       const sym = sel.dataset.selectSym;
+      loadQuoteBox(sym, { silent: true });
+      if (activeView === 'options') {
+        loadOptionsSymbol(sym);
+        return;
+      }
+      if (activeView === 'vol-chart') {
+        loadVolChart(sym);
+        return;
+      }
+      if (activeView === 'ts') {
+        loadTimeAndSales(sym);
+        return;
+      }
+      if (activeView === 'news') {
+        openNewsForSymbol(sym);
+        return;
+      }
+      if (activeView === 'fundamentals') {
+        loadFundamentals(sym);
+        return;
+      }
       if (isSymbolScope() && sanitizeSymbol(serverConfig.focusedSymbol) === sym) {
         switchToWatchlistScope();
       } else {
@@ -2182,16 +4978,820 @@
     }
   });
 
-  els.dockList.addEventListener('change', (e) => {
-    const tog = e.target.closest('[data-toggle-sym]');
-    if (!tog) return;
-    const sym = tog.dataset.toggleSym;
-    const next = (serverConfig.portfolio || []).map(p => p.symbol === sym ? { ...p, enabled: tog.checked } : p);
-    updateActiveWatchlistSymbols(next, true);
-    renderToolbar();
-    renderDock();
-    renderTapeFull();
+  function ensureInitialQuoteBox() {
+    if (quoteBoxSymbol) return;
+    const target = sanitizeSymbol(prefs.quoteBoxSymbol)
+      || sanitizeSymbol(serverConfig.focusedSymbol)
+      || serverConfig.portfolio?.[0]?.symbol
+      || '';
+    if (target) {
+      loadQuoteBox(target, { silent: true });
+    }
+  }
+
+  // Quote Box Event Listeners
+  if (els.qbForm) {
+    els.qbForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const sym = sanitizeSymbol(els.qbInput?.value || '');
+      if (!sym) return;
+      if (prefs.quoteBoxCollapsed) setQuoteBoxCollapsed(false);
+      loadQuoteBox(sym, { forceRefresh: false });
+      if (activeView === 'options') {
+        loadOptionsSymbol(sym);
+      } else if (activeView === 'vol-chart') {
+        loadVolChart(sym);
+      } else if (activeView === 'ts') {
+        loadTimeAndSales(sym);
+      } else if (activeView === 'news') {
+        openNewsForSymbol(sym);
+      } else if (activeView === 'fundamentals') {
+        loadFundamentals(sym);
+      }
+      if (els.qbInput) {
+        els.qbInput.value = '';
+        els.qbInput.blur();
+      }
+    });
+  }
+
+  // Options Chain Event Listeners
+  if (els.optSymForm) {
+    els.optSymForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const sym = sanitizeSymbol(els.optSymInput?.value || '');
+      if (!sym) return;
+      loadOptionsSymbol(sym);
+      if (els.optSymInput) {
+        els.optSymInput.value = '';
+        els.optSymInput.blur();
+      }
+    });
+  }
+
+  if (els.btnOptRefresh) {
+    els.btnOptRefresh.addEventListener('click', () => {
+      if (!optChainSymbol) return;
+      loadOptionsSymbol(optChainSymbol, { forceRefresh: true });
+    });
+  }
+
+  if (els.btnOptExport) {
+    els.btnOptExport.addEventListener('click', exportOptionsCsv);
+  }
+
+  if (els.optStrikesSelect) {
+    els.optStrikesSelect.addEventListener('change', () => renderOptTableBody());
+  }
+
+  if (els.optExpFilter) {
+    els.optExpFilter.addEventListener('change', () => {
+      renderOptTermRibbon();
+      renderOptTableBody();
+    });
+  }
+
+  if (els.btnOptExpand) {
+    els.btnOptExpand.addEventListener('click', async () => {
+      const list = getFilteredOptExpiries().slice(0, 3);
+      for (const e of list) {
+        optExpandedExpiries.add(e.expiry);
+      }
+      renderOptTableBody();
+      for (const e of list) {
+        await loadExpiryChain(e.expiry);
+      }
+    });
+  }
+
+  if (els.btnOptCollapse) {
+    els.btnOptCollapse.addEventListener('click', () => {
+      optExpandedExpiries.clear();
+      renderOptTableBody();
+    });
+  }
+
+  if (els.optTermRibbon) {
+    els.optTermRibbon.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-opt-chip]');
+      if (!chip) return;
+      toggleOptExpiry(chip.dataset.optChip, { scrollIntoView: true });
+    });
+  }
+
+  // Options Contract Trade Tape Drawer (right-hand side panel on volume click)
+  let optTradesContract = '';
+  let optTradesLabel = '';
+  let optTradesRows = [];
+  let optTradesSeq = 0;
+
+  function renderOptTradesDrawer() {
+    if (!els.optTradesDrawer || !els.optTdTbody) return;
+    const minQty = Math.max(0, Number(els.optTdMinQty?.value || 0) || 0);
+    const filtered = minQty > 0
+      ? optTradesRows.filter(t => (Number(t.size) || 0) >= minQty)
+      : optTradesRows;
+
+    if (els.optTdStatus) {
+      els.optTdStatus.textContent = `${filtered.length.toLocaleString()} trade${filtered.length === 1 ? '' : 's'}`;
+    }
+
+    if (filtered.length === 0) {
+      els.optTdTbody.innerHTML = '';
+      if (els.optTdEmpty) els.optTdEmpty.classList.remove('hidden');
+      return;
+    }
+    if (els.optTdEmpty) els.optTdEmpty.classList.add('hidden');
+
+    els.optTdTbody.innerHTML = filtered.map((t, idx) => {
+      const pxNum = (t.price !== null && t.price !== undefined && Number.isFinite(Number(t.price))) ? Number(t.price) : null;
+      const bidNum = (t.bid !== null && t.bid !== undefined && Number.isFinite(Number(t.bid))) ? Number(t.bid) : null;
+      const askNum = (t.ask !== null && t.ask !== undefined && Number.isFinite(Number(t.ask))) ? Number(t.ask) : null;
+      const midBbo = (bidNum !== null && askNum !== null) ? (bidNum + askNum) / 2 : null;
+
+      let sCls = sideClass(t.side);
+      if (pxNum !== null && midBbo !== null) {
+        if (pxNum < midBbo - 1e-4) sCls = 'side-ask';
+        else if (pxNum > midBbo + 1e-4) sCls = 'side-bid';
+        else sCls = 'side-mid';
+      }
+
+      const optTxt = t.contract || t.option || optTradesLabel || t.optionChain || '—';
+      const priceTxt = pxNum !== null ? pxNum.toFixed(2) : '—';
+      const theoTxt = t.theo !== null && t.theo !== undefined ? Number(t.theo).toFixed(2) : '—';
+      const mktTxt = (bidNum !== null && askNum !== null)
+        ? `${bidNum.toFixed(2)}×${askNum.toFixed(2)}`
+        : '—';
+      const stkVal = t.spot ?? t.underlying;
+      const stkTxt = stkVal !== null && stkVal !== undefined ? Number(stkVal).toFixed(2) : '—';
+      const ivVal = t.iv ?? t.tradeIv;
+      const ivTxt = ivVal !== null && ivVal !== undefined ? `${Number(ivVal).toFixed(1)}%` : '—';
+      return `
+        <tr class="${sCls}" data-opt-td-idx="${idx}">
+          <td class="col-side mono">${escHtml(t.timeStr || '—')}</td>
+          <td class="col-side mono">${escHtml(optTxt)}</td>
+          <td class="num mono">${Number(t.size || 0).toLocaleString()}</td>
+          <td class="num col-side mono" style="font-weight:700;">${priceTxt}</td>
+          <td class="num mono">${theoTxt}</td>
+          <td class="mono">${mktTxt}</td>
+          <td class="num mono">${stkTxt}</td>
+          <td class="num mono">${ivTxt}</td>
+          <td class="mono">${escHtml(t.exchange || '—')}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  async function openOptTradesDrawer(optionSymbol, label = '', { forceRefresh = false } = {}) {
+    const cleanOsi = String(optionSymbol || '').trim().toUpperCase();
+    if (!cleanOsi || !els.optTradesDrawer) return;
+    optTradesContract = cleanOsi;
+    optTradesLabel = label || cleanOsi;
+    const seq = ++optTradesSeq;
+
+    if (els.optTdContract) els.optTdContract.textContent = optTradesLabel;
+    if (els.optTdStatus) els.optTdStatus.textContent = 'Loading...';
+    if (els.optTdEmpty) els.optTdEmpty.classList.add('hidden');
+    if (els.optTdTbody) els.optTdTbody.innerHTML = '';
+    if (Number.isFinite(Number(prefs.optDrawerWidth)) && Number(prefs.optDrawerWidth) >= 220) {
+      els.optTradesDrawer.style.width = `${Math.round(Number(prefs.optDrawerWidth))}px`;
+    }
+    if (els.optSplitResizer) els.optSplitResizer.classList.remove('hidden');
+    els.optTradesDrawer.classList.remove('hidden');
+    renderOptTableBody();
+
+    try {
+      const res = await fetch(`/api/options/contract-flow/${encodeURIComponent(cleanOsi)}?limit=250${forceRefresh ? '&refresh=1' : ''}`);
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `Failed to load trades for ${cleanOsi}`);
+      }
+      const data = await res.json();
+      if (seq !== optTradesSeq) return;
+      optTradesRows = Array.isArray(data.trades) ? data.trades : [];
+      renderOptTradesDrawer();
+    } catch (err) {
+      if (seq !== optTradesSeq) return;
+      if (els.optTdStatus) els.optTdStatus.textContent = 'Error';
+      showToast(err.message || `Failed to load contract trades`);
+    }
+  }
+
+  function closeOptTradesDrawer() {
+    optTradesContract = '';
+    optTradesLabel = '';
+    optTradesRows = [];
+    if (els.optSplitResizer) els.optSplitResizer.classList.add('hidden');
+    if (els.optTradesDrawer) els.optTradesDrawer.classList.add('hidden');
+    renderOptTableBody();
+  }
+
+  function exportOptTradesCsv() {
+    if (!optTradesRows.length) {
+      showToast('No contract trades to export');
+      return;
+    }
+    const header = ['Time', 'Option', 'OSI', 'Qty', 'Price', 'Theo', 'Bid', 'Ask', 'StockPrice', 'IV', 'Side', 'Exchange', 'Condition'];
+    const lines = [header.join(',')];
+    for (const t of optTradesRows) {
+      lines.push([
+        t.timeStr || '',
+        `"${String(t.contract || t.option || optTradesLabel || '').replace(/"/g, '""')}"`,
+        t.optionChain || optTradesContract,
+        t.size ?? '',
+        t.price ?? '',
+        t.theo ?? '',
+        t.bid ?? '',
+        t.ask ?? '',
+        t.spot ?? t.underlying ?? '',
+        t.iv ?? t.tradeIv ?? '',
+        t.side || '',
+        t.exchange || '',
+        t.condition || ''
+      ].join(','));
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${optTradesContract || 'contract'}_trades.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${optTradesRows.length} trades for ${optTradesLabel}`);
+  }
+
+  if (els.btnOptTdClose) els.btnOptTdClose.addEventListener('click', closeOptTradesDrawer);
+  if (els.optSplitResizer && els.optTradesDrawer) {
+    els.optSplitResizer.addEventListener('contextmenu', (e) => e.preventDefault());
+    els.optSplitResizer.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 && e.button !== 2) return;
+      e.preventDefault();
+      const splitParent = els.optTradesDrawer.parentElement;
+      if (!splitParent) return;
+      const isRightBtn = e.button === 2;
+      let latestWidth = els.optTradesDrawer.getBoundingClientRect().width;
+      els.optSplitResizer.classList.add('dragging');
+      document.body.classList.add('opt-resizing');
+
+      const suppressNextCtx = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      };
+      if (isRightBtn) {
+        window.addEventListener('contextmenu', suppressNextCtx, { capture: true });
+      }
+
+      const onMove = (ev) => {
+        const rect = splitParent.getBoundingClientRect();
+        const maxW = Math.max(260, Math.floor(rect.width * 0.75));
+        const minW = 220;
+        const w = Math.max(minW, Math.min(maxW, Math.round(rect.right - ev.clientX)));
+        latestWidth = w;
+        els.optTradesDrawer.style.width = `${w}px`;
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        els.optSplitResizer.classList.remove('dragging');
+        document.body.classList.remove('opt-resizing');
+        prefs.optDrawerWidth = Math.round(latestWidth);
+        savePrefs();
+        if (isRightBtn) {
+          setTimeout(() => window.removeEventListener('contextmenu', suppressNextCtx, { capture: true }), 150);
+        }
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+  if (els.btnOptTdRefresh) {
+    els.btnOptTdRefresh.addEventListener('click', () => {
+      if (optTradesContract) openOptTradesDrawer(optTradesContract, optTradesLabel, { forceRefresh: true });
+    });
+  }
+  if (els.optTdMinQty) els.optTdMinQty.addEventListener('input', renderOptTradesDrawer);
+  if (els.btnOptTdExport) els.btnOptTdExport.addEventListener('click', exportOptTradesCsv);
+  if (els.optTdTbody) {
+    els.optTdTbody.addEventListener('click', (e) => {
+      const tr = e.target.closest('[data-opt-td-idx]');
+      if (!tr) return;
+      const minQty = Math.max(0, Number(els.optTdMinQty?.value || 0) || 0);
+      const filtered = minQty > 0 ? optTradesRows.filter(t => (Number(t.size) || 0) >= minQty) : optTradesRows;
+      const trade = filtered[Number(tr.dataset.optTdIdx)];
+      if (trade) openDetailModal(trade);
+    });
+  }
+
+  if (els.optTbody) {
+    els.optTbody.addEventListener('click', (e) => {
+      const volCell = e.target.closest('[data-opt-vol-sym]');
+      if (volCell) {
+        e.stopPropagation();
+        openOptTradesDrawer(volCell.dataset.optVolSym, volCell.dataset.optVolLabel || '');
+        return;
+      }
+      const expRow = e.target.closest('tr.opt-exp-row[data-opt-exp]');
+      if (!expRow) return;
+      toggleOptExpiry(expRow.dataset.optExp, { scrollIntoView: false });
+    });
+  }
+
+  if (els.btnOptColumns) {
+    els.btnOptColumns.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wasOpen = !els.popOptColumns.classList.contains('hidden');
+      closePopovers();
+      if (!wasOpen) {
+        optColSearchQuery = '';
+        if (els.optColsSearch) els.optColsSearch.value = '';
+        renderOptColumnsChecklist();
+        const rect = els.btnOptColumns.getBoundingClientRect();
+        els.popOptColumns.style.top = `${rect.bottom + 4}px`;
+        els.popOptColumns.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 284))}px`;
+        els.popOptColumns.classList.remove('hidden');
+      }
+    });
+  }
+
+  if (els.optColTabCalls) {
+    els.optColTabCalls.addEventListener('click', () => {
+      optColEditSide = 'call';
+      renderOptColumnsChecklist();
+    });
+  }
+
+  if (els.optColTabPuts) {
+    els.optColTabPuts.addEventListener('click', () => {
+      optColEditSide = 'put';
+      renderOptColumnsChecklist();
+    });
+  }
+
+  if (els.optColsSearch) {
+    els.optColsSearch.addEventListener('input', (e) => {
+      optColSearchQuery = e.target.value;
+      renderOptColumnsChecklist();
+    });
+  }
+
+  if (els.btnOptColsDefault) {
+    els.btnOptColsDefault.addEventListener('click', () => {
+      prefs.optVisibleCols = [...DEFAULT_OPT_COL_KEYS];
+      prefs.optCallCols = [...DEFAULT_OPT_CALL_COLS];
+      prefs.optPutCols = [...DEFAULT_OPT_PUT_COLS];
+      savePrefs();
+      renderOptColumnsChecklist();
+      renderOptTableHeader();
+      renderOptTableBody();
+    });
+  }
+
+  if (els.btnOptColsAll) {
+    els.btnOptColsAll.addEventListener('click', () => {
+      const allKeys = OPT_CHAIN_COLUMNS.map(c => c.key);
+      const callAll = [...allKeys.filter(k => !['bid', 'mid', 'ask'].includes(k)).reverse(), 'bid', 'mid', 'ask'];
+      if (optColEditSide === 'call') {
+        prefs.optCallCols = callAll;
+      } else {
+        prefs.optPutCols = [...allKeys];
+      }
+      prefs.optVisibleCols = Array.from(new Set([...prefs.optCallCols, ...prefs.optPutCols]));
+      savePrefs();
+      renderOptColumnsChecklist();
+      renderOptTableHeader();
+      renderOptTableBody();
+    });
+  }
+
+  if (els.optColsChecklist) {
+    els.optColsChecklist.addEventListener('change', (e) => {
+      const chk = e.target.closest('[data-opt-col-key]');
+      if (!chk) return;
+      const key = chk.dataset.optColKey;
+      const isCall = optColEditSide !== 'put';
+      const cur = isCall
+        ? [...(prefs.optCallCols || DEFAULT_OPT_CALL_COLS)]
+        : [...(prefs.optPutCols || DEFAULT_OPT_PUT_COLS)];
+
+      if (chk.checked) {
+        if (!cur.includes(key)) cur.push(key);
+      } else if (cur.length > 1) {
+        const idx = cur.indexOf(key);
+        if (idx !== -1) cur.splice(idx, 1);
+      } else {
+        chk.checked = true;
+        return;
+      }
+
+      if (isCall) prefs.optCallCols = cur;
+      else prefs.optPutCols = cur;
+      prefs.optVisibleCols = Array.from(new Set([...(prefs.optCallCols || []), ...(prefs.optPutCols || [])]));
+      savePrefs();
+      renderOptColumnsChecklist();
+      renderOptTableHeader();
+      renderOptTableBody();
+    });
+  }
+
+  // Repeated Hits COLUMNS Popover
+  if (els.btnRhColumns) {
+    els.btnRhColumns.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wasOpen = !els.popRhColumns.classList.contains('hidden');
+      closePopovers();
+      if (!wasOpen) {
+        renderRhColumnsChecklist();
+        const rect = els.btnRhColumns.getBoundingClientRect();
+        els.popRhColumns.style.top = `${rect.bottom + 4}px`;
+        els.popRhColumns.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 284))}px`;
+        els.popRhColumns.classList.remove('hidden');
+      }
+    });
+  }
+
+  if (els.btnRhColsDefault) {
+    els.btnRhColsDefault.addEventListener('click', () => {
+      prefs.rhColOrder = [...DEFAULT_RH_COL_KEYS];
+      savePrefs();
+      renderRhColumnsChecklist();
+      renderRhTable();
+    });
+  }
+
+  if (els.btnRhColsAll) {
+    els.btnRhColsAll.addEventListener('click', () => {
+      const cur = Array.isArray(prefs.rhColOrder) ? [...prefs.rhColOrder] : [...DEFAULT_RH_COL_KEYS];
+      for (const k of DEFAULT_RH_COL_KEYS) {
+        if (!cur.includes(k)) cur.push(k);
+      }
+      prefs.rhColOrder = cur;
+      savePrefs();
+      renderRhColumnsChecklist();
+      renderRhTable();
+    });
+  }
+
+  if (els.rhColsChecklist) {
+    els.rhColsChecklist.addEventListener('change', (e) => {
+      const chk = e.target.closest('[data-rh-col-key]');
+      if (!chk) return;
+      const key = chk.dataset.rhColKey;
+      const cur = (Array.isArray(prefs.rhColOrder) && prefs.rhColOrder.length > 0) ? [...prefs.rhColOrder] : [...DEFAULT_RH_COL_KEYS];
+      if (chk.checked) {
+        if (!cur.includes(key)) cur.push(key);
+      } else if (cur.length > 1) {
+        const idx = cur.indexOf(key);
+        if (idx !== -1) cur.splice(idx, 1);
+      } else {
+        chk.checked = true;
+        return;
+      }
+      prefs.rhColOrder = cur;
+      savePrefs();
+      renderRhColumnsChecklist();
+      renderRhTable();
+    });
+  }
+
+  document.querySelectorAll('.pop-col-done').forEach(btn => {
+    btn.addEventListener('click', () => closePopovers());
   });
+
+  // =========================================================================
+  // LiveVol-Style Vertical ≡ Drag-Bar Reordering Inside COLUMNS Popovers
+  // =========================================================================
+  function attachVerticalColumnDrag(listEl, onReorder) {
+    if (!listEl) return;
+
+    // Clicking an unchecked row toggles its checkbox cleanly
+    listEl.addEventListener('click', (e) => {
+      if (e.target.matches('input[type="checkbox"]')) return;
+      const row = e.target.closest('.col-drag-row.is-unchecked');
+      if (!row) return;
+      const chk = row.querySelector('input[type="checkbox"]');
+      if (chk) {
+        chk.checked = !chk.checked;
+        chk.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+
+    listEl.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return; // Left-click drag
+      if (e.target.matches('input[type="checkbox"]')) return;
+      const srcRow = e.target.closest('.col-drag-row.is-checked');
+      if (!srcRow || !listEl.contains(srcRow)) return;
+
+      e.preventDefault();
+      const srcKey = srcRow.dataset.rowCol;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let dragging = false;
+      let ghost = null;
+      let dropRow = null;
+      let dropPos = 'before';
+
+      const clearIndicators = () => {
+        listEl.querySelectorAll('.col-row-drop-above, .col-row-drop-below').forEach(el => {
+          el.classList.remove('col-row-drop-above', 'col-row-drop-below');
+        });
+      };
+
+      const onMove = (me) => {
+        if (!dragging) {
+          if (Math.hypot(me.clientX - startX, me.clientY - startY) < 4) return;
+          dragging = true;
+          document.body.classList.add('is-col-dragging');
+          srcRow.classList.add('col-row-dragging');
+          ghost = document.createElement('div');
+          ghost.className = 'col-drag-ghost';
+          const lbl = srcRow.querySelector('.col-drag-label')?.childNodes?.[0]?.textContent?.trim() || srcKey;
+          ghost.textContent = `≡  ${lbl}`;
+          document.body.appendChild(ghost);
+        }
+
+        if (ghost) {
+          ghost.style.left = `${me.clientX + 14}px`;
+          ghost.style.top = `${me.clientY - 12}px`;
+        }
+
+        // Gentle auto-scroll when dragging near top/bottom edge of popover list
+        const listRect = listEl.getBoundingClientRect();
+        if (me.clientY < listRect.top + 24) listEl.scrollTop -= 8;
+        else if (me.clientY > listRect.bottom - 24) listEl.scrollTop += 8;
+
+        const candidates = Array.from(listEl.querySelectorAll('.col-drag-row.is-checked'));
+        let found = null;
+        let pos = 'before';
+        for (const row of candidates) {
+          const r = row.getBoundingClientRect();
+          if (me.clientY >= r.top && me.clientY <= r.bottom) {
+            found = row;
+            pos = me.clientY < (r.top + r.height / 2) ? 'before' : 'after';
+            break;
+          }
+        }
+        if (!found && candidates.length > 0) {
+          const firstR = candidates[0].getBoundingClientRect();
+          const lastR = candidates[candidates.length - 1].getBoundingClientRect();
+          if (me.clientY < firstR.top) {
+            found = candidates[0];
+            pos = 'before';
+          } else if (me.clientY > lastR.bottom) {
+            found = candidates[candidates.length - 1];
+            pos = 'after';
+          }
+        }
+
+        clearIndicators();
+        dropRow = found;
+        dropPos = pos;
+        if (dropRow && dropRow !== srcRow) {
+          dropRow.classList.add(pos === 'before' ? 'col-row-drop-above' : 'col-row-drop-below');
+        }
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        clearIndicators();
+        srcRow.classList.remove('col-row-dragging');
+        document.body.classList.remove('is-col-dragging');
+        if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+
+        if (dragging && dropRow && dropRow !== srcRow) {
+          const targetKey = dropRow.dataset.rowCol;
+          if (targetKey && targetKey !== srcKey) {
+            onReorder(srcKey, targetKey, dropPos);
+          }
+        }
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  attachVerticalColumnDrag(els.columnsChecklist, (srcKey, targetKey, pos) => {
+    prefs.visibleCols = reorderArrayItem(prefs.visibleCols, srcKey, targetKey, pos);
+    savePrefs();
+    renderColumnsChecklist();
+    renderTableHeader();
+    renderTapeFull(false);
+  });
+
+  attachVerticalColumnDrag(els.rhColsChecklist, (srcKey, targetKey, pos) => {
+    const cur = (Array.isArray(prefs.rhColOrder) && prefs.rhColOrder.length > 0) ? prefs.rhColOrder : DEFAULT_RH_COL_KEYS;
+    prefs.rhColOrder = reorderArrayItem(cur, srcKey, targetKey, pos);
+    savePrefs();
+    renderRhColumnsChecklist();
+    renderRhTable();
+  });
+
+  attachVerticalColumnDrag(els.optColsChecklist, (srcKey, targetKey, pos) => {
+    if (optColEditSide === 'call') {
+      const cur = (Array.isArray(prefs.optCallCols) && prefs.optCallCols.length > 0) ? prefs.optCallCols : DEFAULT_OPT_CALL_COLS;
+      prefs.optCallCols = reorderArrayItem(cur, srcKey, targetKey, pos);
+    } else {
+      const cur = (Array.isArray(prefs.optPutCols) && prefs.optPutCols.length > 0) ? prefs.optPutCols : DEFAULT_OPT_PUT_COLS;
+      prefs.optPutCols = reorderArrayItem(cur, srcKey, targetKey, pos);
+    }
+    savePrefs();
+    renderOptColumnsChecklist();
+    renderOptTableHeader();
+    renderOptTableBody();
+  });
+
+  // =========================================================================
+  // Right-Click & Drag Column Reordering (Trade Tape, Repeated Hits, Options)
+  // =========================================================================
+  function reorderArrayItem(arr, srcKey, targetKey, pos) {
+    if (!Array.isArray(arr) || srcKey === targetKey) return arr;
+    const next = [...arr];
+    const fromIdx = next.indexOf(srcKey);
+    if (fromIdx === -1) return arr;
+    next.splice(fromIdx, 1);
+    let toIdx = next.indexOf(targetKey);
+    if (toIdx === -1) return arr;
+    if (pos === 'after') toIdx += 1;
+    next.splice(toIdx, 0, srcKey);
+    return next;
+  }
+
+  function attachRightClickColumnDrag(theadEl, onReorder) {
+    if (!theadEl) return;
+
+    // Suppress native browser context menu on draggable column headers
+    theadEl.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('th[data-drag-col]')) {
+        e.preventDefault();
+      }
+    });
+
+    theadEl.addEventListener('mousedown', (e) => {
+      if (e.button !== 2) return; // Right-click only
+      const srcTh = e.target.closest('th[data-drag-col]');
+      if (!srcTh || !theadEl.contains(srcTh)) return;
+
+      e.preventDefault();
+      const srcKey = srcTh.dataset.dragCol;
+      const srcGroup = srcTh.dataset.dragGroup || '';
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let dragging = false;
+      let ghost = null;
+      let dropTh = null;
+      let dropPos = 'before';
+
+      const clearIndicators = () => {
+        theadEl.querySelectorAll('.col-drop-before, .col-drop-after').forEach(el => {
+          el.classList.remove('col-drop-before', 'col-drop-after');
+        });
+      };
+
+      const onMove = (me) => {
+        if (!dragging) {
+          if (Math.hypot(me.clientX - startX, me.clientY - startY) < 4) return;
+          dragging = true;
+          document.body.classList.add('is-col-dragging');
+          srcTh.classList.add('col-dragging');
+          ghost = document.createElement('div');
+          ghost.className = 'col-drag-ghost';
+          ghost.textContent = srcTh.textContent.replace(/[▾▴]/g, '').trim();
+          document.body.appendChild(ghost);
+        }
+
+        if (ghost) {
+          ghost.style.left = `${me.clientX + 12}px`;
+          ghost.style.top = `${me.clientY - 14}px`;
+        }
+
+        const candidates = Array.from(theadEl.querySelectorAll('th[data-drag-col]')).filter(th => {
+          return (th.dataset.dragGroup || '') === srcGroup;
+        });
+
+        let found = null;
+        let pos = 'before';
+        for (const th of candidates) {
+          const rect = th.getBoundingClientRect();
+          if (me.clientX >= rect.left && me.clientX <= rect.right) {
+            found = th;
+            pos = me.clientX < (rect.left + rect.width / 2) ? 'before' : 'after';
+            break;
+          }
+        }
+        if (!found && candidates.length > 0) {
+          const firstRect = candidates[0].getBoundingClientRect();
+          const lastRect = candidates[candidates.length - 1].getBoundingClientRect();
+          if (me.clientX < firstRect.left) {
+            found = candidates[0];
+            pos = 'before';
+          } else if (me.clientX > lastRect.right) {
+            found = candidates[candidates.length - 1];
+            pos = 'after';
+          }
+        }
+
+        clearIndicators();
+        dropTh = found;
+        dropPos = pos;
+        if (dropTh && dropTh !== srcTh) {
+          dropTh.classList.add(pos === 'before' ? 'col-drop-before' : 'col-drop-after');
+        }
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        clearIndicators();
+        srcTh.classList.remove('col-dragging');
+        document.body.classList.remove('is-col-dragging');
+        if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+
+        const suppressNextCtx = (ce) => { ce.preventDefault(); };
+        window.addEventListener('contextmenu', suppressNextCtx, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener('contextmenu', suppressNextCtx, { capture: true }), 150);
+
+        if (dragging && dropTh && dropTh !== srcTh) {
+          const targetKey = dropTh.dataset.dragCol;
+          if (targetKey && targetKey !== srcKey) {
+            onReorder(srcKey, targetKey, dropPos, srcGroup);
+          }
+        }
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+
+  // Attach right-click column drag to Trade Tape
+  attachRightClickColumnDrag(els.tapeThead, (srcKey, targetKey, pos) => {
+    prefs.visibleCols = reorderArrayItem(prefs.visibleCols, srcKey, targetKey, pos);
+    savePrefs();
+    renderTableHeader();
+    renderTapeFull(false);
+  });
+
+  // Attach right-click column drag to Repeated Hits
+  attachRightClickColumnDrag(els.rhThead, (srcKey, targetKey, pos) => {
+    const cur = (prefs.rhColOrder && prefs.rhColOrder.length > 0) ? prefs.rhColOrder : DEFAULT_RH_COL_KEYS;
+    prefs.rhColOrder = reorderArrayItem(cur, srcKey, targetKey, pos);
+    savePrefs();
+    renderRhTable();
+  });
+
+  // Attach right-click column drag to Options Chain (Calls independently on left, Puts independently on right)
+  attachRightClickColumnDrag(els.optThead, (srcKey, targetKey, pos, group) => {
+    if (group === 'call') {
+      const cur = (prefs.optCallCols && prefs.optCallCols.length > 0) ? prefs.optCallCols : DEFAULT_OPT_CALL_COLS;
+      prefs.optCallCols = reorderArrayItem(cur, srcKey, targetKey, pos);
+    } else if (group === 'put') {
+      const cur = (prefs.optPutCols && prefs.optPutCols.length > 0) ? prefs.optPutCols : DEFAULT_OPT_PUT_COLS;
+      prefs.optPutCols = reorderArrayItem(cur, srcKey, targetKey, pos);
+    }
+    savePrefs();
+    renderOptTableHeader();
+    renderOptTableBody();
+  });
+
+  if (els.qbRefreshBtn) {
+    els.qbRefreshBtn.addEventListener('click', () => {
+      const sym = quoteBoxSymbol || sanitizeSymbol(els.qbInput?.value || '');
+      if (!sym) return;
+      if (prefs.quoteBoxCollapsed) setQuoteBoxCollapsed(false);
+      loadQuoteBox(sym, { forceRefresh: true });
+    });
+  }
+
+  if (els.qbCollapseBtn) {
+    els.qbCollapseBtn.addEventListener('click', () => {
+      setQuoteBoxCollapsed(!prefs.quoteBoxCollapsed);
+    });
+  }
+
+  if (els.qbWatchBtn) {
+    els.qbWatchBtn.addEventListener('click', () => {
+      const sym = quoteBoxData?.symbol;
+      if (!sym) return;
+      const exists = (serverConfig.portfolio || []).some(p => p.symbol === sym);
+      if (exists) {
+        showToast(`${sym} is already in ${getWatchlistDisplayName(getActiveWatchlist())}`);
+        return;
+      }
+      addSymbols(sym);
+      updateQuoteBoxWatchBtn();
+    });
+  }
+
+  if (els.qbIdentity) {
+    els.qbIdentity.addEventListener('click', () => {
+      const sym = quoteBoxData?.symbol;
+      if (!sym) return;
+      switchToSymbolScope(sym, false);
+    });
+  }
 
   els.dockList.addEventListener('input', (e) => {
     const inp = e.target.closest('[data-ovr-input]');
@@ -2205,6 +5805,12 @@
     renderToolbar();
     renderTableHeader();
     renderTapeFull();
+  });
+
+  els.dockList.addEventListener('focusin', (e) => {
+    if (e.target.matches('[data-ovr-input]')) {
+      e.target.select();
+    }
   });
 
   els.dockList.addEventListener('focusout', (e) => {
@@ -2352,16 +5958,2738 @@
     showToast(`Injected ${sym} ${size} cts`);
   });
 
+  // ============================================================================
+  // LiveVol-Style Volatility Chart (IV & HV Historical Curves + HV/IV Comparison)
+  // ============================================================================
+  let vcSymbol = '';
+  let vcData = null; // { symbol, range, dates, series, fetchedAt, source }
+  const vcCmpData = new Map(); // symbol -> { range, dates, series, dateIndexMap }
+  let vcHoverIdx = -1;
+  let vcHoverY = null;
+  let vcRequestSeq = 0;
+  let vcCmpType = 'iv';
+  let vcLayout = null;
+
+  function vcSetLoading(isLoading, label = 'Loading...') {
+    if (!els.vcLoadingBadge) return;
+    els.vcLoadingBadge.textContent = label;
+    els.vcLoadingBadge.classList.toggle('hidden', !isLoading);
+  }
+
+  function vcGetColor(key) {
+    return (prefs.vcColors && prefs.vcColors[key]) || VC_DEFAULT_COLORS[key] || '#ffffff';
+  }
+
+  function vcGetEnabledSet() {
+    return new Set(Array.isArray(prefs.vcEnabled) ? prefs.vcEnabled : VC_DEFAULT_ENABLED);
+  }
+
+  function vcLatestNonNull(arr) {
+    if (!Array.isArray(arr)) return null;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i] !== null && arr[i] !== undefined && Number.isFinite(Number(arr[i]))) {
+        return Number(arr[i]);
+      }
+    }
+    return null;
+  }
+
+  function vcAlignComparisonSeries(cmp) {
+    if (!vcData || !Array.isArray(vcData.dates)) return null;
+    const entry = vcCmpData.get(cmp.symbol);
+    if (!entry || entry.range !== vcData.range) return null;
+    const rawArr = entry.series?.[cmp.key];
+    if (!Array.isArray(rawArr)) return null;
+    const idxMap = entry.dateIndexMap;
+    return vcData.dates.map(d => {
+      const idx = idxMap.get(d);
+      if (idx === undefined) return null;
+      const v = rawArr[idx];
+      return (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Number(v) : null;
+    });
+  }
+
+  async function vcFetchComparisonSymbol(sym, range, terms, forceRefresh = false) {
+    const cleanSym = sanitizeSymbol(sym);
+    if (!cleanSym) return null;
+    const reqTerms = Array.from(new Set(terms.filter(t => VC_VALID_TERMS.has(t))));
+    if (reqTerms.length === 0) return null;
+
+    const existing = vcCmpData.get(cleanSym);
+    const missing = (!forceRefresh && existing && existing.range === range)
+      ? reqTerms.filter(t => !existing.series?.[t])
+      : reqTerms;
+
+    if (missing.length === 0 && existing) return existing;
+
+    const params = new URLSearchParams({
+      range,
+      terms: missing.join(',')
+    });
+    if (forceRefresh) params.set('refresh', '1');
+    const res = await fetch(`/api/vol-chart/${encodeURIComponent(cleanSym)}?${params.toString()}`);
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.error || `Failed to load ${cleanSym} volatility`);
+    }
+    const payload = await res.json();
+    const dates = Array.isArray(payload.dates) ? payload.dates : [];
+    const dateIndexMap = new Map();
+    for (let i = 0; i < dates.length; i++) dateIndexMap.set(dates[i], i);
+
+    const prevSeries = (!forceRefresh && existing && existing.range === range) ? (existing.series || {}) : {};
+    const merged = {
+      symbol: cleanSym,
+      range: payload.range || range,
+      dates,
+      series: { ...prevSeries, ...(payload.series || {}) },
+      dateIndexMap
+    };
+    vcCmpData.set(cleanSym, merged);
+    return merged;
+  }
+
+  async function vcRefreshAllComparisons(range, forceRefresh = false) {
+    const cmps = Array.isArray(prefs.vcComparisons) ? prefs.vcComparisons : [];
+    if (cmps.length === 0) return;
+    const bySym = new Map();
+    for (const c of cmps) {
+      if (!bySym.has(c.symbol)) bySym.set(c.symbol, []);
+      bySym.get(c.symbol).push(c.key);
+    }
+    for (const [sym, terms] of bySym.entries()) {
+      try {
+        await vcFetchComparisonSymbol(sym, range, terms, forceRefresh);
+      } catch (err) {
+        showToast(`Comparison ${sym}: ${err.message}`);
+      }
+    }
+  }
+
+  async function loadVolChart(symbol, { forceRefresh = false, onlyTerms = null } = {}) {
+    const cleanSym = sanitizeSymbol(symbol);
+    if (!cleanSym) return;
+    const range = VC_VALID_RANGES.has(prefs.vcRange) ? prefs.vcRange : '2Y';
+    const enabled = Array.isArray(prefs.vcEnabled) && prefs.vcEnabled.length > 0
+      ? prefs.vcEnabled
+      : ['iv30'];
+    const reqTerms = Array.isArray(onlyTerms) && onlyTerms.length > 0
+      ? onlyTerms
+      : enabled;
+
+    const seq = ++vcRequestSeq;
+    vcSymbol = cleanSym;
+    if (els.vcSymInput && document.activeElement !== els.vcSymInput) {
+      els.vcSymInput.value = cleanSym;
+    }
+    if (els.vcEmpty) els.vcEmpty.classList.add('hidden');
+    vcSetLoading(true, `Loading ${cleanSym}...`);
+
+    try {
+      const params = new URLSearchParams({
+        range,
+        terms: reqTerms.join(',')
+      });
+      if (forceRefresh) params.set('refresh', '1');
+
+      const res = await fetch(`/api/vol-chart/${encodeURIComponent(cleanSym)}?${params.toString()}`);
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `Failed to load ${cleanSym} vol history`);
+      }
+      const payload = await res.json();
+      if (seq !== vcRequestSeq) return;
+
+      const canMerge = !forceRefresh
+        && vcData
+        && vcData.symbol === payload.symbol
+        && vcData.range === payload.range
+        && Array.isArray(vcData.dates)
+        && vcData.dates.length === (payload.dates || []).length;
+
+      vcData = {
+        symbol: payload.symbol,
+        range: payload.range || range,
+        dates: payload.dates || [],
+        series: canMerge
+          ? { ...(vcData.series || {}), ...(payload.series || {}) }
+          : (payload.series || {}),
+        fetchedAt: payload.fetchedAt || Date.now(),
+        source: payload.source || 'uw'
+      };
+      vcHoverIdx = -1;
+      vcHoverY = null;
+      if (els.vcHoverDate) els.vcHoverDate.classList.add('hidden');
+
+      renderVcLegend(-1);
+      drawVolChart();
+
+      if (!onlyTerms && Array.isArray(prefs.vcComparisons) && prefs.vcComparisons.length > 0) {
+        vcSetLoading(true, 'Loading comparisons...');
+        await vcRefreshAllComparisons(vcData.range, forceRefresh);
+        if (seq !== vcRequestSeq) return;
+        renderVcLegend(vcHoverIdx);
+        drawVolChart();
+      }
+    } catch (err) {
+      if (seq !== vcRequestSeq) return;
+      showToast(err.message || `Failed to load volatility chart for ${cleanSym}`);
+      if (!vcData && els.vcEmpty) els.vcEmpty.classList.remove('hidden');
+    } finally {
+      if (seq === vcRequestSeq) vcSetLoading(false);
+    }
+  }
+
+  function renderVcCmpTermOptions() {
+    if (!els.vcCmpTerm) return;
+    const prev = els.vcCmpTerm.value || '30';
+    const terms = vcCmpType === 'hv'
+      ? ['10', '20', '30', '60', '90', '120', '180', '360']
+      : ['30', '60', '90', '120', '180', '360'];
+    els.vcCmpTerm.innerHTML = terms.map(t => `<option value="${t}">${t}</option>`).join('');
+    els.vcCmpTerm.value = terms.includes(prev) ? prev : '30';
+  }
+
+  function renderVcStudiesModal() {
+    if (!els.vcSeriesGrid) return;
+    const enabledSet = vcGetEnabledSet();
+
+    const buildCol = (defs) => defs.map(def => {
+      const checked = enabledSet.has(def.key) ? 'checked' : '';
+      const color = vcGetColor(def.key);
+      return `
+        <div class="vc-series-row">
+          <label class="vc-series-left">
+            <span class="vc-switch">
+              <input type="checkbox" data-vc-term-toggle="${def.key}" ${checked} />
+              <span class="vc-slider"></span>
+            </span>
+            <span class="vc-series-lbl">${def.label}</span>
+          </label>
+          <input type="color" class="vc-color-input" data-vc-term-color="${def.key}" value="${escHtml(color)}" title="Change ${def.label} line color" />
+        </div>`;
+    }).join('');
+
+    els.vcSeriesGrid.innerHTML = `
+      <div class="vc-series-col">${buildCol(VC_IV_DEFS)}</div>
+      <div class="vc-series-col">${buildCol(VC_HV_DEFS)}</div>
+    `;
+
+    if (els.vcCmpTypeIv && els.vcCmpTypeHv) {
+      els.vcCmpTypeIv.classList.toggle('active', vcCmpType === 'iv');
+      els.vcCmpTypeHv.classList.toggle('active', vcCmpType === 'hv');
+    }
+    renderVcCmpTermOptions();
+
+    if (els.vcCmpList) {
+      const cmps = Array.isArray(prefs.vcComparisons) ? prefs.vcComparisons : [];
+      els.vcCmpList.innerHTML = cmps.map(c => {
+        const label = `${c.symbol}_${String(c.key).toUpperCase()}`;
+        return `
+          <div class="vc-cmp-pill">
+            <span class="vc-cmp-pill-left">
+              <span class="vc-cmp-dot" style="background:${escHtml(c.color || '#ffffff')};"></span>
+              <span>${escHtml(label)}</span>
+            </span>
+            <button type="button" class="vc-leg-rm" data-vc-rm-cmp="${escHtml(c.id)}" title="Remove ${escHtml(label)}">✕</button>
+          </div>`;
+      }).join('');
+    }
+  }
+
+  function vcBuildActivePlotSeries() {
+    if (!vcData || !Array.isArray(vcData.dates) || vcData.dates.length === 0) return [];
+    const enabledSet = vcGetEnabledSet();
+    const out = [];
+
+    for (const def of VC_ALL_DEFS) {
+      if (!enabledSet.has(def.key)) continue;
+      const values = vcData.series?.[def.key];
+      out.push({
+        id: `${vcData.symbol}:${def.key}`,
+        name: `${vcData.symbol}_${def.label}`,
+        key: def.key,
+        color: vcGetColor(def.key),
+        values: Array.isArray(values) ? values : [],
+        isComparison: false
+      });
+    }
+
+    const cmps = Array.isArray(prefs.vcComparisons) ? prefs.vcComparisons : [];
+    for (const cmp of cmps) {
+      const aligned = vcAlignComparisonSeries(cmp);
+      out.push({
+        id: cmp.id,
+        name: `${cmp.symbol}_${String(cmp.key).toUpperCase()}`,
+        key: cmp.key,
+        color: cmp.color || '#ffffff',
+        values: aligned || [],
+        isComparison: true,
+        cmpId: cmp.id
+      });
+    }
+    return out;
+  }
+
+  function renderVcLegend(hoverIdx = -1) {
+    if (!els.vcLegend) return;
+    if (!vcData || !Array.isArray(vcData.dates) || vcData.dates.length === 0) {
+      els.vcLegend.innerHTML = '';
+      return;
+    }
+
+    const plotted = vcBuildActivePlotSeries();
+    if (plotted.length === 0) {
+      els.vcLegend.innerHTML = `
+        <div class="vc-leg-item">
+          <span class="vc-leg-bar" style="background:var(--text-dim);"></span>
+          <div class="vc-leg-meta">
+            <span class="vc-leg-name" style="color:var(--text-muted);">${escHtml(vcData.symbol)} — Click to select IV/HV</span>
+            <span class="vc-leg-val">—</span>
+          </div>
+        </div>`;
+      return;
+    }
+
+    els.vcLegend.innerHTML = plotted.map(s => {
+      let val = null;
+      if (hoverIdx >= 0 && hoverIdx < s.values.length) {
+        const hv = s.values[hoverIdx];
+        if (hv !== null && hv !== undefined && Number.isFinite(Number(hv))) val = Number(hv);
+      } else {
+        val = vcLatestNonNull(s.values);
+      }
+      const valStr = val !== null ? val.toFixed(2) : '—';
+      const rmBtn = s.isComparison
+        ? `<button type="button" class="vc-leg-rm" data-vc-rm-cmp="${escHtml(s.cmpId)}" title="Remove ${escHtml(s.name)}">×</button>`
+        : '';
+      return `
+        <div class="vc-leg-item">
+          <span class="vc-leg-bar" style="background:${escHtml(s.color)};"></span>
+          <div class="vc-leg-meta">
+            <span class="vc-leg-name" style="color:${escHtml(s.color)};">${escHtml(s.name)}${rmBtn}</span>
+            <span class="vc-leg-val">${valStr}</span>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function vcFormatDateTick(dateStr, showYearOnlyOnJan = true) {
+    const parts = String(dateStr || '').split('-');
+    if (parts.length < 2) return dateStr;
+    const yr = parts[0];
+    const moIdx = Number(parts[1]) - 1;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    if (showYearOnlyOnJan && moIdx === 0) return yr;
+    return `${months[moIdx] || parts[1]} ${yr}`;
+  }
+
+  function vcComputeDateTicks(dates, range) {
+    const ticks = [];
+    if (!dates || dates.length === 0) return ticks;
+    let monthMod = 3; // Quarterly (Jan, Apr, Jul, Oct) for 2Y / 3Y
+    if (range === '1Y') monthMod = 2;
+    else if (range === '3M' || range === '6M') monthMod = 1;
+
+    let lastYM = '';
+    for (let i = 0; i < dates.length; i++) {
+      const d = dates[i];
+      const ym = d.slice(0, 7);
+      if (ym === lastYM) continue;
+      lastYM = ym;
+      const mo = Number(d.slice(5, 7)); // 1..12
+      if (monthMod === 1 || ((mo - 1) % monthMod === 0)) {
+        ticks.push({ idx: i, label: vcFormatDateTick(d, monthMod >= 2) });
+      }
+    }
+    return ticks;
+  }
+
+  function drawVolChart() {
+    if (!els.vcCanvas || !els.vcStage) return;
+    const rect = els.vcStage.getBoundingClientRect();
+    const cssW = Math.floor(rect.width);
+    const cssH = Math.floor(rect.height);
+    if (cssW <= 0 || cssH <= 0) return;
+
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const targetW = Math.floor(cssW * dpr);
+    const targetH = Math.floor(cssH * dpr);
+    if (els.vcCanvas.width !== targetW || els.vcCanvas.height !== targetH) {
+      els.vcCanvas.width = targetW;
+      els.vcCanvas.height = targetH;
+    }
+
+    const ctx = els.vcCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Dark LiveVol chart canvas backdrop
+    ctx.fillStyle = '#0c0e11';
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    if (!vcData || !Array.isArray(vcData.dates) || vcData.dates.length < 2) {
+      vcLayout = null;
+      return;
+    }
+
+    const dates = vcData.dates;
+    const count = dates.length;
+    const plotted = vcBuildActivePlotSeries();
+
+    const padLeft = 10;
+    const padRight = 56;
+    const padTop = 24;
+    const padBottom = 26;
+    const plotW = Math.max(20, cssW - padLeft - padRight);
+    const plotH = Math.max(20, cssH - padTop - padBottom);
+
+    // Compute Y domain across all visible series
+    let rawMin = Infinity;
+    let rawMax = -Infinity;
+    for (const s of plotted) {
+      for (const v of s.values) {
+        if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+          const n = Number(v);
+          if (n < rawMin) rawMin = n;
+          if (n > rawMax) rawMax = n;
+        }
+      }
+    }
+    if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) {
+      rawMin = 10;
+      rawMax = 60;
+    }
+    const rawSpan = Math.max(2, rawMax - rawMin);
+    const yPad = rawSpan * 0.07;
+    const minY = Math.max(0, rawMin - yPad);
+    const maxY = rawMax + yPad;
+    const spanY = Math.max(1, maxY - minY);
+
+    vcLayout = { padLeft, padRight, padTop, padBottom, plotW, plotH, minY, maxY, spanY, count };
+
+    const xOf = (idx) => padLeft + (idx / Math.max(1, count - 1)) * plotW;
+    const yOf = (val) => padTop + (1 - (val - minY) / spanY) * plotH;
+
+    // Axis border strips (top, bottom, right)
+    ctx.strokeStyle = '#242933';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, padTop + 0.5);
+    ctx.lineTo(cssW, padTop + 0.5);
+    ctx.moveTo(0, cssH - padBottom + 0.5);
+    ctx.lineTo(cssW, cssH - padBottom + 0.5);
+    ctx.moveTo(cssW - padRight + 0.5, padTop);
+    ctx.lineTo(cssW - padRight + 0.5, cssH - padBottom);
+    ctx.stroke();
+
+    // Choose clean Y grid step targeting ~10-14 gridlines
+    const niceSteps = [0.5, 1, 2, 2.5, 5, 10, 15, 20, 25, 50, 100];
+    const targetTicks = Math.max(5, Math.min(16, Math.floor(plotH / 34)));
+    let step = niceSteps[niceSteps.length - 1];
+    for (const s of niceSteps) {
+      if (spanY / s <= targetTicks) {
+        step = s;
+        break;
+      }
+    }
+    const firstTickY = Math.ceil(minY / step) * step;
+
+    ctx.font = '500 11.5px "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.textBaseline = 'middle';
+
+    // Horizontal gridlines + right Y-axis labels
+    for (let v = firstTickY; v <= maxY + 1e-6; v += step) {
+      const y = Math.round(yOf(v)) + 0.5;
+      if (y < padTop + 6 || y > cssH - padBottom - 6) continue;
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padLeft, y);
+      ctx.lineTo(cssW - padRight, y);
+      ctx.stroke();
+
+      // Short right axis tick mark
+      ctx.strokeStyle = '#38404e';
+      ctx.beginPath();
+      ctx.moveTo(cssW - padRight, y);
+      ctx.lineTo(cssW - padRight + 4, y);
+      ctx.stroke();
+
+      ctx.fillStyle = '#c4cbd6';
+      ctx.textAlign = 'right';
+      ctx.fillText(v.toFixed(2), cssW - 6, y);
+    }
+
+    // Top & Bottom X-axis date ticks + subtle vertical gridlines
+    const xTicks = vcComputeDateTicks(dates, vcData.range);
+    let lastTickX = -999;
+    ctx.font = '500 11.5px "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    for (const tk of xTicks) {
+      const x = Math.round(xOf(tk.idx)) + 0.5;
+      if (x < padLeft + 26 || x > cssW - padRight - 26) continue;
+      if (x - lastTickX < 62) continue;
+      lastTickX = x;
+
+      // Subtle vertical gridline
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x, padTop);
+      ctx.lineTo(x, cssH - padBottom);
+      ctx.stroke();
+
+      // Top & bottom tick marks
+      ctx.strokeStyle = '#3a4250';
+      ctx.beginPath();
+      ctx.moveTo(x, padTop - 4);
+      ctx.lineTo(x, padTop);
+      ctx.moveTo(x, cssH - padBottom);
+      ctx.lineTo(x, cssH - padBottom + 4);
+      ctx.stroke();
+
+      ctx.fillStyle = '#b9c1ce';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tk.label, x, padTop / 2);
+      ctx.fillText(tk.label, x, cssH - padBottom / 2 + 1);
+    }
+
+    // Clip to plot box for crisp lines
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padLeft, padTop, plotW, plotH);
+    ctx.clip();
+
+    // Draw each active volatility curve
+    for (const s of plotted) {
+      const vals = s.values;
+      if (!Array.isArray(vals) || vals.length === 0) continue;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.isComparison ? 1.55 : 1.35;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      if (s.isComparison) ctx.setLineDash([]);
+      ctx.beginPath();
+      let penDown = false;
+      for (let i = 0; i < count; i++) {
+        const v = vals[i];
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) {
+          penDown = false;
+          continue;
+        }
+        const x = xOf(i);
+        const y = yOf(Number(v));
+        if (!penDown) {
+          ctx.moveTo(x, y);
+          penDown = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
+
+    // Hover crosshair + per-series point dots
+    if (vcHoverIdx >= 0 && vcHoverIdx < count) {
+      const hx = Math.round(xOf(vcHoverIdx)) + 0.5;
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.38)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(hx, padTop);
+      ctx.lineTo(hx, cssH - padBottom);
+      if (vcHoverY !== null && vcHoverY >= padTop && vcHoverY <= cssH - padBottom) {
+        const hy = Math.round(vcHoverY) + 0.5;
+        ctx.moveTo(padLeft, hy);
+        ctx.lineTo(cssW - padRight, hy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (const s of plotted) {
+        const v = s.values[vcHoverIdx];
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) continue;
+        const cy = yOf(Number(v));
+        ctx.beginPath();
+        ctx.arc(hx, cy, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = s.color;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = '#0c0e11';
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+
+    // Right-axis cursor value readout badge when hovering
+    if (vcHoverIdx >= 0 && vcHoverY !== null && vcHoverY >= padTop && vcHoverY <= cssH - padBottom) {
+      const hoverVal = minY + (1 - (vcHoverY - padTop) / plotH) * spanY;
+      const pillH = 18;
+      const py = Math.max(padTop + 1, Math.min(cssH - padBottom - pillH - 1, vcHoverY - pillH / 2));
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(cssW - padRight + 1, py, padRight - 2, pillH);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 11.5px "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(hoverVal.toFixed(2), cssW - 6, py + pillH / 2 + 0.5);
+    }
+  }
+
+  function exportVolChartCsv() {
+    if (!vcData || !Array.isArray(vcData.dates) || vcData.dates.length === 0) {
+      showToast('No volatility chart data to export');
+      return;
+    }
+    const plotted = vcBuildActivePlotSeries();
+    const header = ['Date', ...plotted.map(s => s.name)];
+    const lines = [header.join(',')];
+    for (let i = 0; i < vcData.dates.length; i++) {
+      const row = [vcData.dates[i]];
+      for (const s of plotted) {
+        const v = s.values[i];
+        row.push(v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v).toFixed(2) : '');
+      }
+      lines.push(row.join(','));
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${vcData.symbol}_vol_chart_${vcData.range}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${vcData.symbol} ${vcData.range} volatility CSV`);
+  }
+
+  function toggleVcStudiesModal(forceState = null) {
+    if (!els.vcStudiesModal) return;
+    const isHidden = els.vcStudiesModal.classList.contains('hidden');
+    const shouldShow = forceState !== null ? forceState : isHidden;
+    if (shouldShow) {
+      renderVcStudiesModal();
+      els.vcStudiesModal.classList.remove('hidden');
+    } else {
+      els.vcStudiesModal.classList.add('hidden');
+    }
+  }
+
+  function removeVcComparison(cmpId) {
+    const prev = Array.isArray(prefs.vcComparisons) ? prefs.vcComparisons : [];
+    prefs.vcComparisons = prev.filter(c => c.id !== cmpId);
+    savePrefs();
+    renderVcStudiesModal();
+    renderVcLegend(vcHoverIdx);
+    drawVolChart();
+  }
+
+  // Vol Chart Event Listeners
+  if (els.btnVcStudies) {
+    els.btnVcStudies.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleVcStudiesModal();
+    });
+  }
+
+  if (els.vcLegend) {
+    els.vcLegend.addEventListener('click', (e) => {
+      const rmBtn = e.target.closest('[data-vc-rm-cmp]');
+      if (rmBtn) {
+        e.stopPropagation();
+        removeVcComparison(rmBtn.dataset.vcRmCmp);
+        return;
+      }
+      e.stopPropagation();
+      toggleVcStudiesModal();
+    });
+  }
+
+  if (els.vcStudiesClose) {
+    els.vcStudiesClose.addEventListener('click', () => toggleVcStudiesModal(false));
+  }
+
+  if (els.vcSeriesGrid) {
+    els.vcSeriesGrid.addEventListener('change', (e) => {
+      const toggle = e.target.closest('[data-vc-term-toggle]');
+      if (!toggle) return;
+      const key = toggle.dataset.vcTermToggle;
+      if (!VC_VALID_TERMS.has(key)) return;
+      const next = new Set(Array.isArray(prefs.vcEnabled) ? prefs.vcEnabled : VC_DEFAULT_ENABLED);
+      if (toggle.checked) next.add(key);
+      else next.delete(key);
+      prefs.vcEnabled = Array.from(next);
+      savePrefs();
+
+      if (toggle.checked && vcSymbol && (!vcData || !vcData.series?.[key])) {
+        loadVolChart(vcSymbol, { onlyTerms: [key] });
+      } else {
+        renderVcLegend(vcHoverIdx);
+        drawVolChart();
+      }
+    });
+
+    els.vcSeriesGrid.addEventListener('input', (e) => {
+      const picker = e.target.closest('[data-vc-term-color]');
+      if (!picker) return;
+      const key = picker.dataset.vcTermColor;
+      if (!VC_VALID_TERMS.has(key)) return;
+      prefs.vcColors = { ...(prefs.vcColors || VC_DEFAULT_COLORS), [key]: picker.value };
+      savePrefs();
+      renderVcLegend(vcHoverIdx);
+      drawVolChart();
+    });
+  }
+
+  if (els.vcCmpTypeIv) {
+    els.vcCmpTypeIv.addEventListener('click', () => {
+      vcCmpType = 'iv';
+      els.vcCmpTypeIv.classList.add('active');
+      if (els.vcCmpTypeHv) els.vcCmpTypeHv.classList.remove('active');
+      renderVcCmpTermOptions();
+    });
+  }
+  if (els.vcCmpTypeHv) {
+    els.vcCmpTypeHv.addEventListener('click', () => {
+      vcCmpType = 'hv';
+      els.vcCmpTypeHv.classList.add('active');
+      if (els.vcCmpTypeIv) els.vcCmpTypeIv.classList.remove('active');
+      renderVcCmpTermOptions();
+    });
+  }
+
+  if (els.vcCompareForm) {
+    els.vcCompareForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const sym = sanitizeSymbol(els.vcCmpSym?.value || '');
+      if (!sym) {
+        showToast('Enter a ticker symbol to compare');
+        els.vcCmpSym?.focus();
+        return;
+      }
+      const term = String(els.vcCmpTerm?.value || '30');
+      const key = `${vcCmpType}${term}`;
+      if (!VC_VALID_TERMS.has(key)) return;
+      const color = els.vcCmpColor?.value || '#ffffff';
+      const id = `${sym}:${key}`;
+      const range = VC_VALID_RANGES.has(prefs.vcRange) ? prefs.vcRange : '2Y';
+
+      if (els.vcCmpAdd) {
+        els.vcCmpAdd.disabled = true;
+        els.vcCmpAdd.textContent = '...';
+      }
+      try {
+        await vcFetchComparisonSymbol(sym, range, [key], false);
+        const list = Array.isArray(prefs.vcComparisons) ? [...prefs.vcComparisons] : [];
+        const existingIdx = list.findIndex(c => c.id === id);
+        const item = { id, symbol: sym, type: vcCmpType, term: Number(term), key, color };
+        if (existingIdx >= 0) list[existingIdx] = item;
+        else list.push(item);
+        prefs.vcComparisons = list.slice(0, 12);
+        savePrefs();
+
+        if (els.vcCmpSym) els.vcCmpSym.value = '';
+        renderVcStudiesModal();
+        renderVcLegend(vcHoverIdx);
+        drawVolChart();
+        showToast(`Added ${sym}_${key.toUpperCase()} comparison`);
+      } catch (err) {
+        showToast(err.message || `Failed to compare ${sym}`);
+      } finally {
+        if (els.vcCmpAdd) {
+          els.vcCmpAdd.disabled = false;
+          els.vcCmpAdd.textContent = 'ADD';
+        }
+      }
+    });
+  }
+
+  if (els.vcCmpList) {
+    els.vcCmpList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-vc-rm-cmp]');
+      if (!btn) return;
+      removeVcComparison(btn.dataset.vcRmCmp);
+    });
+  }
+
+  if (els.vcRangeSelect) {
+    els.vcRangeSelect.value = prefs.vcRange || '2Y';
+    els.vcRangeSelect.addEventListener('change', () => {
+      const nextRange = els.vcRangeSelect.value;
+      if (!VC_VALID_RANGES.has(nextRange)) return;
+      prefs.vcRange = nextRange;
+      savePrefs();
+      if (vcSymbol) {
+        loadVolChart(vcSymbol);
+      }
+    });
+  }
+
+  if (els.vcSymForm) {
+    els.vcSymForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const sym = sanitizeSymbol(els.vcSymInput?.value || '');
+      if (!sym) return;
+      loadVolChart(sym);
+      loadQuoteBox(sym, { silent: true });
+      els.vcSymInput?.blur();
+    });
+  }
+
+  if (els.btnVcRefresh) {
+    els.btnVcRefresh.addEventListener('click', () => {
+      if (!vcSymbol) return;
+      loadVolChart(vcSymbol, { forceRefresh: true });
+    });
+  }
+
+  if (els.btnVcExport) {
+    els.btnVcExport.addEventListener('click', exportVolChartCsv);
+  }
+
+  if (els.vcCanvas) {
+    els.vcCanvas.addEventListener('mousemove', (e) => {
+      if (!vcLayout || !vcData || !Array.isArray(vcData.dates) || vcData.dates.length < 2) return;
+      const rect = els.vcCanvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const { padLeft, padTop, plotW, plotH, count } = vcLayout;
+      if (mx < padLeft || mx > padLeft + plotW || my < padTop || my > padTop + plotH) {
+        if (vcHoverIdx !== -1) {
+          vcHoverIdx = -1;
+          vcHoverY = null;
+          if (els.vcHoverDate) els.vcHoverDate.classList.add('hidden');
+          renderVcLegend(-1);
+          drawVolChart();
+        }
+        return;
+      }
+      const ratio = (mx - padLeft) / Math.max(1, plotW);
+      const nextIdx = Math.max(0, Math.min(count - 1, Math.round(ratio * (count - 1))));
+      vcHoverY = my;
+      if (nextIdx !== vcHoverIdx) {
+        vcHoverIdx = nextIdx;
+        renderVcLegend(vcHoverIdx);
+        if (els.vcHoverDate) {
+          els.vcHoverDate.textContent = vcData.dates[vcHoverIdx] || '';
+          els.vcHoverDate.classList.remove('hidden');
+        }
+      }
+      drawVolChart();
+    });
+
+    els.vcCanvas.addEventListener('mouseleave', () => {
+      if (vcHoverIdx !== -1 || vcHoverY !== null) {
+        vcHoverIdx = -1;
+        vcHoverY = null;
+        if (els.vcHoverDate) els.vcHoverDate.classList.add('hidden');
+        renderVcLegend(-1);
+        drawVolChart();
+      }
+    });
+  }
+
+  if (els.vcStage && typeof ResizeObserver !== 'undefined') {
+    const vcResizeObs = new ResizeObserver(() => {
+      if (activeView === 'vol-chart') {
+        drawVolChart();
+      }
+    });
+    vcResizeObs.observe(els.vcStage);
+  }
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (activeView === 'vol-chart') drawVolChart();
+    });
+  }
+
+  // ============================================================================
+  // LiveVol-Style Pro Scanner & Scan Constructor
+  // ============================================================================
+  let scanUniverseRows = [];
+  let scanLastResults = [];
+  let scanExampleOpen = true;
+  let scanResultSort = { key: null, dir: 'desc' };
+  let scEditId = null; // null = new scan
+  let scDraftFields = [];
+  let scCollapsedCats = new Set(['Volatility Differences', 'Options Flow & GEX', 'Underlying Volume', 'Technicals']);
+
+  function scanGetAllScans() {
+    const custom = Array.isArray(prefs.customScans) ? prefs.customScans : [];
+    return { custom, examples: EXAMPLE_SCANS };
+  }
+
+  function scanFindById(id) {
+    const { custom, examples } = scanGetAllScans();
+    return custom.find(s => s.id === id) || examples.find(s => s.id === id) || examples[0];
+  }
+
+  function scanIsCustom(id) {
+    return Array.isArray(prefs.customScans) && prefs.customScans.some(s => s.id === id);
+  }
+
+  function scanFmtCell(val, def) {
+    if (val === null || val === undefined || val === '') return '—';
+    const fmt = def?.fmt || 'str';
+    if (fmt === 'sym' || fmt === 'str') return String(val);
+    const n = Number(val);
+    if (!Number.isFinite(n)) return String(val);
+    switch (fmt) {
+      case 'price':
+        return n.toFixed(2);
+      case 'pct':
+        return `${n.toFixed(2)}%`;
+      case 'pctSigned':
+        return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`;
+      case 'dec1':
+        return n.toFixed(1);
+      case 'dec2':
+        return n.toFixed(2);
+      case 'dec2Signed':
+        return `${n > 0 ? '+' : ''}${n.toFixed(2)}`;
+      case 'ratio':
+        return `${n.toFixed(2)}x`;
+      case 'int':
+        return Math.round(n).toLocaleString();
+      case 'money': {
+        const abs = Math.abs(n);
+        if (abs >= 1e12) return `$${(n / 1e12).toFixed(2)}T`;
+        if (abs >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+        if (abs >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+        if (abs >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+        return `$${Math.round(n).toLocaleString()}`;
+      }
+      case 'moneySigned': {
+        const abs = Math.abs(n);
+        const sign = n < 0 ? '-' : (n > 0 ? '+' : '');
+        if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+        if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+        if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+        return `${sign}$${Math.round(abs).toLocaleString()}`;
+      }
+      case 'compact': {
+        const abs = Math.abs(n);
+        if (abs >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+        if (abs >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+        if (abs >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+        return Math.round(n).toLocaleString();
+      }
+      case 'compactSigned': {
+        const abs = Math.abs(n);
+        const sign = n < 0 ? '-' : (n > 0 ? '+' : '');
+        if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(2)}B`;
+        if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(2)}M`;
+        if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)}K`;
+        return `${sign}${Math.round(abs).toLocaleString()}`;
+      }
+      default:
+        return String(val);
+    }
+  }
+
+  function scanCellClass(val, def) {
+    if (!def) return '';
+    if (def.fmt === 'sym') return 'scan-sym-cell';
+    if (def.type !== 'num') return '';
+    const classes = ['num'];
+    const n = Number(val);
+    if (Number.isFinite(n) && ['pctSigned', 'dec2Signed', 'moneySigned', 'compactSigned'].includes(def.fmt)) {
+      if (n > 0) classes.push('scan-pos');
+      else if (n < 0) classes.push('scan-neg');
+    }
+    return classes.join(' ');
+  }
+
+  function scanMatchesFilter(rowVal, fieldSpec, fieldDef) {
+    const op = fieldSpec.op || 'none';
+    if (op === 'none') return true;
+    if (op === 'not_empty') return rowVal !== null && rowVal !== undefined && String(rowVal).trim() !== '';
+
+    const isNum = fieldDef?.type === 'num';
+    if (isNum) {
+      const n = Number(rowVal);
+      if (rowVal === null || rowVal === undefined || rowVal === '' || !Number.isFinite(n)) return false;
+      const v1 = Number(fieldSpec.val);
+      const v2 = Number(fieldSpec.val2);
+      if (op === '=') return Number.isFinite(v1) && n === v1;
+      if (op === '!=') return Number.isFinite(v1) && n !== v1;
+      if (op === '>') return Number.isFinite(v1) && n > v1;
+      if (op === '>=') return Number.isFinite(v1) && n >= v1;
+      if (op === '<') return Number.isFinite(v1) && n < v1;
+      if (op === '<=') return Number.isFinite(v1) && n <= v1;
+      if (op === 'range') {
+        const min = Number.isFinite(v1) ? v1 : -Infinity;
+        const max = Number.isFinite(v2) ? v2 : Infinity;
+        return n >= min && n <= max;
+      }
+      if (op === 'not_range') {
+        const min = Number.isFinite(v1) ? v1 : -Infinity;
+        const max = Number.isFinite(v2) ? v2 : Infinity;
+        return n < min || n > max;
+      }
+      return true;
+    }
+
+    const s = String(rowVal ?? '').toLowerCase();
+    const target = String(fieldSpec.val ?? '').trim().toLowerCase();
+    if (!target) return true;
+    if (op === '=') return s === target;
+    if (op === '!=') return s !== target;
+    if (op === 'contains') return s.includes(target);
+    return true;
+  }
+
+  function evaluateScan(rows, fields, overrideSort = null) {
+    const specs = Array.isArray(fields) ? fields : [];
+    const filtered = rows.filter(row => {
+      for (const f of specs) {
+        const def = SCAN_FIELD_MAP.get(f.key);
+        if (!scanMatchesFilter(row[f.key], f, def)) return false;
+      }
+      return true;
+    });
+
+    const sortSpec = (overrideSort && overrideSort.key)
+      ? overrideSort
+      : specs.find(f => f.sort === 'asc' || f.sort === 'desc');
+
+    if (sortSpec) {
+      const sortKey = sortSpec.key;
+      const dir = (sortSpec.dir || sortSpec.sort) === 'asc' ? 1 : -1;
+      const def = SCAN_FIELD_MAP.get(sortKey);
+      const isNum = def?.type === 'num';
+      filtered.sort((a, b) => {
+        const va = a[sortKey];
+        const vb = b[sortKey];
+        const aNull = va === null || va === undefined || va === '';
+        const bNull = vb === null || vb === undefined || vb === '';
+        if (aNull && bNull) return 0;
+        if (aNull) return 1;
+        if (bNull) return -1;
+        if (isNum) return (Number(va) - Number(vb)) * dir;
+        return String(va).localeCompare(String(vb)) * dir;
+      });
+    }
+    return filtered;
+  }
+
+  async function loadScannerUniverse(forceRefresh = false) {
+    if (els.scanLoadingBadge) els.scanLoadingBadge.classList.remove('hidden');
+    try {
+      const res = await fetch(`/api/scanner/stocks${forceRefresh ? '?refresh=1' : ''}`);
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || 'Failed to load stock screener');
+      }
+      const data = await res.json();
+      scanUniverseRows = Array.isArray(data.rows) ? data.rows : [];
+      runActiveScan();
+    } catch (err) {
+      showToast(err.message || 'Failed to load scanner data');
+    } finally {
+      if (els.scanLoadingBadge) els.scanLoadingBadge.classList.add('hidden');
+    }
+  }
+
+  function renderScanSidebar() {
+    if (!els.scanCustomList || !els.scanExampleList) return;
+    const { custom, examples } = scanGetAllScans();
+    const activeId = prefs.activeScanId;
+
+    if (custom.length === 0) {
+      els.scanCustomList.innerHTML = `<div style="padding:7px 10px; font-size:11.5px; color:var(--text-dim);">No custom scans yet — click <strong>+</strong> above</div>`;
+    } else {
+      els.scanCustomList.innerHTML = custom.map(s => `
+        <div class="scan-item ${s.id === activeId ? 'active' : ''}" data-scan-id="${escHtml(s.id)}">
+          <span class="scan-item-name" title="${escHtml(s.description || s.name)}">${escHtml(s.name)}</span>
+          <span class="scan-item-actions">
+            <button type="button" class="scan-item-btn" data-scan-edit="${escHtml(s.id)}" title="Edit scan">✎</button>
+            <button type="button" class="scan-item-btn del" data-scan-del="${escHtml(s.id)}" title="Delete scan">✕</button>
+          </span>
+        </div>
+      `).join('');
+    }
+
+    els.scanExampleList.classList.toggle('hidden', !scanExampleOpen);
+    if (els.scanExArrow) els.scanExArrow.textContent = scanExampleOpen ? '▾' : '▸';
+    els.scanExampleList.innerHTML = examples.map(s => `
+      <div class="scan-item ${s.id === activeId ? 'active' : ''}" data-scan-id="${escHtml(s.id)}">
+        <span class="scan-item-name" title="${escHtml(s.description || s.name)}">${escHtml(s.name)}</span>
+      </div>
+    `).join('');
+  }
+
+  function runActiveScan() {
+    const scan = scanFindById(prefs.activeScanId);
+    if (!scan) return;
+    const isCustom = scanIsCustom(scan.id);
+
+    if (els.scanActiveTitle) els.scanActiveTitle.textContent = scan.name;
+    if (els.scanActiveDesc) els.scanActiveDesc.textContent = scan.description || '';
+    if (els.btnScanEdit) els.btnScanEdit.classList.toggle('hidden', !isCustom);
+
+    const visibleCols = (scan.fields || []).filter(f => f.show !== false && SCAN_FIELD_MAP.has(f.key));
+    if (visibleCols.length === 0) {
+      visibleCols.push({ key: 'symbol', show: true });
+    }
+
+    scanLastResults = evaluateScan(scanUniverseRows, scan.fields, scanResultSort);
+    if (els.scanTotalCount) {
+      els.scanTotalCount.textContent = `Total ${scanLastResults.length.toLocaleString()} views`;
+    }
+
+    if (els.scanThead) {
+      els.scanThead.innerHTML = `<tr>${visibleCols.map(c => {
+        const def = SCAN_FIELD_MAP.get(c.key);
+        const isSorted = scanResultSort.key === c.key;
+        const arrow = isSorted ? (scanResultSort.dir === 'asc' ? ' ▲' : ' ▼') : '';
+        return `<th class="${def?.type === 'num' ? 'num' : ''}" data-scan-sort="${escHtml(c.key)}" title="Click to sort by ${escHtml(def?.label || c.key)}">${escHtml((def?.label || c.key).toUpperCase())}${arrow}</th>`;
+      }).join('')}</tr>`;
+    }
+
+    if (els.scanTbody) {
+      const displayRows = scanLastResults.slice(0, 500);
+      if (displayRows.length === 0) {
+        els.scanTbody.innerHTML = '';
+        if (els.scanEmpty) els.scanEmpty.classList.remove('hidden');
+      } else {
+        if (els.scanEmpty) els.scanEmpty.classList.add('hidden');
+        els.scanTbody.innerHTML = displayRows.map(r => {
+          const tds = visibleCols.map(c => {
+            const def = SCAN_FIELD_MAP.get(c.key);
+            const cls = scanCellClass(r[c.key], def);
+            const txt = scanFmtCell(r[c.key], def);
+            return `<td class="${cls}">${escHtml(txt)}</td>`;
+          }).join('');
+          return `<tr data-scan-sym="${escHtml(r.symbol)}">${tds}</tr>`;
+        }).join('');
+      }
+    }
+  }
+
+  function exportScanCsv() {
+    const scan = scanFindById(prefs.activeScanId);
+    if (!scan || scanLastResults.length === 0) {
+      showToast('No scanner results to export');
+      return;
+    }
+    const cols = (scan.fields || []).filter(f => f.show !== false && SCAN_FIELD_MAP.has(f.key));
+    const header = cols.map(c => SCAN_FIELD_MAP.get(c.key)?.label || c.key);
+    const lines = [header.join(',')];
+    for (const r of scanLastResults) {
+      const vals = cols.map(c => {
+        const raw = r[c.key];
+        if (raw === null || raw === undefined) return '';
+        const str = String(raw);
+        return str.includes(',') ? `"${str.replace(/"/g, '""')}"` : str;
+      });
+      lines.push(vals.join(','));
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${scan.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_scan.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${scanLastResults.length} scanner rows`);
+  }
+
+  // Scan Constructor Modal Functions
+  function renderScFieldTree() {
+    if (!els.scFieldTree) return;
+    const q = String(els.scFieldSearch?.value || '').trim().toLowerCase();
+    const addedSet = new Set(scDraftFields.map(f => f.key));
+
+    const cats = [];
+    const byCat = new Map();
+    for (const f of SCAN_FIELD_CATALOG) {
+      if (q && !f.label.toLowerCase().includes(q) && !f.cat.toLowerCase().includes(q) && !f.key.toLowerCase().includes(q)) {
+        continue;
+      }
+      if (!byCat.has(f.cat)) {
+        byCat.set(f.cat, []);
+        cats.push(f.cat);
+      }
+      byCat.get(f.cat).push(f);
+    }
+
+    els.scFieldTree.innerHTML = cats.map(cat => {
+      const items = byCat.get(cat);
+      const isOpen = q ? true : !scCollapsedCats.has(cat);
+      return `
+        <div class="sc-cat-group">
+          <button type="button" class="sc-cat-head" data-sc-cat="${escHtml(cat)}">
+            <span>${isOpen ? '▾' : '▸'} ${escHtml(cat)}</span>
+            <span class="sc-cat-count">${items.length}</span>
+          </button>
+          <div class="sc-cat-items ${isOpen ? '' : 'hidden'}">
+            ${items.map(f => `
+              <div class="sc-tree-item ${addedSet.has(f.key) ? 'is-added' : ''}" data-sc-add-field="${escHtml(f.key)}" title="Double-click or click + to add ${escHtml(f.label)}">
+                <span>${escHtml(f.label)}</span>
+                <button type="button" class="sc-tree-add" data-sc-add-btn="${escHtml(f.key)}">+</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderScBuilderRows() {
+    if (!els.scFieldsBody) return;
+    if (scDraftFields.length === 0) {
+      els.scFieldsBody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:22px; color:var(--text-dim);">No fields selected — double-click any field on the left</td></tr>`;
+      return;
+    }
+
+    els.scFieldsBody.innerHTML = scDraftFields.map((f, idx) => {
+      const def = SCAN_FIELD_MAP.get(f.key);
+      const isNum = def?.type === 'num';
+      const ops = isNum
+        ? [
+            ['none', 'No filter'],
+            ['>', '>'],
+            ['>=', '>='],
+            ['<', '<'],
+            ['<=', '<='],
+            ['=', '='],
+            ['!=', '!='],
+            ['range', 'In range'],
+            ['not_range', 'Not in range'],
+            ['not_empty', 'Not empty']
+          ]
+        : [
+            ['none', 'No filter'],
+            ['contains', 'Contains'],
+            ['=', 'Equals'],
+            ['!=', 'Not equal'],
+            ['not_empty', 'Not empty']
+          ];
+      const op = f.op || 'none';
+      const showVal1 = op !== 'none' && op !== 'not_empty';
+      const showVal2 = op === 'range' || op === 'not_range';
+      const sortLbl = f.sort === 'asc' ? 'ASC ↑' : f.sort === 'desc' ? 'DESC ↓' : '—';
+
+      return `
+        <tr data-sc-idx="${idx}">
+          <td>
+            <div style="font-weight:600; color:var(--text-bright);">${escHtml(def?.label || f.key)}</div>
+            <div style="font-size:10.5px; color:var(--text-dim);">${escHtml(def?.cat || '')}</div>
+          </td>
+          <td style="text-align:center;">
+            <button type="button" class="sc-sort-btn ${f.sort || ''}" data-sc-sort="${idx}" title="Cycle sort order">${sortLbl}</button>
+          </td>
+          <td>
+            <div class="sc-filter-cell">
+              <select class="sc-filter-op" data-sc-op="${idx}">
+                ${ops.map(([val, lbl]) => `<option value="${val}" ${op === val ? 'selected' : ''}>${lbl}</option>`).join('')}
+              </select>
+              ${showVal1 ? `<input type="${isNum ? 'number' : 'text'}" step="any" class="sc-filter-val mono" data-sc-val="${idx}" value="${escHtml(f.val ?? '')}" placeholder="${showVal2 ? 'Min' : 'Value'}" />` : ''}
+              ${showVal2 ? `<input type="number" step="any" class="sc-filter-val mono" data-sc-val2="${idx}" value="${escHtml(f.val2 ?? '')}" placeholder="Max" />` : ''}
+            </div>
+          </td>
+          <td style="text-align:center;">
+            <label class="vc-switch" title="Show column in results">
+              <input type="checkbox" data-sc-show="${idx}" ${f.show !== false ? 'checked' : ''} />
+              <span class="vc-slider"></span>
+            </label>
+          </td>
+          <td style="text-align:right; white-space:nowrap;">
+            <button type="button" class="scan-item-btn" data-sc-up="${idx}" title="Move up">↑</button>
+            <button type="button" class="scan-item-btn" data-sc-down="${idx}" title="Move down">↓</button>
+            <button type="button" class="scan-item-btn del" data-sc-rm="${idx}" title="Remove">✕</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  async function runScPreview() {
+    if (!scanUniverseRows.length) {
+      if (els.scPreviewCount) els.scPreviewCount.textContent = 'Loading...';
+      await loadScannerUniverse(false);
+    }
+    const cols = scDraftFields.filter(f => f.show !== false && SCAN_FIELD_MAP.has(f.key));
+    const matches = evaluateScan(scanUniverseRows, scDraftFields, null);
+    if (els.scPreviewCount) els.scPreviewCount.textContent = `Total ${matches.length.toLocaleString()} views`;
+
+    if (els.scPreviewThead) {
+      els.scPreviewThead.innerHTML = `<tr>${cols.map(c => {
+        const def = SCAN_FIELD_MAP.get(c.key);
+        return `<th class="${def?.type === 'num' ? 'num' : ''}">${escHtml((def?.label || c.key).toUpperCase())}</th>`;
+      }).join('')}</tr>`;
+    }
+    if (els.scPreviewTbody) {
+      const slice = matches.slice(0, 100);
+      if (slice.length === 0) {
+        els.scPreviewTbody.innerHTML = '';
+        if (els.scPreviewEmpty) {
+          els.scPreviewEmpty.textContent = 'No matching symbols for current filters';
+          els.scPreviewEmpty.classList.remove('hidden');
+        }
+      } else {
+        if (els.scPreviewEmpty) els.scPreviewEmpty.classList.add('hidden');
+        els.scPreviewTbody.innerHTML = slice.map(r => `<tr>${cols.map(c => {
+          const def = SCAN_FIELD_MAP.get(c.key);
+          return `<td class="${scanCellClass(r[c.key], def)}">${escHtml(scanFmtCell(r[c.key], def))}</td>`;
+        }).join('')}</tr>`).join('');
+      }
+    }
+  }
+
+  function openScanConstructor(mode = 'new', sourceScan = null) {
+    if (mode === 'edit' && sourceScan) {
+      scEditId = sourceScan.id;
+      if (els.scName) els.scName.value = sourceScan.name || '';
+      if (els.scDesc) els.scDesc.value = sourceScan.description || '';
+      scDraftFields = (sourceScan.fields || []).map(f => ({ ...f }));
+    } else if (mode === 'clone' && sourceScan) {
+      scEditId = null;
+      if (els.scName) els.scName.value = `${sourceScan.name} (Custom)`;
+      if (els.scDesc) els.scDesc.value = sourceScan.description || '';
+      scDraftFields = (sourceScan.fields || []).map(f => ({ ...f }));
+    } else {
+      scEditId = null;
+      if (els.scName) els.scName.value = '';
+      if (els.scDesc) els.scDesc.value = '';
+      scDraftFields = [
+        { key: 'symbol', sort: 'none', op: 'none', val: '', val2: '', show: true },
+        { key: 'close', sort: 'none', op: 'none', val: '', val2: '', show: true }
+      ];
+    }
+
+    if (els.scFieldSearch) els.scFieldSearch.value = '';
+    if (els.scPreviewThead) els.scPreviewThead.innerHTML = '';
+    if (els.scPreviewTbody) els.scPreviewTbody.innerHTML = '';
+    if (els.scPreviewEmpty) {
+      els.scPreviewEmpty.innerHTML = 'Preview data not yet loaded — click <strong>PREVIEW</strong> below';
+      els.scPreviewEmpty.classList.remove('hidden');
+    }
+    if (els.scPreviewCount) els.scPreviewCount.textContent = 'Total 0 views';
+
+    renderScFieldTree();
+    renderScBuilderRows();
+    openModal(els.modalScanConstructor);
+    setTimeout(() => els.scName?.focus(), 40);
+  }
+
+  function scAddField(key) {
+    if (!SCAN_FIELD_MAP.has(key)) return;
+    if (scDraftFields.some(f => f.key === key)) {
+      showToast(`${SCAN_FIELD_MAP.get(key).label} is already in this scan`);
+      return;
+    }
+    scDraftFields.push({ key, sort: 'none', op: 'none', val: '', val2: '', show: true });
+    renderScFieldTree();
+    renderScBuilderRows();
+  }
+
+  // Scanner Event Listeners
+  if (els.btnScanNew) els.btnScanNew.addEventListener('click', () => openScanConstructor('new'));
+  if (els.btnScanExToggle) {
+    els.btnScanExToggle.addEventListener('click', () => {
+      scanExampleOpen = !scanExampleOpen;
+      renderScanSidebar();
+    });
+  }
+  if (els.btnScanRun) els.btnScanRun.addEventListener('click', () => loadScannerUniverse(true));
+  if (els.btnScanExport) els.btnScanExport.addEventListener('click', exportScanCsv);
+  if (els.btnScanEdit) {
+    els.btnScanEdit.addEventListener('click', () => {
+      const scan = scanFindById(prefs.activeScanId);
+      if (scan && scanIsCustom(scan.id)) openScanConstructor('edit', scan);
+    });
+  }
+  if (els.btnScanClone) {
+    els.btnScanClone.addEventListener('click', () => {
+      const scan = scanFindById(prefs.activeScanId);
+      if (scan) openScanConstructor('clone', scan);
+    });
+  }
+
+  const handleScanSidebarClick = (e) => {
+    const editBtn = e.target.closest('[data-scan-edit]');
+    if (editBtn) {
+      e.stopPropagation();
+      const scan = scanFindById(editBtn.dataset.scanEdit);
+      if (scan) openScanConstructor('edit', scan);
+      return;
+    }
+    const delBtn = e.target.closest('[data-scan-del]');
+    if (delBtn) {
+      e.stopPropagation();
+      const delId = delBtn.dataset.scanDel;
+      prefs.customScans = (prefs.customScans || []).filter(s => s.id !== delId);
+      if (prefs.activeScanId === delId) prefs.activeScanId = EXAMPLE_SCANS[0].id;
+      savePrefs();
+      persistServerConfig({ customScans: prefs.customScans }, true);
+      renderScanSidebar();
+      runActiveScan();
+      showToast('Deleted custom scan');
+      return;
+    }
+    const item = e.target.closest('[data-scan-id]');
+    if (item) {
+      prefs.activeScanId = item.dataset.scanId;
+      scanResultSort = { key: null, dir: 'desc' };
+      savePrefs();
+      renderScanSidebar();
+      runActiveScan();
+    }
+  };
+  if (els.scanCustomList) els.scanCustomList.addEventListener('click', handleScanSidebarClick);
+  if (els.scanExampleList) els.scanExampleList.addEventListener('click', handleScanSidebarClick);
+
+  if (els.scanThead) {
+    els.scanThead.addEventListener('click', (e) => {
+      const th = e.target.closest('[data-scan-sort]');
+      if (!th) return;
+      const key = th.dataset.scanSort;
+      if (scanResultSort.key === key) {
+        scanResultSort.dir = scanResultSort.dir === 'desc' ? 'asc' : 'desc';
+      } else {
+        scanResultSort = { key, dir: 'desc' };
+      }
+      runActiveScan();
+    });
+  }
+
+  if (els.scanTbody) {
+    els.scanTbody.addEventListener('click', (e) => {
+      const tr = e.target.closest('[data-scan-sym]');
+      if (!tr) return;
+      const sym = tr.dataset.scanSym;
+      if (sym) loadQuoteBox(sym, { silent: true });
+    });
+  }
+
+  // Scan Constructor Modal Listeners
+  if (els.scFieldSearch) {
+    els.scFieldSearch.addEventListener('input', renderScFieldTree);
+  }
+  if (els.scFieldTree) {
+    els.scFieldTree.addEventListener('click', (e) => {
+      const catBtn = e.target.closest('[data-sc-cat]');
+      if (catBtn) {
+        const cat = catBtn.dataset.scCat;
+        if (scCollapsedCats.has(cat)) scCollapsedCats.delete(cat);
+        else scCollapsedCats.add(cat);
+        renderScFieldTree();
+        return;
+      }
+      const addBtn = e.target.closest('[data-sc-add-btn]');
+      if (addBtn) {
+        scAddField(addBtn.dataset.scAddBtn);
+      }
+    });
+    els.scFieldTree.addEventListener('dblclick', (e) => {
+      const item = e.target.closest('[data-sc-add-field]');
+      if (item) scAddField(item.dataset.scAddField);
+    });
+  }
+
+  if (els.scFieldsBody) {
+    els.scFieldsBody.addEventListener('click', (e) => {
+      const sortBtn = e.target.closest('[data-sc-sort]');
+      if (sortBtn) {
+        const idx = Number(sortBtn.dataset.scSort);
+        const cur = scDraftFields[idx]?.sort || 'none';
+        scDraftFields[idx].sort = cur === 'none' ? 'desc' : cur === 'desc' ? 'asc' : 'none';
+        // Only one primary sort at a time
+        if (scDraftFields[idx].sort !== 'none') {
+          scDraftFields.forEach((f, i) => { if (i !== idx) f.sort = 'none'; });
+        }
+        renderScBuilderRows();
+        return;
+      }
+      const upBtn = e.target.closest('[data-sc-up]');
+      if (upBtn) {
+        const idx = Number(upBtn.dataset.scUp);
+        if (idx > 0) {
+          [scDraftFields[idx - 1], scDraftFields[idx]] = [scDraftFields[idx], scDraftFields[idx - 1]];
+          renderScBuilderRows();
+        }
+        return;
+      }
+      const downBtn = e.target.closest('[data-sc-down]');
+      if (downBtn) {
+        const idx = Number(downBtn.dataset.scDown);
+        if (idx < scDraftFields.length - 1) {
+          [scDraftFields[idx + 1], scDraftFields[idx]] = [scDraftFields[idx], scDraftFields[idx + 1]];
+          renderScBuilderRows();
+        }
+        return;
+      }
+      const rmBtn = e.target.closest('[data-sc-rm]');
+      if (rmBtn) {
+        const idx = Number(rmBtn.dataset.scRm);
+        scDraftFields.splice(idx, 1);
+        renderScFieldTree();
+        renderScBuilderRows();
+      }
+    });
+
+    els.scFieldsBody.addEventListener('change', (e) => {
+      const opSel = e.target.closest('[data-sc-op]');
+      if (opSel) {
+        const idx = Number(opSel.dataset.scOp);
+        scDraftFields[idx].op = opSel.value;
+        renderScBuilderRows();
+        return;
+      }
+      const showCb = e.target.closest('[data-sc-show]');
+      if (showCb) {
+        const idx = Number(showCb.dataset.scShow);
+        scDraftFields[idx].show = showCb.checked;
+      }
+    });
+
+    els.scFieldsBody.addEventListener('input', (e) => {
+      const v1 = e.target.closest('[data-sc-val]');
+      if (v1) scDraftFields[Number(v1.dataset.scVal)].val = v1.value;
+      const v2 = e.target.closest('[data-sc-val2]');
+      if (v2) scDraftFields[Number(v2.dataset.scVal2)].val2 = v2.value;
+    });
+  }
+
+  if (els.btnScPreview) els.btnScPreview.addEventListener('click', runScPreview);
+  if (els.btnScSave) {
+    els.btnScSave.addEventListener('click', () => {
+      const name = String(els.scName?.value || '').trim();
+      if (!name) {
+        showToast('Please enter a scan name');
+        els.scName?.focus();
+        return;
+      }
+      if (scDraftFields.length === 0) {
+        showToast('Add at least one field to your scan');
+        return;
+      }
+      const desc = String(els.scDesc?.value || '').trim();
+      const custom = Array.isArray(prefs.customScans) ? [...prefs.customScans] : [];
+      const id = scEditId || `custom_${Date.now().toString(36)}`;
+      const scanObj = {
+        id,
+        name,
+        description: desc,
+        fields: scDraftFields.map(f => ({ ...f }))
+      };
+      const existIdx = custom.findIndex(s => s.id === id);
+      if (existIdx >= 0) custom[existIdx] = scanObj;
+      else custom.push(scanObj);
+
+      prefs.customScans = custom;
+      prefs.activeScanId = id;
+      scanResultSort = { key: null, dir: 'desc' };
+      savePrefs();
+      persistServerConfig({ customScans: prefs.customScans }, true);
+
+      closeModal(els.modalScanConstructor);
+      renderScanSidebar();
+      if (!scanUniverseRows.length) loadScannerUniverse(false);
+      else runActiveScan();
+      showToast(`Saved custom scan "${name}"`);
+    });
+  }
+
+  // ============================================================================
+  // LiveVol-Style Time & Sales Tab (Contract Selector + Intraday Scrubber)
+  // ============================================================================
+  let tsSymbol = '';
+  let tsContract = '';
+  let tsDate = '';
+  let tsRawRows = [];
+  let tsFilteredRows = [];
+  let tsSelectedIdx = -1;
+  let tsMaxMinutes = null; // null = ALL DAY; otherwise 570..960 ET minutes
+  let tsSeq = 0;
+
+  function getTodayEtDateStr() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  }
+
+  function tsParseEtMinutes(timeStr) {
+    const m = String(timeStr || '').match(/^(\d{2}):(\d{2})/);
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+
+  function tsFormatMinutesEt(mins) {
+    const h24 = Math.floor(mins / 60);
+    const m = mins % 60;
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+  }
+
+  function tsColorClass(t) {
+    const px = (t.price !== null && t.price !== undefined && Number.isFinite(Number(t.price))) ? Number(t.price) : null;
+    const bid = (t.bid !== null && t.bid !== undefined && Number.isFinite(Number(t.bid))) ? Number(t.bid) : null;
+    const ask = (t.ask !== null && t.ask !== undefined && Number.isFinite(Number(t.ask))) ? Number(t.ask) : null;
+    if (px !== null && bid !== null && ask !== null) {
+      const mid = (bid + ask) / 2;
+      if (px < mid - 1e-4) return 'side-ask';
+      if (px > mid + 1e-4) return 'side-bid';
+      return 'side-mid';
+    }
+    return sideClass(t.side);
+  }
+
+  function renderTsHeader() {
+    if (!els.tsThead) return;
+    const order = (prefs.tsColOrder && prefs.tsColOrder.length > 0) ? prefs.tsColOrder : DEFAULT_TS_COL_KEYS;
+    els.tsThead.innerHTML = `<tr>${order.map(k => {
+      const col = TS_COL_MAP.get(k);
+      if (!col) return '';
+      return `<th class="${col.num ? 'num' : ''}" data-drag-col="${escHtml(col.key)}" title="${escHtml(col.label)} (Right-click &amp; drag to move column)">${escHtml(col.label)}</th>`;
+    }).join('')}</tr>`;
+  }
+
+  function buildTsCell(colKey, t) {
+    switch (colKey) {
+      case 'time':
+        return `<td class="col-side mono">${escHtml(t.timeStr || '—')}</td>`;
+      case 'symbol':
+        return `<td class="col-side mono" style="font-weight:700;">${escHtml(t.symbol || tsSymbol || '—')}</td>`;
+      case 'option': {
+        const optTxt = t.contract || t.option || t.optionChain || '—';
+        return `<td class="col-side mono">${escHtml(optTxt)}</td>`;
+      }
+      case 'size':
+        return `<td class="num mono">${Number(t.size || 0).toLocaleString()}</td>`;
+      case 'price':
+        return `<td class="num col-side mono" style="font-weight:700;">${t.price !== null && t.price !== undefined ? Number(t.price).toFixed(2) : '—'}</td>`;
+      case 'theo':
+        return `<td class="num mono">${t.theo !== null && t.theo !== undefined ? Number(t.theo).toFixed(2) : '—'}</td>`;
+      case 'exchange':
+        return `<td class="mono">${escHtml(t.exchange || '—')}</td>`;
+      case 'condition':
+        return `<td class="mono">${escHtml(t.condition || 'Regular')}</td>`;
+      case 'spot': {
+        const sv = t.spot ?? t.underlying;
+        return `<td class="num mono">${sv !== null && sv !== undefined ? Number(sv).toFixed(2) : '—'}</td>`;
+      }
+      case 'market': {
+        const txt = (t.bid !== null && t.bid !== undefined && t.ask !== null && t.ask !== undefined)
+          ? `${Number(t.bid).toFixed(2)}×${Number(t.ask).toFixed(2)}`
+          : '—';
+        return `<td class="mono">${txt}</td>`;
+      }
+      case 'optSize': {
+        const txt = (t.nbboBidSize !== null && t.nbboBidSize !== undefined && t.nbboAskSize !== null && t.nbboAskSize !== undefined)
+          ? `${t.nbboBidSize}×${t.nbboAskSize}`
+          : '—';
+        return `<td class="mono">${txt}</td>`;
+      }
+      case 'iv': {
+        const ivVal = t.iv ?? t.tradeIv;
+        return `<td class="num mono">${ivVal !== null && ivVal !== undefined ? `${Number(ivVal).toFixed(1)}%` : '—'}</td>`;
+      }
+      case 'premium':
+        return `<td class="num mono">${t.premium !== null && t.premium !== undefined ? fmtPremium(t.premium) : '—'}</td>`;
+      case 'tradeId':
+        return `<td class="mono" style="color:var(--text-dim); font-size:11px;">${escHtml(t.id || '—')}</td>`;
+      default:
+        return '<td></td>';
+    }
+  }
+
+  let tsCpSymbol = '';
+  let tsCpExpiries = [];
+  const tsCpChains = new Map();
+  let tsCpTypeFilter = '';
+  let tsContractLabelStr = '';
+
+  function updateTsContractTriggerLabel() {
+    const lbl = tsContract
+      ? (tsContractLabelStr || tsContract)
+      : 'All Options';
+    if (els.tsContractLabel) els.tsContractLabel.textContent = lbl;
+    if (els.tsCpSelectedPreview) {
+      els.tsCpSelectedPreview.textContent = tsContract
+        ? `${tsSymbol} · ${lbl}`
+        : `All Options (${tsSymbol || 'Full Tape'})`;
+    }
+  }
+
+  async function ensureTsPickerExpiries(forceRefresh = false) {
+    const sym = sanitizeSymbol(tsSymbol);
+    if (!sym) return;
+    if (!forceRefresh && tsCpSymbol === sym && tsCpExpiries.length > 0) return;
+    if (tsCpSymbol !== sym) {
+      tsCpSymbol = sym;
+      tsCpExpiries = [];
+      tsCpChains.clear();
+      if (els.tsCpExpiry) els.tsCpExpiry.innerHTML = '<option value="">All Expirations</option>';
+    }
+    try {
+      const res = await fetch(`/api/options/expiries/${encodeURIComponent(sym)}${forceRefresh ? '?refresh=1' : ''}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (tsSymbol !== sym) return;
+      tsCpExpiries = Array.isArray(data.expiries) ? data.expiries : [];
+      if (els.tsCpExpiry) {
+        const prev = els.tsCpExpiry.value || '';
+        const opts = tsCpExpiries.map(e => `<option value="${escHtml(e.expiry)}">${escHtml(e.expiry)} (${e.dte}d)</option>`);
+        els.tsCpExpiry.innerHTML = `<option value="">All Expirations</option>${opts.join('')}`;
+        if (prev && tsCpExpiries.some(e => e.expiry === prev)) {
+          els.tsCpExpiry.value = prev;
+        }
+      }
+      // Preload first expiry if user hasn't picked one yet so table has full strikes immediately
+      if (tsCpExpiries.length > 0 && !tsCpChains.has(tsCpExpiries[0].expiry)) {
+        await loadTsPickerChain(tsCpExpiries[0].expiry, false);
+      }
+      renderTsPickerTable();
+    } catch { /* ignore */ }
+  }
+
+  async function loadTsPickerChain(expiry, forceRefresh = false) {
+    const sym = sanitizeSymbol(tsSymbol);
+    if (!sym || !expiry) return;
+    if (!forceRefresh && tsCpChains.has(expiry)) return;
+    try {
+      const res = await fetch(`/api/options/chain/${encodeURIComponent(sym)}?expiry=${encodeURIComponent(expiry)}${forceRefresh ? '&refresh=1' : ''}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (tsSymbol !== sym) return;
+      tsCpChains.set(expiry, Array.isArray(data.strikes) ? data.strikes : []);
+    } catch { /* ignore */ }
+  }
+
+  function getTsPickerRows() {
+    const sym = sanitizeSymbol(tsSymbol);
+    const expFilter = els.tsCpExpiry?.value || '';
+    const strikeQ = String(els.tsCpStrike?.value || '').trim();
+    const typeFilter = tsCpTypeFilter || '';
+
+    const byOsi = new Map();
+    const addRow = (row) => {
+      if (!row || !row.optionChain) return;
+      const existing = byOsi.get(row.optionChain);
+      if (!existing || ((row.volume || 0) > (existing.volume || 0))) {
+        byOsi.set(row.optionChain, row);
+      }
+    };
+
+    // 1. Add contracts from loaded option chains
+    const expiriesToScan = expFilter ? [expFilter] : Array.from(tsCpChains.keys());
+    for (const exp of expiriesToScan) {
+      const strikes = tsCpChains.get(exp) || [];
+      for (const sRow of strikes) {
+        const strike = Number(sRow.strike);
+        if (!Number.isFinite(strike)) continue;
+        if (sRow.call) {
+          const osi = sRow.call.optionChain || buildOsiFallback(sym, exp, 'C', strike);
+          addRow({
+            root: sym,
+            expiry: exp,
+            strike,
+            type: 'C',
+            volume: Number(sRow.call.volume || 0),
+            optionChain: osi,
+            label: `${fmtOptExpLabel(exp, { uppercase: false, alwaysYear: true })} ${strike.toFixed(2)} C`
+          });
+        }
+        if (sRow.put) {
+          const osi = sRow.put.optionChain || buildOsiFallback(sym, exp, 'P', strike);
+          addRow({
+            root: sym,
+            expiry: exp,
+            strike,
+            type: 'P',
+            volume: Number(sRow.put.volume || 0),
+            optionChain: osi,
+            label: `${fmtOptExpLabel(exp, { uppercase: false, alwaysYear: true })} ${strike.toFixed(2)} P`
+          });
+        }
+      }
+    }
+
+    // 2. Merge contracts observed in Time & Sales raw prints
+    const volCounts = new Map();
+    for (const t of tsRawRows) {
+      if (!t.optionChain) continue;
+      volCounts.set(t.optionChain, (volCounts.get(t.optionChain) || 0) + (Number(t.size) || 0));
+    }
+    for (const t of tsRawRows) {
+      if (!t.optionChain || byOsi.has(t.optionChain)) continue;
+      const tType = String(t.type || '').toUpperCase().startsWith('P') ? 'P' : 'C';
+      addRow({
+        root: t.symbol || sym,
+        expiry: t.expiryIso || t.expiry || '',
+        strike: Number(t.strike || 0),
+        type: tType,
+        volume: volCounts.get(t.optionChain) || 0,
+        optionChain: t.optionChain,
+        label: t.contract || t.optionLabel || t.optionChain
+      });
+    }
+
+    return Array.from(byOsi.values())
+      .filter(r => {
+        if (expFilter && r.expiry !== expFilter) return false;
+        if (typeFilter && r.type !== typeFilter) return false;
+        if (strikeQ) {
+          const sStr = Number.isFinite(r.strike) ? r.strike.toFixed(2) : '';
+          if (!sStr.includes(strikeQ) && !String(r.strike).includes(strikeQ)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const cmpExp = String(a.expiry).localeCompare(String(b.expiry));
+        if (cmpExp !== 0) return cmpExp;
+        if (a.strike !== b.strike) return a.strike - b.strike;
+        return a.type.localeCompare(b.type);
+      });
+  }
+
+  function renderTsPickerTable() {
+    if (!els.tsCpTbody) return;
+    const rows = getTsPickerRows();
+    if (rows.length === 0) {
+      els.tsCpTbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text-dim); padding:14px;">No matching option series</td></tr>';
+      return;
+    }
+    els.tsCpTbody.innerHTML = rows.slice(0, 300).map(r => {
+      const selCls = tsContract && tsContract === r.optionChain ? 'selected' : '';
+      return `<tr class="${selCls}" data-cp-osi="${escHtml(r.optionChain)}" data-cp-label="${escHtml(r.label)}">
+        <td>${escHtml(r.root)}</td>
+        <td>${escHtml(r.expiry)}</td>
+        <td class="num">${Number(r.strike || 0).toFixed(2)}</td>
+        <td style="color:${r.type === 'C' ? 'var(--green-tape)' : 'var(--red-tape)'}; font-weight:700;">${escHtml(r.type)}</td>
+        <td class="num">${Number(r.volume || 0).toLocaleString()}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function populateTsContracts() {
+    updateTsContractTriggerLabel();
+    if (els.tsContractPopover && !els.tsContractPopover.classList.contains('hidden')) {
+      renderTsPickerTable();
+    }
+  }
+
+  function renderTsTable() {
+    if (!els.tsTbody) return;
+    const order = (prefs.tsColOrder && prefs.tsColOrder.length > 0) ? prefs.tsColOrder : DEFAULT_TS_COL_KEYS;
+    const disp = els.tsDisplaySelect?.value || 'all';
+    const minQty = Math.max(0, Number(els.tsMinQty?.value || 0) || 0);
+
+    tsFilteredRows = tsRawRows.filter(t => {
+      if (tsContract && t.optionChain !== tsContract) return false;
+      if (minQty > 0 && (Number(t.size) || 0) < minQty) return false;
+      if (disp === 'sweeps' && !t.hasSweep && !String(t.condition || '').toLowerCase().includes('sweep')) return false;
+      if (disp === 'floor' && !t.hasFloor && !String(t.condition || '').toLowerCase().includes('floor')) return false;
+      if (disp === 'opening' && !(Number(t.size || 0) > Number(t.oi || Infinity))) return false;
+      if (tsMaxMinutes !== null) {
+        const mins = tsParseEtMinutes(t.timeStr);
+        if (mins !== null && mins > tsMaxMinutes) return false;
+      }
+      return true;
+    });
+
+    if (els.tsCountBadge) {
+      els.tsCountBadge.textContent = `${tsFilteredRows.length.toLocaleString()} trade${tsFilteredRows.length === 1 ? '' : 's'}`;
+    }
+    if (els.tsTimeReadout) {
+      els.tsTimeReadout.textContent = tsMaxMinutes === null ? 'ALL DAY' : tsFormatMinutesEt(tsMaxMinutes);
+    }
+
+    if (tsFilteredRows.length === 0) {
+      els.tsTbody.innerHTML = '';
+      if (els.tsEmpty) els.tsEmpty.classList.remove('hidden');
+      return;
+    }
+    if (els.tsEmpty) els.tsEmpty.classList.add('hidden');
+
+    const slice = tsFilteredRows.slice(0, 500);
+    els.tsTbody.innerHTML = slice.map((t, idx) => {
+      const sCls = tsColorClass(t);
+      const focusCls = idx === tsSelectedIdx ? ' ts-row-focus' : '';
+      return `<tr class="${sCls}${focusCls}" data-ts-idx="${idx}">${order.map(k => buildTsCell(k, t)).join('')}</tr>`;
+    }).join('');
+  }
+
+  async function loadTimeAndSales(symbol, { forceRefresh = false } = {}) {
+    const cleanSym = sanitizeSymbol(symbol);
+    if (!cleanSym) return;
+    tsSymbol = cleanSym;
+    if (!tsDate) {
+      tsDate = getTodayEtDateStr();
+      if (els.tsDateInput) els.tsDateInput.value = tsDate;
+    }
+    if (els.tsSymInput && document.activeElement !== els.tsSymInput) {
+      els.tsSymInput.value = cleanSym;
+    }
+
+    const seq = ++tsSeq;
+    if (els.tsLoadingBadge) els.tsLoadingBadge.classList.remove('hidden');
+    if (els.tsEmpty) els.tsEmpty.classList.add('hidden');
+
+    try {
+      const params = new URLSearchParams({
+        date: tsDate,
+        limit: '500'
+      });
+      if (tsContract) params.set('optionSymbol', tsContract);
+      if (forceRefresh) params.set('refresh', '1');
+
+      const res = await fetch(`/api/time-and-sales/${encodeURIComponent(cleanSym)}?${params.toString()}`);
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `Failed to load Time & Sales for ${cleanSym}`);
+      }
+      const data = await res.json();
+      if (seq !== tsSeq) return;
+      tsRawRows = Array.isArray(data.trades) ? data.trades : [];
+      tsSelectedIdx = -1;
+      populateTsContracts();
+      renderTsHeader();
+      renderTsTable();
+    } catch (err) {
+      if (seq !== tsSeq) return;
+      showToast(err.message || `Failed to load Time & Sales for ${cleanSym}`);
+    } finally {
+      if (seq === tsSeq && els.tsLoadingBadge) els.tsLoadingBadge.classList.add('hidden');
+    }
+  }
+
+  function tsStepTrade(delta) {
+    if (!tsFilteredRows.length) return;
+    const maxIdx = Math.min(tsFilteredRows.length - 1, 499);
+    if (tsSelectedIdx < 0) tsSelectedIdx = 0;
+    else tsSelectedIdx = Math.max(0, Math.min(maxIdx, tsSelectedIdx + delta));
+    const t = tsFilteredRows[tsSelectedIdx];
+    const mins = tsParseEtMinutes(t?.timeStr);
+    if (mins !== null && els.tsTimeReadout) {
+      els.tsTimeReadout.textContent = tsFormatMinutesEt(mins);
+      if (els.tsTimeSlider) els.tsTimeSlider.value = String(Math.max(570, Math.min(960, mins)));
+    }
+    renderTsTable();
+    const rowEl = els.tsTbody?.querySelector(`tr[data-ts-idx="${tsSelectedIdx}"]`);
+    if (rowEl) rowEl.scrollIntoView({ block: 'nearest' });
+  }
+
+  function exportTsCsv() {
+    if (!tsFilteredRows.length) {
+      showToast('No Time & Sales trades to export');
+      return;
+    }
+    const order = (prefs.tsColOrder && prefs.tsColOrder.length > 0) ? prefs.tsColOrder : DEFAULT_TS_COL_KEYS;
+    const header = order.map(k => TS_COL_MAP.get(k)?.label || k);
+    const lines = [header.join(',')];
+    for (const t of tsFilteredRows) {
+      lines.push(order.map(k => {
+        switch (k) {
+          case 'time': return t.timeStr || '';
+          case 'symbol': return t.symbol || tsSymbol;
+          case 'option': return `"${String(t.contract || t.option || t.optionChain || '').replace(/"/g, '""')}"`;
+          case 'size': return t.size ?? '';
+          case 'price': return t.price ?? '';
+          case 'theo': return t.theo ?? '';
+          case 'exchange': return t.exchange || '';
+          case 'condition': return t.condition || '';
+          case 'spot': return t.spot ?? t.underlying ?? '';
+          case 'market': return (t.bid !== null && t.ask !== null) ? `${t.bid}x${t.ask}` : '';
+          case 'optSize': return (t.nbboBidSize !== null && t.nbboAskSize !== null) ? `${t.nbboBidSize}x${t.nbboAskSize}` : '';
+          case 'iv': return t.iv ?? '';
+          case 'premium': return t.premium ?? '';
+          case 'tradeId': return t.id || '';
+          default: return '';
+        }
+      }).join(','));
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${tsSymbol || 'tape'}_time_and_sales_${tsDate || getTodayEtDateStr()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${tsFilteredRows.length} Time & Sales trades`);
+  }
+
+  // Time & Sales Event Listeners
+  if (els.tsDateInput) {
+    tsDate = getTodayEtDateStr();
+    els.tsDateInput.value = tsDate;
+    els.tsDateInput.addEventListener('change', () => {
+      tsDate = els.tsDateInput.value || getTodayEtDateStr();
+      if (tsSymbol) loadTimeAndSales(tsSymbol, { forceRefresh: true });
+    });
+  }
+  if (els.btnTsToday) {
+    els.btnTsToday.addEventListener('click', () => {
+      tsDate = getTodayEtDateStr();
+      if (els.tsDateInput) els.tsDateInput.value = tsDate;
+      if (tsSymbol) loadTimeAndSales(tsSymbol, { forceRefresh: true });
+    });
+  }
+  if (els.tsSymForm) {
+    els.tsSymForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const sym = sanitizeSymbol(els.tsSymInput?.value || '');
+      if (!sym) return;
+      tsContract = '';
+      tsContractLabelStr = '';
+      updateTsContractTriggerLabel();
+      loadTimeAndSales(sym);
+      loadQuoteBox(sym, { silent: true });
+      els.tsSymInput?.blur();
+    });
+  }
+  if (els.btnTsContractTrigger) {
+    els.btnTsContractTrigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!els.tsContractPopover) return;
+      const willOpen = els.tsContractPopover.classList.contains('hidden');
+      els.tsContractPopover.classList.toggle('hidden', !willOpen);
+      if (willOpen) {
+        updateTsContractTriggerLabel();
+        renderTsPickerTable();
+        ensureTsPickerExpiries(false);
+      }
+    });
+  }
+  if (els.tsCpExpiry) {
+    els.tsCpExpiry.addEventListener('change', async () => {
+      const exp = els.tsCpExpiry.value || '';
+      if (exp) await loadTsPickerChain(exp, false);
+      renderTsPickerTable();
+    });
+  }
+  if (els.tsCpStrike) {
+    els.tsCpStrike.addEventListener('input', renderTsPickerTable);
+  }
+  document.querySelectorAll('[data-ts-cp-type]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      tsCpTypeFilter = btn.dataset.tsCpType || '';
+      document.querySelectorAll('[data-ts-cp-type]').forEach(b => b.classList.toggle('active', b === btn));
+      renderTsPickerTable();
+    });
+  });
+  if (els.btnTsCpRefresh) {
+    els.btnTsCpRefresh.addEventListener('click', async () => {
+      const exp = els.tsCpExpiry?.value || '';
+      await ensureTsPickerExpiries(true);
+      if (exp) await loadTsPickerChain(exp, true);
+      renderTsPickerTable();
+    });
+  }
+  if (els.btnTsCpAll) {
+    els.btnTsCpAll.addEventListener('click', () => {
+      tsContract = '';
+      tsContractLabelStr = '';
+      updateTsContractTriggerLabel();
+      els.tsContractPopover?.classList.add('hidden');
+      if (tsSymbol) loadTimeAndSales(tsSymbol);
+    });
+  }
+  if (els.tsCpTbody) {
+    els.tsCpTbody.addEventListener('click', (e) => {
+      const tr = e.target.closest('tr[data-cp-osi]');
+      if (!tr) return;
+      tsContract = tr.dataset.cpOsi || '';
+      tsContractLabelStr = tr.dataset.cpLabel || tsContract;
+      updateTsContractTriggerLabel();
+      els.tsContractPopover?.classList.add('hidden');
+      if (tsSymbol) loadTimeAndSales(tsSymbol);
+    });
+  }
+  if (els.tsDisplaySelect) els.tsDisplaySelect.addEventListener('change', renderTsTable);
+  if (els.tsMinQty) els.tsMinQty.addEventListener('input', renderTsTable);
+  if (els.btnTsRefresh) {
+    els.btnTsRefresh.addEventListener('click', () => {
+      if (tsSymbol) loadTimeAndSales(tsSymbol, { forceRefresh: true });
+    });
+  }
+  if (els.btnTsExport) els.btnTsExport.addEventListener('click', exportTsCsv);
+  if (els.tsTimeSlider) {
+    els.tsTimeSlider.addEventListener('input', () => {
+      const val = Number(els.tsTimeSlider.value);
+      tsMaxMinutes = val >= 960 ? null : val;
+      tsSelectedIdx = -1;
+      renderTsTable();
+    });
+  }
+  if (els.btnTsAllDay) {
+    els.btnTsAllDay.addEventListener('click', () => {
+      tsMaxMinutes = null;
+      tsSelectedIdx = -1;
+      if (els.tsTimeSlider) els.tsTimeSlider.value = '960';
+      renderTsTable();
+    });
+  }
+  if (els.btnTsPrev) els.btnTsPrev.addEventListener('click', () => tsStepTrade(1));
+  if (els.btnTsNext) els.btnTsNext.addEventListener('click', () => tsStepTrade(-1));
+  if (els.tsTbody) {
+    els.tsTbody.addEventListener('click', (e) => {
+      const tr = e.target.closest('[data-ts-idx]');
+      if (!tr) return;
+      const idx = Number(tr.dataset.tsIdx);
+      tsSelectedIdx = idx;
+      const trade = tsFilteredRows[idx];
+      if (trade) openDetailModal(trade);
+    });
+  }
+
+  // Right-click & drag column reordering on Time & Sales
+  if (els.tsThead) {
+    attachRightClickColumnDrag(els.tsThead, (srcKey, targetKey, pos) => {
+      const cur = (prefs.tsColOrder && prefs.tsColOrder.length > 0) ? prefs.tsColOrder : DEFAULT_TS_COL_KEYS;
+      prefs.tsColOrder = reorderArrayItem(cur, srcKey, targetKey, pos);
+      savePrefs();
+      renderTsHeader();
+      renderTsTable();
+    });
+  }
+
+  // --- News Tab (WebSocket + REST) ---
+  let newsScope = 'portfolio'; // 'portfolio' | 'symbol' | 'all'
+  let newsSymbol = '';
+  let newsItems = [];
+  const seenNewsClientIds = new Set();
+  let newsUnreadCount = 0;
+  let newsHasLoadedOnce = false;
+  let newsReqSeq = 0;
+
+  function updateNewsTabCount() {
+    if (!els.tabNewsCount) return;
+    if (activeView === 'news') {
+      els.tabNewsCount.textContent = String(getFilteredNewsItems().length);
+    } else if (newsUnreadCount > 0) {
+      els.tabNewsCount.textContent = `+${newsUnreadCount}`;
+    } else {
+      els.tabNewsCount.textContent = String(newsItems.length);
+    }
+  }
+
+  function updateNewsLivePill() {
+    if (!els.newsLivePill) return;
+    const isLive = !serverConfig.feedPaused && uwStatus?.mode === 'ws' && uwStatus?.status === 'connected';
+    const isSim = !serverConfig.feedPaused && uwStatus?.mode === 'sim';
+    if (isLive) {
+      els.newsLivePill.textContent = '● LIVE WS';
+      els.newsLivePill.classList.remove('offline');
+    } else if (isSim) {
+      els.newsLivePill.textContent = '● SIM';
+      els.newsLivePill.classList.remove('offline');
+    } else {
+      els.newsLivePill.textContent = serverConfig.feedPaused ? '● PAUSED' : '● REST';
+      els.newsLivePill.classList.add('offline');
+    }
+  }
+
+  function updateNewsScopeButtons() {
+    if (els.btnNewsScopePortfolio) els.btnNewsScopePortfolio.classList.toggle('active', newsScope === 'portfolio');
+    if (els.btnNewsScopeSymbol) els.btnNewsScopeSymbol.classList.toggle('active', newsScope === 'symbol');
+    if (els.btnNewsScopeAll) els.btnNewsScopeAll.classList.toggle('active', newsScope === 'all');
+  }
+
+  function getPortfolioTickerSet() {
+    const list = (serverConfig.portfolio || [])
+      .filter(p => p.enabled !== false)
+      .map(p => sanitizeSymbol(p.symbol))
+      .filter(Boolean);
+    return new Set(list);
+  }
+
+  function matchesActiveNewsFilter(item) {
+    if (!item || !item.headline) return false;
+    const majorOnly = Boolean(els.newsMajorOnly?.checked);
+    if (majorOnly && !item.isMajor) return false;
+
+    if (newsScope === 'symbol') {
+      const target = sanitizeSymbol(newsSymbol);
+      if (!target || !Array.isArray(item.tickers) || !item.tickers.includes(target)) return false;
+    } else if (newsScope === 'portfolio') {
+      const portSet = getPortfolioTickerSet();
+      if (!Array.isArray(item.tickers) || !item.tickers.some(t => portSet.has(t))) return false;
+    }
+
+    const q = String(els.newsSearchInput?.value || '').trim().toLowerCase();
+    if (q) {
+      const inHeadline = item.headline.toLowerCase().includes(q);
+      const inSource = String(item.source || '').toLowerCase().includes(q);
+      const inTickers = Array.isArray(item.tickers) && item.tickers.some(t => t.toLowerCase().includes(q));
+      const inTags = Array.isArray(item.tags) && item.tags.some(t => String(t).toLowerCase().includes(q));
+      if (!inHeadline && !inSource && !inTickers && !inTags) return false;
+    }
+    return true;
+  }
+
+  function getFilteredNewsItems() {
+    return newsItems.filter(matchesActiveNewsFilter);
+  }
+
+  function buildNewsRowHtml(item, flash = false) {
+    const tickersHtml = (item.tickers && item.tickers.length > 0)
+      ? item.tickers.map(t => `<span class="news-ticker-pill" data-news-ticker="${escHtml(t)}" title="Filter News &amp; Quote Box to ${escHtml(t)}">${escHtml(t)}</span>`).join('')
+      : '<span style="color:var(--text-dim);">—</span>';
+
+    const sent = item.sentiment || 'neutral';
+    const sentLabel = sent === 'positive' ? 'BULLISH' : (sent === 'negative' ? 'BEARISH' : 'NEUTRAL');
+
+    const badges = [];
+    if (item.isMajor) badges.push('<span class="news-badge major">MAJOR</span>');
+    if (item.isTrumpTs) badges.push('<span class="news-badge trump">TRUMP</span>');
+    else if (item.source === 'social-media') badges.push('<span class="news-badge social">SOCIAL</span>');
+
+    const tagsHtml = (item.tags && item.tags.length > 0)
+      ? item.tags.slice(0, 4).map(tag => `<span class="news-tag">${escHtml(tag)}</span>`).join('')
+      : '';
+
+    return `<tr class="${flash ? 'news-row-flash' : ''}" data-news-id="${escHtml(item.id)}">
+      <td class="news-col-time mono">${escHtml(item.timeStr || '—')}</td>
+      <td class="news-col-tickers">${tickersHtml}</td>
+      <td class="news-col-sent"><span class="news-sent-badge ${escHtml(sent)}">${sentLabel}</span></td>
+      <td class="news-col-headline">${badges.join('')}${escHtml(item.headline)}${tagsHtml}</td>
+      <td class="news-col-source">${escHtml(item.source || '—')}</td>
+    </tr>`;
+  }
+
+  function renderNewsTable() {
+    if (!els.newsTbody) return;
+    const rows = getFilteredNewsItems();
+    if (els.newsCount) {
+      els.newsCount.textContent = `${rows.length} headline${rows.length === 1 ? '' : 's'}`;
+    }
+    updateNewsTabCount();
+
+    if (rows.length === 0) {
+      els.newsTbody.innerHTML = '';
+      if (els.newsEmpty) {
+        els.newsEmpty.classList.remove('hidden');
+        if (els.newsEmptyTitle) {
+          els.newsEmptyTitle.textContent = newsScope === 'symbol' && newsSymbol
+            ? `No headlines for ${newsSymbol}`
+            : (newsScope === 'portfolio' ? 'No portfolio headlines yet' : 'No headlines found');
+        }
+      }
+      return;
+    }
+
+    if (els.newsEmpty) els.newsEmpty.classList.add('hidden');
+    els.newsTbody.innerHTML = rows.map(r => buildNewsRowHtml(r, false)).join('');
+  }
+
+  function seedLiveNews(items) {
+    if (!Array.isArray(items)) return;
+    let added = false;
+    for (const item of items) {
+      if (!item || !item.id || seenNewsClientIds.has(item.id)) continue;
+      seenNewsClientIds.add(item.id);
+      newsItems.push(item);
+      added = true;
+    }
+    if (added) {
+      newsItems.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      if (newsItems.length > 300) newsItems.length = 300;
+      if (activeView === 'news') renderNewsTable();
+      else updateNewsTabCount();
+    }
+  }
+
+  function ingestNewsItem(item) {
+    if (!item || !item.id || seenNewsClientIds.has(item.id)) return;
+    seenNewsClientIds.add(item.id);
+    if (seenNewsClientIds.size > 1500) {
+      const firstKey = seenNewsClientIds.values().next().value;
+      seenNewsClientIds.delete(firstKey);
+    }
+
+    newsItems.unshift(item);
+    newsItems.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    if (newsItems.length > 300) newsItems.pop();
+
+    const matches = matchesActiveNewsFilter(item);
+    if (activeView === 'news') {
+      if (matches && els.newsTbody) {
+        if (els.newsEmpty) els.newsEmpty.classList.add('hidden');
+        els.newsTbody.insertAdjacentHTML('afterbegin', buildNewsRowHtml(item, true));
+        while (els.newsTbody.rows.length > 200) {
+          els.newsTbody.deleteRow(els.newsTbody.rows.length - 1);
+        }
+        const cnt = getFilteredNewsItems().length;
+        if (els.newsCount) els.newsCount.textContent = `${cnt} headline${cnt === 1 ? '' : 's'}`;
+        updateNewsTabCount();
+      }
+    } else if (matches) {
+      newsUnreadCount++;
+      updateNewsTabCount();
+    }
+  }
+
+  async function loadNewsFeed(forceRefresh = false) {
+    newsHasLoadedOnce = true;
+    const seq = ++newsReqSeq;
+    updateNewsScopeButtons();
+
+    if (newsScope === 'symbol' && !sanitizeSymbol(newsSymbol)) {
+      newsSymbol = sanitizeSymbol(els.newsSymbolInput?.value || '')
+        || quoteBoxSymbol
+        || sanitizeSymbol(serverConfig.focusedSymbol)
+        || serverConfig.portfolio?.[0]?.symbol
+        || 'NVDA';
+      if (els.newsSymbolInput) els.newsSymbolInput.value = newsSymbol;
+    }
+
+    if (els.btnNewsRefresh) {
+      els.btnNewsRefresh.disabled = true;
+      els.btnNewsRefresh.textContent = 'Loading...';
+    }
+
+    try {
+      const params = new URLSearchParams();
+      params.set('scope', newsScope);
+      if (newsScope === 'symbol' && newsSymbol) params.set('symbol', newsSymbol);
+      const q = String(els.newsSearchInput?.value || '').trim();
+      if (q) params.set('search_term', q);
+      if (els.newsMajorOnly?.checked) params.set('major_only', 'true');
+      params.set('limit', '100');
+      if (forceRefresh) params.set('refresh', '1');
+
+      const res = await fetch(`/api/news?${params.toString()}`);
+      const data = await res.json();
+      if (seq !== newsReqSeq) return;
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+
+      for (const item of (data.items || [])) {
+        if (!item || !item.id) continue;
+        if (!seenNewsClientIds.has(item.id)) {
+          seenNewsClientIds.add(item.id);
+          newsItems.push(item);
+        }
+      }
+      newsItems.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      if (newsItems.length > 300) newsItems.length = 300;
+      renderNewsTable();
+    } catch (err) {
+      if (seq === newsReqSeq) {
+        showToast(`News error: ${err.message}`);
+        renderNewsTable();
+      }
+    } finally {
+      if (els.btnNewsRefresh) {
+        els.btnNewsRefresh.disabled = false;
+        els.btnNewsRefresh.textContent = '↻ REFRESH';
+      }
+    }
+  }
+
+  function openNewsForSymbol(sym) {
+    const clean = sanitizeSymbol(sym);
+    if (!clean) return;
+    newsScope = 'symbol';
+    newsSymbol = clean;
+    if (els.newsSymbolInput) els.newsSymbolInput.value = clean;
+    updateNewsScopeButtons();
+    loadNewsFeed(false);
+  }
+
+  [
+    { btn: els.btnNewsScopePortfolio, scope: 'portfolio' },
+    { btn: els.btnNewsScopeSymbol, scope: 'symbol' },
+    { btn: els.btnNewsScopeAll, scope: 'all' }
+  ].forEach(({ btn, scope }) => {
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      newsScope = scope;
+      updateNewsScopeButtons();
+      loadNewsFeed(false);
+    });
+  });
+
+  if (els.btnNewsGo) {
+    els.btnNewsGo.addEventListener('click', () => {
+      const sym = sanitizeSymbol(els.newsSymbolInput?.value || '');
+      if (sym) openNewsForSymbol(sym);
+    });
+  }
+  if (els.newsSymbolInput) {
+    els.newsSymbolInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const sym = sanitizeSymbol(els.newsSymbolInput.value);
+        if (sym) {
+          openNewsForSymbol(sym);
+          loadQuoteBox(sym, { silent: true });
+        }
+      }
+    });
+  }
+
+  let newsSearchTimer = null;
+  if (els.newsSearchInput) {
+    els.newsSearchInput.addEventListener('input', () => {
+      renderNewsTable();
+      clearTimeout(newsSearchTimer);
+      newsSearchTimer = setTimeout(() => {
+        if (activeView === 'news') loadNewsFeed(false);
+      }, 450);
+    });
+  }
+  if (els.newsMajorOnly) {
+    els.newsMajorOnly.addEventListener('change', () => {
+      renderNewsTable();
+      loadNewsFeed(false);
+    });
+  }
+  if (els.btnNewsRefresh) {
+    els.btnNewsRefresh.addEventListener('click', () => loadNewsFeed(true));
+  }
+  if (els.newsTbody) {
+    els.newsTbody.addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-news-ticker]');
+      if (!pill) return;
+      const sym = sanitizeSymbol(pill.dataset.newsTicker);
+      if (!sym) return;
+      openNewsForSymbol(sym);
+      loadQuoteBox(sym, { silent: true });
+    });
+  }
+
+  // --- Fundamentals Tab ---
+  let fundSymbol = '';
+  let fundData = null;
+  let fundFinTab = 'income'; // 'income' | 'balance' | 'cashFlow'
+  let fundReqSeq = 0;
+
+  function fmtFundMoney(val) {
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
+    const n = Number(val);
+    const abs = Math.abs(n);
+    const sign = n < 0 ? '-' : '';
+    if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(2)}T`;
+    if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+    if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+    return `${sign}$${abs.toFixed(2)}`;
+  }
+
+  function fmtFundShares(val) {
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
+    const n = Number(val);
+    const abs = Math.abs(n);
+    if (abs >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+    if (abs >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+    return n.toLocaleString();
+  }
+
+  function renderFundFinancials() {
+    if (!els.fundFinThead || !els.fundFinTbody || !fundData?.financials) return;
+    const fin = fundData.financials;
+    if (fundFinTab === 'income') {
+      els.fundFinThead.innerHTML = '<tr><th>PERIOD END</th><th>TYPE</th><th class="num">REVENUE</th><th class="num">GROSS PROFIT</th><th class="num">OP INCOME</th><th class="num">NET INCOME</th><th class="num">EPS</th></tr>';
+      const rows = fin.income || [];
+      els.fundFinTbody.innerHTML = rows.length
+        ? rows.map(r => `<tr>
+            <td class="mono">${escHtml(r.periodEnd || '—')}</td>
+            <td class="mono">${escHtml(r.periodType || '—')}</td>
+            <td class="num num-font">${fmtFundMoney(r.revenue)}</td>
+            <td class="num num-font">${fmtFundMoney(r.grossProfit)}</td>
+            <td class="num num-font">${fmtFundMoney(r.operatingIncome)}</td>
+            <td class="num num-font" style="color:${(r.netIncome ?? 0) >= 0 ? 'var(--green-tape)' : 'var(--red-tape)'};">${fmtFundMoney(r.netIncome)}</td>
+            <td class="num num-font">${r.eps !== null && r.eps !== undefined ? Number(r.eps).toFixed(2) : '—'}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="7" style="text-align:center; color:var(--text-dim); padding:12px;">No income statement data</td></tr>';
+    } else if (fundFinTab === 'balance') {
+      els.fundFinThead.innerHTML = '<tr><th>PERIOD END</th><th>TYPE</th><th class="num">CASH</th><th class="num">TOTAL ASSETS</th><th class="num">TOTAL DEBT</th><th class="num">LIABILITIES</th><th class="num">EQUITY</th></tr>';
+      const rows = fin.balance || [];
+      els.fundFinTbody.innerHTML = rows.length
+        ? rows.map(r => `<tr>
+            <td class="mono">${escHtml(r.periodEnd || '—')}</td>
+            <td class="mono">${escHtml(r.periodType || '—')}</td>
+            <td class="num num-font">${fmtFundMoney(r.cash)}</td>
+            <td class="num num-font">${fmtFundMoney(r.totalAssets)}</td>
+            <td class="num num-font">${fmtFundMoney(r.totalDebt)}</td>
+            <td class="num num-font">${fmtFundMoney(r.totalLiabilities)}</td>
+            <td class="num num-font">${fmtFundMoney(r.equity)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="7" style="text-align:center; color:var(--text-dim); padding:12px;">No balance sheet data</td></tr>';
+    } else {
+      els.fundFinThead.innerHTML = '<tr><th>PERIOD END</th><th>TYPE</th><th class="num">OPERATING CF</th><th class="num">CAPEX</th><th class="num">FREE CASH FLOW</th></tr>';
+      const rows = fin.cashFlow || [];
+      els.fundFinTbody.innerHTML = rows.length
+        ? rows.map(r => `<tr>
+            <td class="mono">${escHtml(r.periodEnd || '—')}</td>
+            <td class="mono">${escHtml(r.periodType || '—')}</td>
+            <td class="num num-font">${fmtFundMoney(r.operatingCf)}</td>
+            <td class="num num-font">${fmtFundMoney(r.capex)}</td>
+            <td class="num num-font" style="color:${(r.freeCashFlow ?? 0) >= 0 ? 'var(--green-tape)' : 'var(--red-tape)'};">${fmtFundMoney(r.freeCashFlow)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" style="text-align:center; color:var(--text-dim); padding:12px;">No cash flow data</td></tr>';
+    }
+  }
+
+  function renderFundamentals() {
+    if (!fundData) return;
+    const p = fundData.profile || {};
+    const q = fundData.snapshot || {};
+    const divs = fundData.dividends || {};
+    const earn = fundData.earnings || {};
+    const si = fundData.shortInterest || null;
+
+    if (els.fundEmpty) els.fundEmpty.classList.add('hidden');
+    if (els.fundContent) els.fundContent.classList.remove('hidden');
+
+    if (els.fundCompanyName) {
+      els.fundCompanyName.textContent = `${fundData.symbol} · ${p.fullName || fundData.symbol}`;
+    }
+    if (els.fundSectorBadge) {
+      const sec = [p.sector, p.industry].filter(Boolean).join(' / ');
+      els.fundSectorBadge.textContent = sec;
+      els.fundSectorBadge.classList.toggle('hidden', !sec);
+    }
+
+    if (els.fundMetricsGrid) {
+      const chgCls = (q.change ?? 0) > 0 ? 'pos' : ((q.change ?? 0) < 0 ? 'neg' : '');
+      const chgStr = q.change !== null && q.change !== undefined
+        ? `${q.change > 0 ? '+' : ''}${Number(q.change).toFixed(2)} (${q.changePct > 0 ? '+' : ''}${Number(q.changePct || 0).toFixed(2)}%)`
+        : '—';
+      const metrics = [
+        { lbl: 'Last Price', val: q.last !== null && q.last !== undefined ? `$${Number(q.last).toFixed(2)}` : '—' },
+        { lbl: 'Day Change', val: chgStr, cls: chgCls },
+        { lbl: 'Market Cap', val: fmtFundMoney(p.marketcap) },
+        { lbl: 'Beta', val: p.beta !== null && p.beta !== undefined ? Number(p.beta).toFixed(2) : '—' },
+        { lbl: 'IV30 / IV Rank', val: `${q.iv30 !== null && q.iv30 !== undefined ? `${q.iv30}%` : '—'} / ${q.ivRank !== null && q.ivRank !== undefined ? `${q.ivRank}%` : '—'}` },
+        { lbl: 'HV30 / HV60', val: `${q.hv30 !== null && q.hv30 !== undefined ? `${q.hv30}%` : '—'} / ${q.hv60 !== null && q.hv60 !== undefined ? `${q.hv60}%` : '—'}` },
+        { lbl: 'Next Earnings', val: earn.nextDate ? `${earn.nextDate}${earn.nextTime ? ` (${earn.nextTime})` : ''}` : '—' },
+        { lbl: 'Annual Dividend', val: divs.annualRate !== null && divs.annualRate !== undefined ? `$${Number(divs.annualRate).toFixed(2)}${divs.annualYieldPct ? ` (${divs.annualYieldPct}%)` : ''}` : 'None' },
+        { lbl: 'Next / Last Ex-Div', val: divs.nextExDate ? `${divs.nextExDate}${divs.nextAmount ? ` ($${Number(divs.nextAmount).toFixed(2)})` : ''}` : '—' },
+        { lbl: 'Short Interest', val: si && si.shortPct !== null ? `${Number(si.shortPct).toFixed(2)}%${si.daysToCover ? ` (${Number(si.daysToCover).toFixed(1)}d)` : ''}` : '—' }
+      ];
+      els.fundMetricsGrid.innerHTML = metrics.map(m => `
+        <div class="fund-metric">
+          <span class="fund-metric-lbl">${escHtml(m.lbl)}</span>
+          <span class="fund-metric-val ${m.cls || ''}">${escHtml(m.val)}</span>
+        </div>
+      `).join('');
+    }
+
+    if (els.fundLinks) {
+      const symEnc = encodeURIComponent(fundData.symbol || '');
+      const links = [];
+      if (p.website) {
+        const href = /^https?:\/\//i.test(p.website) ? p.website : `https://${p.website}`;
+        let host = href.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+        links.push(`<a class="fund-link" href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">${escHtml(host)} ↗</a>`);
+      }
+      links.push(`<a class="fund-link" href="https://unusualwhales.com/stock/${symEnc}/overview" target="_blank" rel="noopener noreferrer">Unusual Whales ↗</a>`);
+      links.push(`<a class="fund-link" href="https://www.sec.gov/edgar/browse/?CIK=${symEnc}" target="_blank" rel="noopener noreferrer">SEC EDGAR ↗</a>`);
+      links.push(`<a class="fund-link" href="https://finance.yahoo.com/quote/${symEnc}" target="_blank" rel="noopener noreferrer">Yahoo Finance ↗</a>`);
+      els.fundLinks.innerHTML = links.join('');
+    }
+
+    if (els.fundDescription) {
+      els.fundDescription.textContent = p.description || '';
+      els.fundDescription.classList.toggle('hidden', !p.description);
+    }
+
+    if (els.fundRatiosGrid) {
+      const r = fundData.ratios || {};
+      const fmtRatio = (v, suffix = 'x') => (v !== null && v !== undefined && Number.isFinite(Number(v))) ? `${Number(v).toFixed(2)}${suffix}` : '—';
+      const ratioItems = [
+        { lbl: 'Market Cap', val: fmtFundMoney(r.marketCap ?? p.marketcap) },
+        { lbl: 'Enterprise Value', val: fmtFundMoney(r.enterpriseValue) },
+        { lbl: 'Total Debt', val: fmtFundMoney(r.totalDebt) },
+        { lbl: 'Cash & ST Inv', val: fmtFundMoney(r.cash) },
+        { lbl: 'P/E (TTM)', val: fmtRatio(r.peRatio) },
+        { lbl: 'P/S (Price/Sales)', val: fmtRatio(r.psRatio) },
+        { lbl: 'P/B (Price/Book)', val: fmtRatio(r.pbRatio) },
+        { lbl: 'EV / Sales', val: fmtRatio(r.evToSales) },
+        { lbl: 'EV / EBITDA', val: fmtRatio(r.evToEbitda) },
+        { lbl: 'Debt / Equity', val: fmtRatio(r.debtToEquity) },
+        { lbl: 'TTM Revenue', val: fmtFundMoney(r.ttmRevenue) },
+        { lbl: 'TTM Net Income', val: fmtFundMoney(r.ttmNetIncome), cls: (r.ttmNetIncome ?? 0) > 0 ? 'pos' : ((r.ttmNetIncome ?? 0) < 0 ? 'neg' : '') },
+        { lbl: 'Gross Margin', val: fmtRatio(r.grossMarginPct, '%') },
+        { lbl: 'Net Margin', val: fmtRatio(r.netMarginPct, '%'), cls: (r.netMarginPct ?? 0) > 0 ? 'pos' : ((r.netMarginPct ?? 0) < 0 ? 'neg' : '') },
+        { lbl: 'Shares Out', val: fmtFundShares(r.sharesOutstanding ?? p.outstanding) },
+        { lbl: '30D Avg Vol', val: fmtFundShares(p.avg30Volume) }
+      ];
+      els.fundRatiosGrid.innerHTML = ratioItems.map(m => `
+        <div class="fund-metric">
+          <span class="fund-metric-lbl">${escHtml(m.lbl)}</span>
+          <span class="fund-metric-val ${m.cls || ''}">${escHtml(m.val)}</span>
+        </div>
+      `).join('');
+    }
+
+    // Earnings
+    if (els.fundEarnNext) {
+      els.fundEarnNext.textContent = earn.nextDate
+        ? `Next: ${earn.nextDate}${earn.nextTime ? ` (${earn.nextTime})` : ''}`
+        : `${(earn.history || []).length} quarters`;
+    }
+    if (els.fundEarnTbody) {
+      const eRows = earn.history || [];
+      els.fundEarnTbody.innerHTML = eRows.length
+        ? eRows.slice(0, 40).map(e => {
+            const surp = e.surprise;
+            const sCls = surp === null || surp === undefined ? '' : (surp > 0 ? 'color:var(--green-tape);' : (surp < 0 ? 'color:var(--red-tape);' : ''));
+            return `<tr>
+              <td class="mono">${escHtml(e.reportDate || '—')}</td>
+              <td class="mono">${escHtml(e.fiscalEnding || '—')}</td>
+              <td class="mono">${escHtml(e.reportTime || '—')}</td>
+              <td class="num num-font">${e.estEps !== null && e.estEps !== undefined ? Number(e.estEps).toFixed(2) : '—'}</td>
+              <td class="num num-font">${e.repEps !== null && e.repEps !== undefined ? Number(e.repEps).toFixed(2) : '—'}</td>
+              <td class="num num-font" style="${sCls}">${surp !== null && surp !== undefined ? `${surp > 0 ? '+' : ''}${Number(surp).toFixed(2)}` : '—'}</td>
+              <td class="num num-font" style="${sCls}">${e.surprisePct !== null && e.surprisePct !== undefined ? `${e.surprisePct > 0 ? '+' : ''}${Number(e.surprisePct).toFixed(2)}%` : '—'}</td>
+            </tr>`;
+          }).join('')
+        : '<tr><td colspan="7" style="text-align:center; color:var(--text-dim); padding:12px;">No earnings history</td></tr>';
+    }
+
+    // Dividends
+    if (els.fundDivSummary) {
+      const dHist = divs.history || [];
+      els.fundDivSummary.textContent = divs.annualRate
+        ? `$${Number(divs.annualRate).toFixed(2)}/yr (${divs.annualYieldPct ?? '—'}%) · ${dHist.length} payouts`
+        : `${dHist.length} payouts`;
+    }
+    if (els.fundDivTbody) {
+      const dRows = divs.history || [];
+      els.fundDivTbody.innerHTML = dRows.length
+        ? dRows.slice(0, 50).map(d => `<tr>
+            <td class="mono">${escHtml(d.exDate || '—')}</td>
+            <td class="mono">${escHtml(d.declarationDate || '—')}</td>
+            <td class="mono">${escHtml(d.recordDate || '—')}</td>
+            <td class="mono">${escHtml(d.paymentDate || '—')}</td>
+            <td class="num num-font" style="color:var(--green-tape); font-weight:700;">${d.amount !== null && d.amount !== undefined ? `$${Number(d.amount).toFixed(4).replace(/0+$/, '').replace(/\.$/, '.00')}` : '—'}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" style="text-align:center; color:var(--text-dim); padding:12px;">No dividend history for this ticker</td></tr>';
+    }
+
+    renderFundFinancials();
+
+    // Analysts
+    const aRows = fundData.analysts || [];
+    if (els.fundAnalystCount) els.fundAnalystCount.textContent = `${aRows.length} recent`;
+    if (els.fundAnalystTbody) {
+      els.fundAnalystTbody.innerHTML = aRows.length
+        ? aRows.map(a => {
+            const rec = String(a.recommendation || '').toLowerCase();
+            const rCol = rec.includes('buy') || rec.includes('outperform') || rec.includes('overweight')
+              ? 'color:var(--green-tape);'
+              : (rec.includes('sell') || rec.includes('underperform') || rec.includes('underweight') ? 'color:var(--red-tape);' : '');
+            return `<tr>
+              <td class="mono">${escHtml(a.date || '—')}</td>
+              <td>${escHtml(a.firm || '—')}</td>
+              <td class="mono">${escHtml(a.action || '—')}</td>
+              <td style="${rCol} font-weight:700;">${escHtml(String(a.recommendation || '—').toUpperCase())}</td>
+              <td class="num num-font">${a.target !== null && a.target !== undefined ? `$${Number(a.target).toFixed(2)}` : '—'}</td>
+              <td>${escHtml(a.analyst || '—')}</td>
+            </tr>`;
+          }).join('')
+        : '<tr><td colspan="6" style="text-align:center; color:var(--text-dim); padding:12px;">No recent analyst ratings</td></tr>';
+    }
+
+    // Institutions
+    const iRows = fundData.institutions || [];
+    if (els.fundInstCount) els.fundInstCount.textContent = `Top ${iRows.length}`;
+    if (els.fundInstTbody) {
+      els.fundInstTbody.innerHTML = iRows.length
+        ? iRows.map(inst => `<tr>
+            <td>${escHtml(inst.name || '—')}</td>
+            <td class="num num-font">${fmtFundShares(inst.shares)}</td>
+            <td class="num num-font">${fmtFundMoney(inst.value)}</td>
+            <td class="num num-font">${inst.pctOut !== null && inst.pctOut !== undefined ? `${Number(inst.pctOut).toFixed(2)}%` : '—'}</td>
+            <td class="num num-font">${inst.avgPrice !== null && inst.avgPrice !== undefined ? `$${Number(inst.avgPrice).toFixed(2)}` : '—'}</td>
+            <td class="mono">${escHtml(inst.reportDate || inst.filingDate || '—')}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="6" style="text-align:center; color:var(--text-dim); padding:12px;">No institutional ownership data</td></tr>';
+    }
+  }
+
+  async function loadFundamentals(symbol, { forceRefresh = false } = {}) {
+    const cleanSym = sanitizeSymbol(symbol);
+    if (!cleanSym) return;
+    fundSymbol = cleanSym;
+    if (els.fundSymInput && document.activeElement !== els.fundSymInput) {
+      els.fundSymInput.value = cleanSym;
+    }
+
+    const seq = ++fundReqSeq;
+    if (els.fundLoadingBadge) els.fundLoadingBadge.classList.remove('hidden');
+
+    try {
+      const res = await fetch(`/api/fundamentals/${encodeURIComponent(cleanSym)}${forceRefresh ? '?refresh=1' : ''}`);
+      const data = await res.json();
+      if (seq !== fundReqSeq) return;
+      if (!res.ok || !data.ok) throw new Error(data.error || `Failed to load fundamentals for ${cleanSym}`);
+      fundData = data;
+      renderFundamentals();
+    } catch (err) {
+      if (seq === fundReqSeq) {
+        showToast(err.message || `Failed to load fundamentals for ${cleanSym}`);
+      }
+    } finally {
+      if (seq === fundReqSeq && els.fundLoadingBadge) els.fundLoadingBadge.classList.add('hidden');
+    }
+  }
+
+  if (els.fundSymForm) {
+    els.fundSymForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const sym = sanitizeSymbol(els.fundSymInput?.value || '');
+      if (!sym) return;
+      loadFundamentals(sym);
+      loadQuoteBox(sym, { silent: true });
+      els.fundSymInput?.blur();
+    });
+  }
+  if (els.btnFundRefresh) {
+    els.btnFundRefresh.addEventListener('click', () => {
+      if (fundSymbol) loadFundamentals(fundSymbol, { forceRefresh: true });
+    });
+  }
+  document.querySelectorAll('[data-fund-fin]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fundFinTab = btn.dataset.fundFin || 'income';
+      document.querySelectorAll('[data-fund-fin]').forEach(b => b.classList.toggle('active', b === btn));
+      renderFundFinancials();
+    });
+  });
+  if (els.fundContent) {
+    els.fundContent.addEventListener('click', (e) => {
+      if (e.target.closest('a, .segmented')) return;
+      const head = e.target.closest('.fund-card-head');
+      if (!head) return;
+      const card = head.closest('.fund-card');
+      if (!card) return;
+      const collapsed = card.classList.toggle('collapsed');
+      const toggleBtn = head.querySelector('.fund-card-toggle');
+      if (toggleBtn) {
+        toggleBtn.textContent = collapsed ? '▸' : '▾';
+        toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      }
+    });
+  }
+
   // Global Dismiss & Keyboard Shortcuts
   document.querySelectorAll('[data-close]').forEach(btn => {
     btn.addEventListener('click', () => closeModal($(btn.dataset.close)));
   });
-  [els.modalUw, els.modalBulk, els.modalTest, els.modalDetail, els.modalWatchlist].forEach(m => {
+  [els.modalUw, els.modalBulk, els.modalTest, els.modalDetail, els.modalWatchlist, els.modalScanConstructor].filter(Boolean).forEach(m => {
     m.addEventListener('click', (e) => { if (e.target === m) closeModal(m); });
   });
   document.addEventListener('click', (e) => {
     if (!els.popColumns.contains(e.target) && e.target !== els.btnColumns) els.popColumns.classList.add('hidden');
+    if (els.popRhColumns && !els.popRhColumns.contains(e.target) && e.target !== els.btnRhColumns) els.popRhColumns.classList.add('hidden');
+    if (els.popOptColumns && !els.popOptColumns.contains(e.target) && e.target !== els.btnOptColumns) els.popOptColumns.classList.add('hidden');
+    if (els.vcStudiesModal && !els.vcStudiesModal.contains(e.target) && !els.vcLegend?.contains(e.target) && e.target !== els.btnVcStudies) {
+      els.vcStudiesModal.classList.add('hidden');
+    }
     if (!els.popQty.contains(e.target) && !els.chipQty.contains(e.target)) els.popQty.classList.add('hidden');
+    if (els.tsContractPopover && !els.tsContractPicker?.contains(e.target)) els.tsContractPopover.classList.add('hidden');
   });
   els.toastUndo.addEventListener('click', handleUndo);
   els.toastClose.addEventListener('click', () => els.toast.classList.add('hidden'));
@@ -2369,7 +8697,8 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closePopovers();
-      [els.modalUw, els.modalBulk, els.modalTest, els.modalDetail, els.modalWatchlist].forEach(closeModal);
+      if (els.tsContractPopover) els.tsContractPopover.classList.add('hidden');
+      [els.modalUw, els.modalBulk, els.modalTest, els.modalDetail, els.modalWatchlist, els.modalScanConstructor].filter(Boolean).forEach(closeModal);
       return;
     }
     const tag = e.target?.tagName || '';
@@ -2381,8 +8710,16 @@
 
   // Boot
   setDockOpen(prefs.dockOpen);
+  setQuoteBoxCollapsed(prefs.quoteBoxCollapsed);
   renderTableHeader();
+  renderRhHeader();
+  renderOptTableHeader();
+  renderTsHeader();
+  renderVcStudiesModal();
+  renderScanSidebar();
   renderToolbar();
   connectStream();
-  loadInitialStateFromHttp();
+  setTimeout(() => {
+    if (!wsInitReceived) loadInitialStateFromHttp();
+  }, 1500);
 })();

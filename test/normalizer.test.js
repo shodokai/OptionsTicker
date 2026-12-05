@@ -85,6 +85,8 @@ test('normalizeOptionTrade parses official UW option_trades WebSocket payload an
   assert.equal(norm.ewmaBid, 3.21);
   assert.equal(norm.ewmaAsk, 3.34);
   assert.equal(norm.mid, 3.28);
+  assert.equal(norm.theo, 3.28);
+  assert.equal(norm.greeks.theo, 3.28);
   assert.equal(norm.spread, 0.15);
   assert.equal(norm.greeks.delta, 0.512);
   assert.equal(norm.netDelta, Math.round(275 * 100 * 0.512));
@@ -131,6 +133,9 @@ test('normalizeFlowAlert parses official UW flow-alerts WebSocket payload using 
   assert.equal(norm.side, 'ASK');
   assert.equal(norm.exec, 'SWEEP');
   assert.equal(norm.alertRule, 'RepeatedHitsDescendingFill');
+  assert.equal(norm.ruleName, 'RepeatedHitsDescendingFill');
+  assert.equal(norm.isRepeatedHit, true);
+  assert.equal(norm.rhType, 'descending');
   assert.equal(norm.ivPct, 25.43);
   assert.equal(norm.exchange, 'CBOE/PEARL');
   assert.equal(norm.condition, 'IntermarketSweep');
@@ -242,5 +247,96 @@ test('normalizeOptionTrade formats timestamps in America/New_York and maps REST 
   assert.equal(norm.industry, 'Digital Health');
   assert.equal(norm.marketcap, 1250000000);
 });
+
+test('normalizeOptionTrade and normalizeFlowAlert correctly resolve UW theo and fallback to mid, never traded price', () => {
+  // Case 1: Explicit raw.theo distinct from traded price
+  const t1 = normalizeOptionTrade({
+    id: 't1',
+    underlying_symbol: 'AAPL',
+    price: 4.50,
+    nbbo_bid: '4.10',
+    nbbo_ask: '4.30',
+    theo: '4.22'
+  });
+  assert.equal(t1.price, 4.50);
+  assert.equal(t1.theo, 4.22);
+  assert.equal(t1.greeks.theo, 4.22);
+
+  // Case 2: raw.theoretical_price alias from REST or structs
+  const t2 = normalizeOptionTrade({
+    id: 't2',
+    underlying_symbol: 'AAPL',
+    price: 4.50,
+    nbbo_bid: '4.10',
+    nbbo_ask: '4.30',
+    theoretical_price: '4.18'
+  });
+  assert.equal(t2.theo, 4.18);
+  assert.equal(t2.greeks.theo, 4.18);
+
+  // Case 3: Flow alert with size_weighted_theo
+  const fa = normalizeFlowAlert({
+    id: 'fa1',
+    ticker: 'AAPL',
+    price: 5.00,
+    bid: '4.80',
+    ask: '5.00',
+    size_weighted_theo: '4.88'
+  });
+  assert.equal(fa.theo, 4.88);
+  assert.equal(fa.greeks.theo, 4.88);
+
+  // Case 4: No explicit theo provided upstream -> fallback to NBBO mid (4.20), NEVER traded fill price (4.50)
+  const t4 = normalizeOptionTrade({
+    id: 't4',
+    underlying_symbol: 'AAPL',
+    price: 4.50,
+    nbbo_bid: '4.10',
+    nbbo_ask: '4.30'
+  });
+  assert.equal(t4.mid, 4.20);
+  assert.equal(t4.theo, 4.20);
+  assert.notEqual(t4.theo, t4.price);
+  assert.equal(t4.greeks.theo, 4.20);
+
+  // Case 5: Upstream sends raw theo equal to traded fill price -> fall back to NBBO mid (4.20)
+  const t5 = normalizeOptionTrade({
+    id: 't5',
+    underlying_symbol: 'AAPL',
+    price: 4.50,
+    nbbo_bid: '4.10',
+    nbbo_ask: '4.30',
+    theo: '4.50'
+  });
+  assert.equal(t5.theo, 4.20);
+  assert.equal(t5.greeks.theo, 4.20);
+});
+
+test('Repeated Hits clusters generate millisecond prints, proper rule labels, and cross-reference trade_ids', async () => {
+  const { FlowSimulator } = await import('../lib/simulator.js');
+  const sim = new FlowSimulator();
+
+  const config = {
+    scope: 'watchlist',
+    portfolio: [{ symbol: 'NVDA', volumeOverride: null, enabled: true }]
+  };
+
+  const cluster = sim.generateRepeatedHitsCluster(config);
+  assert.ok(cluster.prints.length >= 3, 'cluster should have at least 3 prints');
+  assert.ok(cluster.alert, 'cluster should have a flow alert');
+  assert.ok(cluster.alert.tradeIds.length === cluster.prints.length, 'alert tradeIds should match prints count');
+  assert.equal(cluster.alert.isRepeatedHit, true);
+  assert.ok(['ascending', 'descending', 'neutral'].includes(cluster.alert.rhType));
+
+  // Verify all prints in cluster share the same symbol, optionChain, and are within 100ms
+  const firstTs = cluster.prints[0].timestamp;
+  for (const p of cluster.prints) {
+    assert.equal(p.symbol, cluster.alert.symbol);
+    assert.equal(p.optionChain, cluster.alert.optionChain);
+    assert.ok(Math.abs(p.timestamp - firstTs) <= 100);
+    assert.ok(cluster.alert.tradeIds.includes(p.id));
+  }
+});
+
 
 

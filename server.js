@@ -39,23 +39,28 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
-const DEFAULT_PORTFOLIO = [
-  { symbol: 'NVDA', volumeOverride: 250, enabled: true },
-  { symbol: 'SPY',  volumeOverride: 500, enabled: true },
-  { symbol: 'AAPL', volumeOverride: null, enabled: true },
-  { symbol: 'TSLA', volumeOverride: 200, enabled: true },
-  { symbol: 'QQQ',  volumeOverride: 300, enabled: true },
-  { symbol: 'MSFT', volumeOverride: null, enabled: true },
-  { symbol: 'META', volumeOverride: null, enabled: true },
-  { symbol: 'AMZN', volumeOverride: null, enabled: true }
+const DEFAULT_PORTFOLIO_SYMBOLS = [
+  'FROG', 'SII', 'PENG', 'ORKA', 'VELO', 'POET', 'HCSG', 'TFX', 'XNDU', 'KYTX',
+  'ASTX', 'NVTS', 'CXT', 'CAR', 'IDYA', 'DFTX', 'AEHR', 'AVTX', 'MDGL', 'MLTX',
+  'CENX', 'NTR', 'LXU', 'UAN', 'APGE', 'KRMN', 'VAL', 'TDW', 'SEI', 'SOLS',
+  'LASR', 'EYPT', 'DAVE', 'PTGX', 'AXSM', 'CORT', 'BBIO', 'PZZA', 'IBRX', 'SGML',
+  'BETR', 'NEXA', 'LQDA', 'TGTX', 'INSM', 'BEAM', 'KTOS', 'CIB', 'ATRO', 'TVTX',
+  'HYMC', 'AXTI', 'ABVX', 'CYTK'
 ];
 
+const DEFAULT_PORTFOLIO = DEFAULT_PORTFOLIO_SYMBOLS.map(sym => ({
+  symbol: sym,
+  volumeOverride: null,
+  enabled: true
+}));
+
 const DEFAULT_CONFIG = {
-  defaultVolume: 100,
+  defaultVolume: 20,
   volumeBasis: 'size', // 'size' | 'volume'
   scope: 'watchlist',  // 'watchlist' | 'symbol'
-  focusedSymbol: '',
+  focusedSymbol: 'NVTS',
   wsChannelMode: 'both', // 'option_trades' | 'flow-alerts' | 'both'
+  feedPaused: false,
   mode: process.env.DEFAULT_FEED_MODE || (process.env.UW_API_KEY ? 'ws' : 'sim'),
   restPollIntervalMs: 5000,
   backfillLookbackMinutes: 60, // REST backfill window (current ET day only) to conserve UW API quota
@@ -63,12 +68,36 @@ const DEFAULT_CONFIG = {
   watchlists: [
     {
       id: 'wl_main',
-      name: '',
+      name: 'Main Watchlist',
       symbols: structuredClone(DEFAULT_PORTFOLIO)
     }
   ],
-  portfolio: structuredClone(DEFAULT_PORTFOLIO)
+  portfolio: structuredClone(DEFAULT_PORTFOLIO),
+  customScans: []
 };
+
+function sanitizeCustomScans(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(s => s && typeof s === 'object' && s.id && s.name && Array.isArray(s.fields))
+    .slice(0, 100)
+    .map(s => ({
+      id: String(s.id).slice(0, 64),
+      name: String(s.name).trim().slice(0, 60),
+      description: String(s.description || '').trim().slice(0, 140),
+      fields: s.fields
+        .filter(f => f && f.key)
+        .slice(0, 60)
+        .map(f => ({
+          key: String(f.key).slice(0, 64),
+          sort: ['asc', 'desc'].includes(f.sort) ? f.sort : 'none',
+          op: String(f.op || 'none').slice(0, 20),
+          val: f.val !== undefined && f.val !== null ? String(f.val).slice(0, 60) : '',
+          val2: f.val2 !== undefined && f.val2 !== null ? String(f.val2).slice(0, 60) : '',
+          show: f.show !== false
+        }))
+    }));
+}
 
 function loadConfig() {
   try {
@@ -81,18 +110,31 @@ function loadConfig() {
     });
     const normalizedScope = raw.scope === 'symbol' ? 'symbol' : 'watchlist';
     const focusedSymbol = sanitizeSymbol(raw.focusedSymbol || '');
+    const wsChannelMode = ['both', 'flow-alerts', 'option_trades'].includes(raw.wsChannelMode) ? raw.wsChannelMode : 'both';
+    const feedPaused = Boolean(raw.feedPaused);
     return {
       ...structuredClone(DEFAULT_CONFIG),
       ...raw,
       scope: normalizedScope,
       focusedSymbol,
+      wsChannelMode,
+      feedPaused,
       watchlists: wlState.watchlists,
       activeWatchlistId: wlState.activeWatchlistId,
-      portfolio: wlState.portfolio
+      portfolio: wlState.portfolio,
+      customScans: sanitizeCustomScans(raw.customScans)
     };
   } catch {
     return structuredClone(DEFAULT_CONFIG);
   }
+}
+
+function getServerUwStatus() {
+  const st = uwClient.getStatus();
+  if (config.feedPaused) {
+    return { ...st, status: 'paused', feedPaused: true, msgsPerSec: 0 };
+  }
+  return { ...st, feedPaused: false };
 }
 
 function saveConfig(cfg) {
@@ -121,7 +163,12 @@ function persistApiKeyToEnv(apiKey) {
 // Runtime state
 let config = loadConfig();
 const recentPrints = []; // Always maintained sorted newest -> oldest (timestamp desc) for active trading day
+const recentAlerts = []; // Flow alerts (RepeatedHits, etc.) for active trading day
+const recentNews = []; // Live news headlines (newest -> oldest, capped at 300)
+const alertTradeIds = new Map(); // tradeId -> rhInfo
 const seenServerIds = new Set();
+const seenNewsIds = new Set();
+const seenAlertIds = new Set();
 const livePrices = {};
 const uwClient = new UnusualWhalesClient();
 const simulator = new FlowSimulator();
@@ -277,9 +324,32 @@ function loadPersistedPrints() {
   return loaded;
 }
 
+let relevantSymbolSet = new Set();
+
+function refreshRelevantSymbolSet() {
+  if (config.scope === 'symbol') {
+    relevantSymbolSet = new Set(config.focusedSymbol ? [config.focusedSymbol] : []);
+  } else {
+    relevantSymbolSet = new Set((config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol));
+  }
+}
+refreshRelevantSymbolSet();
+
+function isRelevantSymbol(sym) {
+  return Boolean(sym) && relevantSymbolSet.has(sym);
+}
+
 function recordPrint(print, { persist = true } = {}) {
   if (!print || !print.id) return false;
+  if (config.feedPaused && print.source !== 'test-print') {
+    return false;
+  }
   if (seenServerIds.has(print.id)) return false;
+
+  // Strict active sheet isolation: never record or store anything for off-sheet symbols in the background
+  if (!isRelevantSymbol(print.symbol) && print.source !== 'test-print') {
+    return false;
+  }
 
   // Only keep prints from the current US/Eastern trading day
   if (print.dateStr && print.dateStr !== formatDateIso(Date.now())) {
@@ -294,11 +364,18 @@ function recordPrint(print, { persist = true } = {}) {
   seenServerIds.add(print.id);
   uwClient.rememberId(print.id);
 
-  // Only update live spot price if this print is fairly recent (don't overwrite spot with 9:30 AM backfill)
+  // Tag print if it was part of a known Repeated Hits flow alert
+  if (alertTradeIds.has(print.id)) {
+    print.rh = alertTradeIds.get(print.id);
+  }
+
+  // Update live spot price (only broadcast spot if relevant to user's watchlist/scope)
   if (print.spot !== null && print.spot !== undefined) {
     if (livePrices[print.symbol] === undefined || recentPrints.length === 0 || print.timestamp >= (recentPrints[0]?.timestamp || 0) - 60000) {
       livePrices[print.symbol] = print.spot;
-      pendingPrices[print.symbol] = print.spot;
+      if (isRelevantSymbol(print.symbol)) {
+        pendingPrices[print.symbol] = print.spot;
+      }
     }
   }
 
@@ -310,34 +387,286 @@ function recordPrint(print, { persist = true } = {}) {
     persistPrint(print);
   }
 
-  pendingPrintBatch.push(print);
-  if (pendingPrintBatch.length >= 250) flushBatches();
+  // Only broadcast prints matching the user's active watchlist or symbol scope
+  if (isRelevantSymbol(print.symbol) || print.source === 'test-print') {
+    pendingPrintBatch.push(print);
+    if (pendingPrintBatch.length >= 50) flushBatches();
+  }
   return true;
 }
 
-/**
- * Build the init payload for a browser: everything if it fits, otherwise
- * prioritize prints that pass the current volume threshold (newest first).
- */
-function getInitPrints() {
-  if (recentPrints.length <= INIT_SEND_CAP) return recentPrints;
-  const out = [];
-  for (const p of recentPrints) {
-    if (passesThreshold(p)) {
-      out.push(p);
-      if (out.length >= INIT_SEND_CAP) break;
+const ALERTS_FILE_RE = /^alerts-(\d{4}-\d{2}-\d{2})\.ndjson$/;
+let alertsStream = null;
+let alertsStreamDate = '';
+
+function alertsFileFor(dateStr) {
+  return path.join(DATA_DIR, `alerts-${dateStr}.ndjson`);
+}
+
+function cleanupOldAlertFiles(todayStr) {
+  try {
+    for (const name of fs.readdirSync(DATA_DIR)) {
+      const m = ALERTS_FILE_RE.exec(name);
+      if (m && m[1] < todayStr) fs.unlinkSync(path.join(DATA_DIR, name));
+    }
+  } catch { /* ignore */ }
+}
+
+function persistAlert(alert) {
+  const dateStr = alert.dateStr || formatDateIso(alert.timestamp || Date.now());
+  try {
+    if (!alertsStream || alertsStreamDate !== dateStr) {
+      if (alertsStream) alertsStream.end();
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      alertsStream = fs.createWriteStream(alertsFileFor(dateStr), { flags: 'a' });
+      alertsStream.on('error', (err) => console.error('Alert persistence error:', err.message));
+      alertsStreamDate = dateStr;
+    }
+    alertsStream.write(JSON.stringify(alert) + '\n');
+  } catch (err) {
+    console.error('Alert persistence error:', err.message);
+  }
+}
+
+function loadPersistedAlerts() {
+  const today = formatDateIso(Date.now());
+  cleanupOldAlertFiles(today);
+  const file = alertsFileFor(today);
+  if (!fs.existsSync(file)) return 0;
+  let loaded = 0;
+  try {
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    for (const line of lines) {
+      if (!line) continue;
+      let a;
+      try { a = JSON.parse(line); } catch { continue; }
+      if (!a || !a.id || seenAlertIds.has(a.id)) continue;
+      if (a.dateStr && a.dateStr !== today) continue;
+      seenAlertIds.add(a.id);
+      uwClient.rememberId(a.id);
+      recentAlerts.push(a);
+      loaded++;
+    }
+    recentAlerts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    if (recentAlerts.length > 500) recentAlerts.length = 500;
+  } catch (err) {
+    console.error('Failed to load persisted alerts:', err.message);
+  }
+  return loaded;
+}
+
+function recordAlert(alert, { broadcastAlert = true, persist = true } = {}) {
+  if (!alert || !alert.symbol) return false;
+  if (!isRelevantSymbol(alert.symbol)) return false;
+  const aid = alert.id || `rh:${alert.symbol}:${alert.optionChain}:${alert.timestamp}`;
+  if (seenAlertIds.has(aid)) return false;
+  seenAlertIds.add(aid);
+  uwClient.rememberId(aid);
+  if (seenAlertIds.size > 5000) {
+    const firstKey = seenAlertIds.keys().next().value;
+    seenAlertIds.delete(firstKey);
+  }
+
+  recentAlerts.unshift(alert);
+  recentAlerts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  if (recentAlerts.length > 500) recentAlerts.pop();
+
+  if (persist && config.mode !== 'sim') {
+    persistAlert(alert);
+  }
+
+  if (Array.isArray(alert.tradeIds) && alert.tradeIds.length > 0) {
+    for (const tid of alert.tradeIds) {
+      const rhInfo = {
+        alertId: alert.id,
+        symbol: alert.symbol,
+        ruleName: alert.ruleName,
+        rhType: alert.rhType,
+        totalPremium: alert.premium,
+        tradeCount: alert.tradeCount,
+        timestamp: alert.timestamp
+      };
+      alertTradeIds.set(tid, rhInfo);
+      if (alertTradeIds.size > 20000) {
+        const firstKey = alertTradeIds.keys().next().value;
+        alertTradeIds.delete(firstKey);
+      }
+      const existing = recentPrints.find(p => p.id === tid);
+      if (existing) {
+        existing.rh = rhInfo;
+      }
     }
   }
+
+  if (broadcastAlert) {
+    broadcast({
+      type: 'alert',
+      alert,
+      matchedTradeIds: alert.tradeIds || []
+    });
+  }
+  return true;
+}
+
+async function backfillAlerts() {
+  if (config.feedPaused || config.mode === 'sim' || !uwClient.getStatus().hasApiKey) {
+    return 0;
+  }
+  try {
+    const alerts = await uwClient.getFlowAlerts({
+      symbols: getDesiredSymbols(),
+      limit: 200
+    });
+    let added = 0;
+    for (const a of alerts) {
+      if (recordAlert(a, { broadcastAlert: true, persist: true })) added++;
+    }
+    return added;
+  } catch (err) {
+    console.error('Flow alerts backfill error:', err.message);
+    return 0;
+  }
+}
+
+function getFilteredAlerts() {
+  const desired = new Set(getDesiredSymbols());
+  return recentAlerts.filter(a => desired.has(a.symbol)).slice(0, 150);
+}
+
+function recordNews(item, { broadcastItem = true } = {}) {
+  if (!item || !item.id || !item.headline) return false;
+  if (config.feedPaused) return false;
+  if (seenNewsIds.has(item.id)) return false;
+
+  seenNewsIds.add(item.id);
+  if (seenNewsIds.size > 1500) {
+    const firstKey = seenNewsIds.keys().next().value;
+    seenNewsIds.delete(firstKey);
+  }
+
+  recentNews.unshift(item);
+  recentNews.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  if (recentNews.length > 300) recentNews.pop();
+
+  if (broadcastItem) {
+    broadcast({ type: 'news', item });
+  }
+  return true;
+}
+
+function getFilteredLivePrices() {
+  const desired = new Set(getDesiredSymbols());
+  const out = {};
+  for (const sym of desired) {
+    if (livePrices[sym] !== undefined) out[sym] = livePrices[sym];
+  }
+  return out;
+}
+
+/**
+ * Compute per-symbol { last, chg, totVol } across ALL prints in recentPrints for today
+ * so the left Watchlist dock populates every symbol even when init prints are capped.
+ */
+function getSymbolStats() {
+  const desired = new Set(getDesiredSymbols());
+  const symContracts = {};
+  const symPrintVol = {};
+  const symEarliest = {};
+  const symLatest = {};
+
+  // recentPrints is sorted newest -> oldest; iterate oldest -> newest
+  for (let i = recentPrints.length - 1; i >= 0; i--) {
+    const p = recentPrints[i];
+    if (!p || !p.symbol || !desired.has(p.symbol)) continue;
+    const s = p.symbol;
+
+    if (p.optionChain) {
+      if (!symContracts[s]) symContracts[s] = {};
+      const dv = Number(p.dailyVol || 0);
+      const sz = Number(p.size || 0);
+      if (dv > 0) {
+        if (dv > (symContracts[s][p.optionChain] || 0)) {
+          symContracts[s][p.optionChain] = dv;
+        }
+      } else {
+        symContracts[s][p.optionChain] = (symContracts[s][p.optionChain] || 0) + sz;
+      }
+    }
+    symPrintVol[s] = (symPrintVol[s] || 0) + (Number(p.size) || 0);
+
+    if (p.spot !== null && p.spot !== undefined) {
+      const spotNum = Number(p.spot);
+      if (Number.isFinite(spotNum)) {
+        if (symEarliest[s] === undefined) symEarliest[s] = spotNum;
+        symLatest[s] = spotNum;
+      }
+    }
+  }
+
+  const out = {};
+  for (const s of desired) {
+    let totVol = 0;
+    if (symContracts[s]) {
+      for (const c in symContracts[s]) totVol += symContracts[s][c];
+    }
+    if (!totVol && symPrintVol[s]) totVol = symPrintVol[s];
+
+    let last = null;
+    if (livePrices[s] !== undefined) {
+      last = typeof livePrices[s] === 'object' ? Number(livePrices[s].price) : Number(livePrices[s]);
+    } else if (symLatest[s] !== undefined) {
+      last = symLatest[s];
+    }
+
+    let chg = null;
+    if (livePrices[s] && typeof livePrices[s] === 'object' && livePrices[s].change !== undefined) {
+      chg = Number(livePrices[s].change);
+    } else if (last !== null && symEarliest[s] !== undefined) {
+      chg = Number((last - symEarliest[s]).toFixed(2));
+    }
+
+    if (last !== null || chg !== null || totVol > 0) {
+      out[s] = { last, chg, totVol };
+    }
+  }
+  return out;
+}
+
+/**
+ * Build the init payload for a browser: strictly prints for the user's active sheet
+ * (meeting threshold first, then dimmed) capped at 2,000 prints.
+ */
+function getInitPrints() {
+  const activeSymbols = new Set(getDesiredSymbols());
+  const out = [];
+  const seenIds = new Set();
+
+  // 1. In active sheet and passes volume threshold
+  for (const p of recentPrints) {
+    if (activeSymbols.has(p.symbol) && passesThreshold(p)) {
+      out.push(p);
+      seenIds.add(p.id);
+      if (out.length >= 400) break;
+    }
+  }
+
+  // 2. In active sheet below volume threshold (for dimmed toggle)
+  for (const p of recentPrints) {
+    if (activeSymbols.has(p.symbol) && !seenIds.has(p.id)) {
+      out.push(p);
+      seenIds.add(p.id);
+      if (out.length >= 600) break;
+    }
+  }
+
+  out.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
   return out;
 }
 
 const WS_INIT_CAP = 300;
 function getWsInitPrints() {
   const out = [];
-  const activeSymbols = new Set((config.portfolio || []).map(p => p.symbol));
-  if (config.scope === 'symbol' && config.focusedSymbol) {
-    activeSymbols.add(config.focusedSymbol);
-  }
+  const activeSymbols = new Set(getDesiredSymbols());
 
   for (const p of recentPrints) {
     if (activeSymbols.has(p.symbol) && passesThreshold(p)) {
@@ -355,15 +684,6 @@ function getWsInitPrints() {
     }
   }
 
-  if (out.length < WS_INIT_CAP) {
-    for (const p of recentPrints) {
-      if (!out.some(x => x.id === p.id)) {
-        out.push(p);
-        if (out.length >= WS_INIT_CAP) break;
-      }
-    }
-    out.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-  }
   return out;
 }
 
@@ -373,16 +693,22 @@ if (process.env.UW_API_KEY) {
 }
 
 function getDesiredSymbols() {
-  const subSet = new Set();
-  if (config.scope === 'symbol' && config.focusedSymbol) {
-    subSet.add(config.focusedSymbol);
+  if (config.scope === 'symbol') {
+    return config.focusedSymbol ? [config.focusedSymbol] : [];
   }
-  const activeSymbols = (config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol);
-  for (const s of activeSymbols) subSet.add(s);
-  return Array.from(subSet);
+  return (config.portfolio || []).filter(p => p.enabled !== false).map(p => p.symbol);
 }
 
 function syncUwConfig() {
+  refreshRelevantSymbolSet();
+  if (config.feedPaused) {
+    uwClient.pause();
+    clearTimeout(simTimer);
+    return;
+  }
+  if (uwClient.paused) {
+    uwClient.resume();
+  }
   uwClient.configure({
     mode: config.mode,
     wsChannelMode: config.wsChannelMode,
@@ -390,6 +716,9 @@ function syncUwConfig() {
     symbols: getDesiredSymbols(),
     restPollIntervalMs: config.restPollIntervalMs
   });
+  if (config.mode === 'sim') {
+    runSimLoop();
+  }
 }
 
 /**
@@ -397,7 +726,7 @@ function syncUwConfig() {
  * for active symbols. `lookbackMs` overrides the window (used for restart/reconnect gap fills).
  */
 async function ensureDayBackfill({ symbols = null, force = false, lookbackMs = null } = {}) {
-  if (config.mode === 'sim' || !uwClient.getStatus().hasApiKey) {
+  if (config.feedPaused || config.mode === 'sim' || !uwClient.getStatus().hasApiKey) {
     return { fetched: 0, added: 0 };
   }
 
@@ -438,6 +767,7 @@ async function ensureDayBackfill({ symbols = null, force = false, lookbackMs = n
       if (recordPrint(p)) added++;
     }
     flushBatches();
+    backfillAlerts().catch(() => {});
     return { fetched: rows.length, added };
   } catch (err) {
     console.error('Day backfill error:', err.message);
@@ -451,18 +781,30 @@ uwClient.on('print', (print) => {
   recordPrint(print);
 });
 
-uwClient.on('price', ({ symbol, price }) => {
-  livePrices[symbol] = price;
-  pendingPrices[symbol] = price;
+uwClient.on('alert', (alert) => {
+  recordAlert(alert);
 });
 
-uwClient.on('status', (status) => {
-  broadcast({ type: 'status', status });
+uwClient.on('news', (item) => {
+  recordNews(item);
+});
+
+uwClient.on('price', ({ symbol, price }) => {
+  if (!isRelevantSymbol(symbol)) return;
+  livePrices[symbol] = price;
+  pendingPrices[symbol] = price;
+  if (config.mode === 'sim') {
+    simulator.livePrices[symbol] = price;
+  }
+});
+
+uwClient.on('status', () => {
+  broadcast({ type: 'status', status: getServerUwStatus() });
 });
 
 // After a live-feed dropout, fetch only the missed window (plus a small overlap) for active symbols
 uwClient.on('reconnected', ({ disconnectedAt }) => {
-  if (!disconnectedAt) return;
+  if (!disconnectedAt || config.feedPaused) return;
   const gapMs = Date.now() - disconnectedAt + 10000;
   console.log(`Live feed reconnected — gap-filling ${Math.round(gapMs / 1000)}s of missed trades`);
   ensureDayBackfill({ force: true, lookbackMs: gapMs }).catch(() => {});
@@ -472,12 +814,21 @@ uwClient.on('reconnected', ({ disconnectedAt }) => {
 let simTimer = null;
 function runSimLoop() {
   clearTimeout(simTimer);
+  if (config.feedPaused) return;
   simTimer = setTimeout(() => {
-    if (config.mode === 'sim') {
-      const p = simulator.generatePrint(config);
-      recordPrint(p);
+    if (config.mode === 'sim' && !config.feedPaused) {
+      if (Math.random() < 0.15) {
+        const cluster = simulator.generateRepeatedHitsCluster(config);
+        for (const p of cluster.prints) {
+          recordPrint(p);
+        }
+        recordAlert(cluster.alert);
+      } else {
+        const p = simulator.generatePrint(config);
+        recordPrint(p);
+      }
     }
-    runSimLoop();
+    if (!config.feedPaused) runSimLoop();
   }, 650 + Math.random() * 550);
 }
 
@@ -529,12 +880,14 @@ function sendJson(res, statusCode, data, req = null) {
     res.writeHead(statusCode, {
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Encoding': 'gzip',
+      'Content-Length': String(compressed.length),
       'Cache-Control': 'no-store'
     });
     res.end(compressed);
   } else {
     res.writeHead(statusCode, {
       'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': String(body.length),
       'Cache-Control': 'no-store'
     });
     res.end(body);
@@ -575,10 +928,299 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/state' && req.method === 'GET') {
       return sendJson(res, 200, {
         config,
-        status: uwClient.getStatus(),
-        prices: livePrices,
-        prints: getInitPrints()
+        status: getServerUwStatus(),
+        prices: getFilteredLivePrices(),
+        symbolStats: getSymbolStats(),
+        prints: getInitPrints(),
+        alerts: getFilteredAlerts()
       }, req);
+    }
+
+    if (pathname.startsWith('/api/quote/') && req.method === 'GET') {
+      const rawSym = decodeURIComponent(pathname.slice('/api/quote/'.length));
+      const sym = sanitizeSymbol(rawSym);
+      if (!sym) {
+        return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      }
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      try {
+        const snapshot = (uwClient.getStatus().hasApiKey && config.mode !== 'sim')
+          ? await uwClient.getStockSnapshot(sym, { forceRefresh })
+          : simulator.getStockSnapshot(sym);
+        if (snapshot && Number.isFinite(snapshot.last)) {
+          livePrices[sym] = snapshot.last;
+          simulator.setLivePrices(livePrices);
+        }
+        return sendJson(res, 200, { ok: true, quote: snapshot }, req);
+      } catch (err) {
+        return sendJson(res, 404, { error: err.message || `Quote not found for ${sym}` });
+      }
+    }
+
+    if (pathname.startsWith('/api/fundamentals/') && req.method === 'GET') {
+      const rawSym = decodeURIComponent(pathname.slice('/api/fundamentals/'.length));
+      const sym = sanitizeSymbol(rawSym);
+      if (!sym) {
+        return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      }
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      try {
+        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const data = useLive
+          ? await uwClient.getFundamentals(sym, { forceRefresh })
+          : simulator.getFundamentals(sym);
+        return sendJson(res, 200, { ok: true, ...data }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || `Failed to load fundamentals for ${sym}` });
+      }
+    }
+
+    if (pathname.startsWith('/api/options/expiries/') && req.method === 'GET') {
+      const rawSym = decodeURIComponent(pathname.slice('/api/options/expiries/'.length));
+      const sym = sanitizeSymbol(rawSym);
+      if (!sym) {
+        return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      }
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      try {
+        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const data = useLive
+          ? await uwClient.getOptionExpiries(sym, { forceRefresh })
+          : simulator.getOptionExpiries(sym);
+        return sendJson(res, 200, {
+          ok: true,
+          ...data,
+          spot: Number.isFinite(livePrices[sym]) ? livePrices[sym] : null
+        }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || `Failed to load expirations for ${sym}` });
+      }
+    }
+
+    if (pathname.startsWith('/api/options/chain/') && req.method === 'GET') {
+      const rawSym = decodeURIComponent(pathname.slice('/api/options/chain/'.length));
+      const sym = sanitizeSymbol(rawSym);
+      const expiry = String(url.searchParams.get('expiry') || '').trim();
+      if (!sym || !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
+        return sendJson(res, 400, { error: 'Valid symbol and expiry (YYYY-MM-DD) are required' });
+      }
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      try {
+        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const data = useLive
+          ? await uwClient.getOptionChainExpiry(sym, expiry, { forceRefresh })
+          : simulator.getOptionChainExpiry(sym, expiry);
+        return sendJson(res, 200, {
+          ok: true,
+          ...data,
+          spot: Number.isFinite(livePrices[sym]) ? livePrices[sym] : null
+        }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || `Failed to load chain for ${sym} ${expiry}` });
+      }
+    }
+
+    if (pathname.startsWith('/api/options/contract-flow/') && req.method === 'GET') {
+      const rawOpt = decodeURIComponent(pathname.slice('/api/options/contract-flow/'.length));
+      const optionSymbol = String(rawOpt || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!optionSymbol) {
+        return sendJson(res, 400, { error: 'Valid option contract symbol is required' });
+      }
+      const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 250));
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      try {
+        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const data = useLive
+          ? await uwClient.getOptionContractFlow(optionSymbol, { limit, forceRefresh })
+          : simulator.getOptionContractFlow(optionSymbol, { limit });
+        return sendJson(res, 200, { ok: true, ...data }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || `Failed to load trades for ${optionSymbol}` });
+      }
+    }
+
+    if (pathname.startsWith('/api/time-and-sales/') && req.method === 'GET') {
+      const rawSym = decodeURIComponent(pathname.slice('/api/time-and-sales/'.length));
+      const sym = sanitizeSymbol(rawSym);
+      if (!sym) {
+        return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      }
+      const optionSymbol = String(url.searchParams.get('optionSymbol') || '').trim();
+      const date = String(url.searchParams.get('date') || '').trim();
+      const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 500));
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      try {
+        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const data = useLive
+          ? await uwClient.getTimeAndSales(sym, { optionSymbol, date, limit, forceRefresh })
+          : simulator.getTimeAndSales(sym, { optionSymbol, date, limit });
+        return sendJson(res, 200, { ok: true, ...data }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || `Failed to load Time & Sales for ${sym}` });
+      }
+    }
+
+    if (pathname === '/api/news' && req.method === 'GET') {
+      const rawScope = String(url.searchParams.get('scope') || 'portfolio').toLowerCase();
+      const scope = ['symbol', 'portfolio', 'all'].includes(rawScope) ? rawScope : 'portfolio';
+      const ticker = sanitizeSymbol(url.searchParams.get('symbol') || url.searchParams.get('ticker') || '');
+      const searchTerm = String(url.searchParams.get('search_term') || '').trim();
+      const sources = String(url.searchParams.get('sources') || '').trim();
+      const majorOnly = url.searchParams.get('major_only') === '1' || url.searchParams.get('major_only') === 'true';
+      const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit')) || 100));
+      const pageParam = url.searchParams.get('page');
+      const page = pageParam !== null ? Number(pageParam) : null;
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+
+      if (scope === 'symbol' && !ticker) {
+        return sendJson(res, 400, { error: 'Symbol is required when scope=symbol' });
+      }
+
+      const portfolioTickers = (config.portfolio || [])
+        .filter(p => p.enabled !== false)
+        .map(p => p.symbol);
+
+      try {
+        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const data = useLive
+          ? await uwClient.getNewsHeadlines({
+              scope,
+              ticker,
+              tickers: portfolioTickers,
+              searchTerm,
+              sources,
+              majorOnly,
+              limit,
+              page,
+              forceRefresh
+            })
+          : simulator.getNewsHeadlines({
+              scope,
+              ticker,
+              tickers: portfolioTickers,
+              searchTerm,
+              majorOnly,
+              limit
+            });
+
+        // Merge any live WebSocket headlines already buffered in recentNews that match the filter
+        const mergedMap = new Map();
+        for (const item of (data.items || [])) {
+          mergedMap.set(item.id, item);
+        }
+        const portSet = new Set(portfolioTickers);
+        const qLower = searchTerm.toLowerCase();
+        for (const liveItem of recentNews) {
+          if (mergedMap.has(liveItem.id)) continue;
+          if (majorOnly && !liveItem.isMajor) continue;
+          if (scope === 'symbol' && !liveItem.tickers.includes(ticker)) continue;
+          if (scope === 'portfolio' && !liveItem.tickers.some(t => portSet.has(t))) continue;
+          if (qLower && !liveItem.headline.toLowerCase().includes(qLower) && !liveItem.source.toLowerCase().includes(qLower)) continue;
+          mergedMap.set(liveItem.id, liveItem);
+        }
+
+        const items = Array.from(mergedMap.values())
+          .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+          .slice(0, limit);
+
+        return sendJson(res, 200, {
+          ok: true,
+          scope,
+          symbol: ticker || null,
+          items,
+          fetchedAt: data.fetchedAt || Date.now(),
+          source: data.source || 'uw'
+        }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || 'Failed to load news headlines' });
+      }
+    }
+
+    if (pathname.startsWith('/api/vol-chart/') && req.method === 'GET') {
+      const rawSym = decodeURIComponent(pathname.slice('/api/vol-chart/'.length));
+      const sym = sanitizeSymbol(rawSym);
+      if (!sym) {
+        return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      }
+      const range = url.searchParams.get('range') || '2Y';
+      const termsParam = url.searchParams.get('terms') || 'iv30,iv60,iv360,hv60,hv360';
+      const terms = termsParam.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      try {
+        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const data = useLive
+          ? await uwClient.getVolHistory(sym, { range, terms, forceRefresh })
+          : simulator.getVolHistory(sym, { range, terms });
+        return sendJson(res, 200, { ok: true, ...data }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || `Failed to load vol chart for ${sym}` });
+      }
+    }
+
+    if (pathname === '/api/scanner/stocks' && req.method === 'GET') {
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      try {
+        const useLive = uwClient.getStatus().hasApiKey && config.mode !== 'sim';
+        const data = useLive
+          ? await uwClient.getStockScreener({ forceRefresh })
+          : simulator.getStockScreener();
+        return sendJson(res, 200, { ok: true, ...data }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || 'Failed to load stock screener' });
+      }
+    }
+
+    if (pathname === '/api/poll' && req.method === 'GET') {
+      if (config.feedPaused) {
+        return sendJson(res, 200, {
+          status: getServerUwStatus(),
+          prices: {},
+          prints: [],
+          alerts: []
+        }, req);
+      }
+      const since = Number(url.searchParams.get('since')) || 0;
+      const prints = [];
+      for (const p of recentPrints) {
+        if (p.timestamp <= since) break; // recentPrints is sorted newest -> oldest
+        if (isRelevantSymbol(p.symbol) || p.source === 'test-print') {
+          prints.push(p);
+          if (prints.length >= 100) break;
+        }
+      }
+      return sendJson(res, 200, {
+        status: getServerUwStatus(),
+        prices: getFilteredLivePrices(),
+        prints,
+        alerts: getFilteredAlerts()
+      }, req);
+    }
+
+    if (pathname === '/api/feed/pause' && req.method === 'POST') {
+      config.feedPaused = true;
+      saveConfig(config);
+      syncUwConfig();
+      const status = getServerUwStatus();
+      broadcast({ type: 'feed_paused', paused: true, status });
+      return sendJson(res, 200, { ok: true, paused: true, status }, req);
+    }
+
+    if (pathname === '/api/feed/resume' && req.method === 'POST') {
+      config.feedPaused = false;
+      saveConfig(config);
+      syncUwConfig();
+      const status = getServerUwStatus();
+      broadcast({ type: 'feed_paused', paused: false, status });
+      return sendJson(res, 200, { ok: true, paused: false, status }, req);
+    }
+
+    if (pathname === '/api/feed/toggle' && req.method === 'POST') {
+      config.feedPaused = !config.feedPaused;
+      saveConfig(config);
+      syncUwConfig();
+      const status = getServerUwStatus();
+      broadcast({ type: 'feed_paused', paused: config.feedPaused, status });
+      return sendJson(res, 200, { ok: true, paused: config.feedPaused, status }, req);
     }
 
     if (pathname === '/api/config' && req.method === 'PUT') {
@@ -606,6 +1248,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (body.mode && ['ws', 'rest', 'sim'].includes(body.mode)) {
         next.mode = body.mode;
+      }
+      if (body.feedPaused !== undefined) {
+        next.feedPaused = Boolean(body.feedPaused);
       }
       if (body.restPollIntervalMs !== undefined) {
         next.restPollIntervalMs = Math.min(60000, Math.max(2000, Math.round(Number(body.restPollIntervalMs) || 5000)));
@@ -637,6 +1282,10 @@ const server = http.createServer(async (req, res) => {
         );
       }
 
+      if (Array.isArray(body.customScans)) {
+        next.customScans = sanitizeCustomScans(body.customScans);
+      }
+
       config = next;
       saveConfig(config);
       syncUwConfig();
@@ -659,8 +1308,8 @@ const server = http.createServer(async (req, res) => {
         ensureDayBackfill({ force: symbolsChanged }).catch(() => {});
       }
 
-      broadcast({ type: 'config', config, status: uwClient.getStatus() });
-      return sendJson(res, 200, { config, status: uwClient.getStatus() });
+      broadcast({ type: 'config', config, status: getServerUwStatus() });
+      return sendJson(res, 200, { config, status: getServerUwStatus() });
     }
 
     if (pathname === '/api/credentials' && req.method === 'POST') {
@@ -728,6 +1377,16 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, print: p });
     }
 
+    if (pathname === '/api/test-cluster' && req.method === 'POST') {
+      const cluster = simulator.generateRepeatedHitsCluster(config);
+      for (const p of cluster.prints) {
+        recordPrint(p);
+      }
+      recordAlert(cluster.alert);
+      flushBatches();
+      return sendJson(res, 200, { ok: true, cluster });
+    }
+
     if (pathname === '/api/clear' && req.method === 'POST') {
       recentPrints.length = 0;
       pendingPrintBatch.length = 0;
@@ -753,8 +1412,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     const ext = path.extname(filePath);
+    const stat = fs.statSync(filePath);
     res.writeHead(200, {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Content-Length': String(stat.size),
       'Cache-Control': 'no-cache, no-store, must-revalidate'
     });
     fs.createReadStream(filePath).pipe(res);
@@ -771,6 +1432,10 @@ function broadcast(payload) {
   const msg = JSON.stringify(payload);
   for (const client of wss.clients) {
     if (client.readyState === 1) {
+      if (client.bufferedAmount > 256 * 1024) {
+        try { client.terminate(); } catch {}
+        continue;
+      }
       client.send(msg);
     }
   }
@@ -789,7 +1454,7 @@ function flushBatches() {
   }
 }
 
-setInterval(flushBatches, 120);
+setInterval(flushBatches, 20);
 
 // Periodic status heartbeat (updates msgs/sec in UI)
 setInterval(() => {
@@ -803,21 +1468,33 @@ wss.on('connection', (ws) => {
     type: 'init',
     config,
     status: uwClient.getStatus(),
-    prices: livePrices,
-    prints: getWsInitPrints()
+    prices: getFilteredLivePrices(),
+    symbolStats: getSymbolStats(),
+    prints: getWsInitPrints(),
+    alerts: getFilteredAlerts(),
+    news: recentNews.slice(0, 80)
   }));
 });
 
 syncUwConfig();
 if (config.mode !== 'sim') {
+  const loadedAlerts = loadPersistedAlerts();
+  if (loadedAlerts > 0) {
+    console.log(`Restored ${loadedAlerts.toLocaleString()} Repeated Hits alerts from today's saved alerts`);
+  }
   const loaded = loadPersistedPrints();
   if (loaded > 0 && recentPrints.length > 0) {
-    // Only fetch what we missed while the server was down (current ET day only)
+    // Only gap-fill via REST if the server was down for more than 2 minutes
     const gapMs = Date.now() - recentPrints[0].timestamp + 10000;
-    console.log(`Restored ${loaded.toLocaleString()} prints from today's saved tape; gap-filling ${Math.round(gapMs / 1000)}s`);
-    ensureDayBackfill({ lookbackMs: gapMs, force: true }).catch(() => {});
+    if (gapMs >= 120000) {
+      console.log(`Restored ${loaded.toLocaleString()} prints from today's saved tape; gap-filling ${Math.round(gapMs / 1000)}s`);
+      ensureDayBackfill({ lookbackMs: Math.min(gapMs, 3600000), force: true }).catch(() => {});
+    } else {
+      console.log(`Restored ${loaded.toLocaleString()} prints from today's saved tape (live gap ${Math.round(gapMs / 1000)}s — skipping REST backfill)`);
+    }
   } else {
     ensureDayBackfill({ force: true }).catch(() => {});
+    backfillAlerts().catch(() => {});
   }
 }
 runSimLoop();
