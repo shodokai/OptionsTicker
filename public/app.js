@@ -8777,8 +8777,14 @@
     })
     .catch(() => {});
 
+  // Register PWA Service Worker for standalone home-screen app support
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
   // Boot
-  setDockOpen(prefs.dockOpen);
+  const isMobileViewport = window.innerWidth <= 768;
+  setDockOpen(isMobileViewport ? false : prefs.dockOpen);
   setQuoteBoxCollapsed(prefs.quoteBoxCollapsed);
   renderTableHeader();
   renderRhHeader();

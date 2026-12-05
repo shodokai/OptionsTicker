@@ -82,6 +82,8 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.ico': 'image/x-icon'
 };
 
@@ -1333,7 +1335,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    const isPublicStatic = pathname === '/login.html' || pathname === '/favicon.ico';
+    const isPublicStatic = pathname === '/login.html'
+      || pathname === '/favicon.ico'
+      || pathname === '/manifest.webmanifest'
+      || pathname === '/sw.js'
+      || pathname.startsWith('/icons/');
     let reqUser = null;
     if (!isPublicStatic) {
       reqUser = await getRequestUser(req);
