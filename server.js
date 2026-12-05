@@ -13,6 +13,9 @@ import {
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
   sanitizeUsername,
+  sanitizeEmail,
+  generateVerificationCode,
+  sendAuthEmail,
   hashPassword,
   verifyPassword,
   generateSessionToken,
@@ -34,7 +37,13 @@ import {
   getUsersCount,
   listUsers,
   findUserByUsername,
+  findUserByEmail,
+  findUserById,
   createUser,
+  setUserVerifyCode,
+  markUserEmailVerified,
+  setUserResetCode,
+  updateUserPassword,
   createUserSession,
   findUserBySessionToken,
   deleteUserSession,
@@ -1132,48 +1141,182 @@ const server = http.createServer(async (req, res) => {
       if (!username) {
         return sendJson(res, 400, { error: 'Username must be 3–32 characters (letters, numbers, _, ., -).' });
       }
+      const email = sanitizeEmail(body.email);
+      if (!email) {
+        return sendJson(res, 400, { error: 'A valid email address is required.' });
+      }
       const password = String(body.password || '');
       if (password.length < 6) {
         return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
       }
       const passwordHash = hashPassword(password);
+      const emailConfigured = Boolean(String(process.env.RESEND_API_KEY || '').trim());
+      const verifyCode = emailConfigured ? generateVerificationCode() : null;
+      const verifyExpires = emailConfigured ? Date.now() + 15 * 60 * 1000 : null;
       try {
         const user = await createUser({
           id: crypto.randomUUID(),
           username,
+          email,
           displayName: String(body.username || username).trim(),
           passwordHash,
+          emailVerified: !emailConfigured,
+          verifyCode,
+          verifyExpires,
           maxUsers: MAX_USERS
         });
+
+        if (emailConfigured) {
+          await sendAuthEmail({
+            to: email,
+            subject: 'Options Ticker — Verify your email',
+            text: `Your Options Ticker verification code is: ${verifyCode} (expires in 15 minutes).`,
+            html: `<p>Your Options Ticker verification code is:</p><h2 style="letter-spacing:4px;">${verifyCode}</h2><p>This code expires in 15 minutes.</p>`
+          });
+          return sendJson(res, 201, { ok: true, requiresVerification: true, email, user });
+        }
+
         const token = generateSessionToken();
         await createUserSession({ token, userId: user.id, expiresAt: Date.now() + SESSION_TTL_MS });
         res.setHeader('Set-Cookie', buildSessionCookie(token, { secure: isSecureRequest(req) }));
-        return sendJson(res, 201, { ok: true, user });
+        return sendJson(res, 201, { ok: true, requiresVerification: false, user });
       } catch (err) {
         if (err.code === 'MAX_USERS_REACHED') return sendJson(res, 403, { error: err.message });
-        if (err.code === 'USERNAME_TAKEN') return sendJson(res, 409, { error: err.message });
+        if (err.code === 'USERNAME_TAKEN' || err.code === 'EMAIL_TAKEN') return sendJson(res, 409, { error: err.message });
         return sendJson(res, 400, { error: err.message || 'Registration failed.' });
       }
     }
 
-    if (pathname === '/api/auth/login' && req.method === 'POST') {
+    if (pathname === '/api/auth/verify-email' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      const username = sanitizeUsername(body.username);
-      const password = String(body.password || '');
-      if (!username || !password) {
-        return sendJson(res, 400, { error: 'Username and password are required.' });
+      const email = sanitizeEmail(body.email);
+      const code = String(body.code || '').trim();
+      if (!email || !code) {
+        return sendJson(res, 400, { error: 'Email and verification code are required.' });
       }
-      const found = await findUserByUsername(username);
-      if (!found || !verifyPassword(password, found.passwordHash)) {
-        return sendJson(res, 401, { error: 'Invalid username or password.' });
+      const found = await findUserByEmail(email);
+      if (!found) {
+        return sendJson(res, 404, { error: 'Account not found.' });
+      }
+      if (!found.emailVerified) {
+        if (!found.verifyCode || found.verifyCode !== code || Number(found.verifyExpires || 0) < Date.now()) {
+          return sendJson(res, 400, { error: 'Invalid or expired verification code.' });
+        }
+        await markUserEmailVerified(found.id);
       }
       const token = generateSessionToken();
       await createUserSession({ token, userId: found.id, expiresAt: Date.now() + SESSION_TTL_MS });
       res.setHeader('Set-Cookie', buildSessionCookie(token, { secure: isSecureRequest(req) }));
       return sendJson(res, 200, {
         ok: true,
-        user: { id: found.id, username: found.username, displayName: found.displayName }
+        user: { id: found.id, username: found.username, email: found.email, displayName: found.displayName }
       });
+    }
+
+    if (pathname === '/api/auth/resend-code' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const email = sanitizeEmail(body.email);
+      if (!email) return sendJson(res, 400, { error: 'Valid email is required.' });
+      const found = await findUserByEmail(email);
+      if (found && !found.emailVerified) {
+        const code = generateVerificationCode();
+        await setUserVerifyCode(found.id, code, Date.now() + 15 * 60 * 1000);
+        await sendAuthEmail({
+          to: found.email,
+          subject: 'Options Ticker — Verify your email',
+          text: `Your Options Ticker verification code is: ${code} (expires in 15 minutes).`,
+          html: `<p>Your Options Ticker verification code is:</p><h2 style="letter-spacing:4px;">${code}</h2><p>This code expires in 15 minutes.</p>`
+        });
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === '/api/auth/login' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const rawId = String(body.username || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      if (!rawId || !password) {
+        return sendJson(res, 400, { error: 'Username/email and password are required.' });
+      }
+      const found = rawId.includes('@')
+        ? await findUserByEmail(rawId)
+        : await findUserByUsername(sanitizeUsername(rawId));
+      if (!found || !verifyPassword(password, found.passwordHash)) {
+        return sendJson(res, 401, { error: 'Invalid username or password.' });
+      }
+      const emailConfigured = Boolean(String(process.env.RESEND_API_KEY || '').trim());
+      if (emailConfigured && found.email && !found.emailVerified) {
+        return sendJson(res, 403, {
+          error: 'Please verify your email address before signing in.',
+          requiresVerification: true,
+          email: found.email
+        });
+      }
+      const token = generateSessionToken();
+      await createUserSession({ token, userId: found.id, expiresAt: Date.now() + SESSION_TTL_MS });
+      res.setHeader('Set-Cookie', buildSessionCookie(token, { secure: isSecureRequest(req) }));
+      return sendJson(res, 200, {
+        ok: true,
+        user: { id: found.id, username: found.username, email: found.email || '', displayName: found.displayName }
+      });
+    }
+
+    if (pathname === '/api/auth/forgot-password' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const email = sanitizeEmail(body.email);
+      if (!email) {
+        return sendJson(res, 400, { error: 'Please enter a valid email address.' });
+      }
+      const found = await findUserByEmail(email);
+      if (found) {
+        const code = generateVerificationCode();
+        await setUserResetCode(found.id, code, Date.now() + 15 * 60 * 1000);
+        await sendAuthEmail({
+          to: found.email,
+          subject: 'Options Ticker — Password Reset Code',
+          text: `Your Options Ticker password reset code is: ${code} (expires in 15 minutes).`,
+          html: `<p>Your Options Ticker password reset code is:</p><h2 style="letter-spacing:4px;">${code}</h2><p>This code expires in 15 minutes.</p>`
+        });
+      }
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === '/api/auth/reset-password' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const email = sanitizeEmail(body.email);
+      const code = String(body.code || '').trim();
+      const newPassword = String(body.newPassword || '');
+      if (!email || !code) {
+        return sendJson(res, 400, { error: 'Email and reset code are required.' });
+      }
+      if (newPassword.length < 6) {
+        return sendJson(res, 400, { error: 'New password must be at least 6 characters.' });
+      }
+      const found = await findUserByEmail(email);
+      if (!found || !found.resetCode || found.resetCode !== code || Number(found.resetExpires || 0) < Date.now()) {
+        return sendJson(res, 400, { error: 'Invalid or expired reset code.' });
+      }
+      await updateUserPassword(found.id, hashPassword(newPassword));
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === '/api/auth/change-password' && req.method === 'POST') {
+      const user = await getRequestUser(req);
+      if (!user) {
+        return sendJson(res, 401, { error: 'Authentication required' });
+      }
+      const body = await readJsonBody(req);
+      const currentPassword = String(body.currentPassword || '');
+      const newPassword = String(body.newPassword || '');
+      if (!currentPassword || newPassword.length < 6) {
+        return sendJson(res, 400, { error: 'Current password and new password (6+ chars) are required.' });
+      }
+      const found = await findUserById(user.id);
+      if (!found || !verifyPassword(currentPassword, found.passwordHash)) {
+        return sendJson(res, 401, { error: 'Current password is incorrect.' });
+      }
+      await updateUserPassword(found.id, hashPassword(newPassword));
+      return sendJson(res, 200, { ok: true });
     }
 
     if (pathname === '/api/auth/logout' && req.method === 'POST') {

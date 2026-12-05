@@ -30,7 +30,7 @@
     }
     .card {
       width: 100%;
-      max-width: 400px;
+      max-width: 410px;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 10px;
@@ -102,12 +102,10 @@
       background: #0b0f17;
       color: var(--text);
       font-size: 14px;
-      margin-bottom: 14px;
+      margin-bottom: 13px;
       outline: none;
     }
-    input:focus {
-      border-color: var(--blue);
-    }
+    input:focus { border-color: var(--blue); }
     .submit-btn {
       width: 100%;
       padding: 10px 14px;
@@ -122,6 +120,22 @@
     }
     .submit-btn:hover { background: #2563eb; }
     .submit-btn:disabled { opacity: 0.6; cursor: wait; }
+    .link-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      font-size: 12px;
+    }
+    .link-btn {
+      background: none;
+      border: none;
+      color: var(--blue);
+      cursor: pointer;
+      padding: 0;
+      font-size: 12px;
+    }
+    .link-btn:hover { text-decoration: underline; }
     .msg {
       min-height: 18px;
       font-size: 12.5px;
@@ -137,6 +151,7 @@
       text-align: center;
       line-height: 1.4;
     }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
@@ -146,52 +161,165 @@
       <span id="slots-pill" class="slots-pill">0 / 3 users</span>
     </div>
 
-    <div class="tabs">
+    <div id="main-tabs" class="tabs">
       <button id="tab-login" type="button" class="tab-btn active">Sign In</button>
       <button id="tab-register" type="button" class="tab-btn">Create Account</button>
     </div>
 
+    <!-- Sign In / Create Account Form -->
     <form id="auth-form">
-      <label for="username">Username</label>
-      <input id="username" name="username" type="text" autocomplete="username" placeholder="3–32 chars (letters, numbers, _ . -)" required />
+      <label id="username-label" for="username">Username or Email</label>
+      <input id="username" name="username" type="text" autocomplete="username" placeholder="Username or email" required />
+
+      <div id="email-wrap" class="hidden">
+        <label for="email">Email Address</label>
+        <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" />
+      </div>
 
       <label for="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" placeholder="At least 6 characters" required />
 
       <button id="submit-btn" type="submit" class="submit-btn">Sign In</button>
-      <div id="msg" class="msg"></div>
-      <div id="hint" class="hint"></div>
+      <div id="login-links" class="link-row">
+        <span></span>
+        <button id="btn-forgot-link" type="button" class="link-btn">Forgot password?</button>
+      </div>
     </form>
+
+    <!-- Email Verification Form -->
+    <form id="verify-form" class="hidden">
+      <p style="font-size:13px; color:var(--muted); margin:0 0 12px;">
+        Enter the 6-digit verification code sent to <strong id="verify-email-label" style="color:var(--text);"></strong>.
+      </p>
+      <label for="verify-code">Verification Code</label>
+      <input id="verify-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" required />
+      <button id="btn-verify-submit" type="submit" class="submit-btn">Verify Email</button>
+      <div class="link-row">
+        <button id="btn-back-from-verify" type="button" class="link-btn">← Back to Sign In</button>
+        <button id="btn-resend-code" type="button" class="link-btn">Resend code</button>
+      </div>
+    </form>
+
+    <!-- Forgot / Reset Password Form -->
+    <form id="forgot-form" class="hidden">
+      <label for="reset-email">Account Email</label>
+      <input id="reset-email" type="email" autocomplete="email" placeholder="you@example.com" required />
+
+      <div id="reset-step2" class="hidden">
+        <label for="reset-code">6-Digit Reset Code</label>
+        <input id="reset-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" />
+        <label for="reset-new-password">New Password</label>
+        <input id="reset-new-password" type="password" autocomplete="new-password" placeholder="At least 6 characters" />
+      </div>
+
+      <button id="btn-forgot-submit" type="submit" class="submit-btn">Send Reset Code</button>
+      <div class="link-row">
+        <button id="btn-back-from-forgot" type="button" class="link-btn">← Back to Sign In</button>
+        <span></span>
+      </div>
+    </form>
+
+    <div id="msg" class="msg"></div>
+    <div id="hint" class="hint"></div>
   </div>
 
   <script>
     (function () {
       let mode = 'login';
       let canRegister = true;
+      let pendingVerifyEmail = '';
+      let forgotStep = 1;
 
+      const mainTabs = document.getElementById('main-tabs');
       const tabLogin = document.getElementById('tab-login');
       const tabRegister = document.getElementById('tab-register');
-      const submitBtn = document.getElementById('submit-btn');
-      const form = document.getElementById('auth-form');
+      const authForm = document.getElementById('auth-form');
+      const verifyForm = document.getElementById('verify-form');
+      const forgotForm = document.getElementById('forgot-form');
+
+      const usernameLabel = document.getElementById('username-label');
       const usernameInput = document.getElementById('username');
+      const emailWrap = document.getElementById('email-wrap');
+      const emailInput = document.getElementById('email');
       const passwordInput = document.getElementById('password');
+      const submitBtn = document.getElementById('submit-btn');
+      const loginLinks = document.getElementById('login-links');
+
+      const verifyEmailLabel = document.getElementById('verify-email-label');
+      const verifyCodeInput = document.getElementById('verify-code');
+      const resetEmailInput = document.getElementById('reset-email');
+      const resetStep2 = document.getElementById('reset-step2');
+      const resetCodeInput = document.getElementById('reset-code');
+      const resetNewPassInput = document.getElementById('reset-new-password');
+      const forgotSubmitBtn = document.getElementById('btn-forgot-submit');
+
       const msgEl = document.getElementById('msg');
       const hintEl = document.getElementById('hint');
       const slotsPill = document.getElementById('slots-pill');
 
+      function showMsg(text, ok = false) {
+        msgEl.textContent = text || '';
+        msgEl.className = ok ? 'msg ok' : 'msg';
+      }
+
+      function setView(view) {
+        authForm.classList.toggle('hidden', view !== 'login' && view !== 'register');
+        verifyForm.classList.toggle('hidden', view !== 'verify');
+        forgotForm.classList.toggle('hidden', view !== 'forgot');
+        mainTabs.classList.toggle('hidden', view === 'verify' || view === 'forgot');
+        showMsg('');
+      }
+
       function setMode(next) {
         if (next === 'register' && !canRegister) return;
         mode = next;
+        setView(next);
         tabLogin.classList.toggle('active', mode === 'login');
         tabRegister.classList.toggle('active', mode === 'register');
+        emailWrap.classList.toggle('hidden', mode !== 'register');
+        emailInput.required = mode === 'register';
+        loginLinks.classList.toggle('hidden', mode !== 'login');
+        usernameLabel.textContent = mode === 'register' ? 'Username' : 'Username or Email';
+        usernameInput.placeholder = mode === 'register' ? '3–32 chars (letters, numbers, _ . -)' : 'Username or email';
         submitBtn.textContent = mode === 'register' ? 'Create Account' : 'Sign In';
         passwordInput.setAttribute('autocomplete', mode === 'register' ? 'new-password' : 'current-password');
-        msgEl.textContent = '';
-        msgEl.className = 'msg';
+      }
+
+      function openVerify(email) {
+        pendingVerifyEmail = email;
+        verifyEmailLabel.textContent = email;
+        verifyCodeInput.value = '';
+        setView('verify');
+      }
+
+      function openForgot() {
+        forgotStep = 1;
+        resetStep2.classList.add('hidden');
+        resetCodeInput.required = false;
+        resetNewPassInput.required = false;
+        forgotSubmitBtn.textContent = 'Send Reset Code';
+        setView('forgot');
       }
 
       tabLogin.addEventListener('click', () => setMode('login'));
       tabRegister.addEventListener('click', () => setMode('register'));
+      document.getElementById('btn-forgot-link').addEventListener('click', openForgot);
+      document.getElementById('btn-back-from-verify').addEventListener('click', () => setMode('login'));
+      document.getElementById('btn-back-from-forgot').addEventListener('click', () => setMode('login'));
+
+      document.getElementById('btn-resend-code').addEventListener('click', async () => {
+        if (!pendingVerifyEmail) return;
+        try {
+          await fetch('/api/auth/resend-code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: pendingVerifyEmail })
+          });
+          showMsg('Verification code resent.', true);
+        } catch {
+          showMsg('Failed to resend code.');
+        }
+      });
 
       async function checkStatus() {
         try {
@@ -220,33 +348,90 @@
         }
       }
 
-      form.addEventListener('submit', async (e) => {
+      authForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        msgEl.textContent = '';
-        msgEl.className = 'msg';
+        showMsg('');
         submitBtn.disabled = true;
-
         try {
           const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+          const payload = mode === 'register'
+            ? { username: usernameInput.value.trim(), email: emailInput.value.trim(), password: passwordInput.value }
+            : { username: usernameInput.value.trim(), password: passwordInput.value };
           const res = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              username: usernameInput.value.trim(),
-              password: passwordInput.value
-            })
+            body: JSON.stringify(payload)
           });
           const data = await res.json();
-          if (!res.ok) {
-            throw new Error(data.error || 'Authentication failed');
+          if (data.requiresVerification && data.email) {
+            submitBtn.disabled = false;
+            openVerify(data.email);
+            if (!res.ok) showMsg(data.error || 'Please verify your email.');
+            else showMsg('Verification code sent to your email.', true);
+            return;
           }
-          msgEl.textContent = 'Success — loading terminal...';
-          msgEl.className = 'msg ok';
+          if (!res.ok) throw new Error(data.error || 'Authentication failed');
+          showMsg('Success — loading terminal...', true);
           window.location.replace('/');
         } catch (err) {
-          msgEl.textContent = err.message || 'Authentication failed';
-          msgEl.className = 'msg';
+          showMsg(err.message || 'Authentication failed');
           submitBtn.disabled = false;
+        }
+      });
+
+      verifyForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showMsg('');
+        try {
+          const res = await fetch('/api/auth/verify-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: pendingVerifyEmail, code: verifyCodeInput.value.trim() })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Verification failed');
+          showMsg('Email verified — loading terminal...', true);
+          window.location.replace('/');
+        } catch (err) {
+          showMsg(err.message || 'Verification failed');
+        }
+      });
+
+      forgotForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showMsg('');
+        try {
+          if (forgotStep === 1) {
+            const res = await fetch('/api/auth/forgot-password', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: resetEmailInput.value.trim() })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Failed to send reset code');
+            forgotStep = 2;
+            resetStep2.classList.remove('hidden');
+            resetCodeInput.required = true;
+            resetNewPassInput.required = true;
+            forgotSubmitBtn.textContent = 'Reset Password';
+            showMsg('If that email is registered, a 6-digit reset code was sent.', true);
+          } else {
+            const res = await fetch('/api/auth/reset-password', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                email: resetEmailInput.value.trim(),
+                code: resetCodeInput.value.trim(),
+                newPassword: resetNewPassInput.value
+              })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Password reset failed');
+            setMode('login');
+            showMsg('Password updated — you can now sign in.', true);
+          }
+        } catch (err) {
+          showMsg(err.message || 'Password reset failed');
         }
       });
 

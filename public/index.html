@@ -48,30 +48,8 @@
       </div>
 
       <div class="tabs-right">
-        <select id="backfill-window" class="mini-top-btn" title="Choose how far back to backfill option trades" style="padding:2px 4px; width:auto;">
-          <option value="30" selected>30m</option>
-          <option value="60">1h</option>
-          <option value="120">2h</option>
-          <option value="390">Day</option>
-        </select>
-        <button id="btn-backfill" type="button" class="mini-top-btn" title="Backfill option trades (active trading session) from Unusual Whales">
-          ↻ Backfill
-        </button>
-        <button id="btn-test-print" type="button" class="mini-top-btn" title="Inject a test print to verify volume overrides">
-          + Test Print
-        </button>
-        <button id="btn-sound" type="button" class="mini-top-btn" title="Toggle audio chime on qualifying prints">🔇</button>
-        <button id="btn-status" type="button" class="status-btn sim" title="Configure Unusual Whales WebSocket / REST API">
-          <span class="status-dot"></span>
-          <span id="status-text">Demo · Sim</span>
-          <span id="status-rate" class="mono"></span>
-        </button>
-        <button id="btn-feed-pause" type="button" class="mini-top-btn btn-feed-pause" title="Pause receiving live data from Unusual Whales API">
-          <span id="feed-pause-icon" class="pause-icon">⏸</span>
-          <span id="feed-pause-text">Pause</span>
-        </button>
-        <button id="btn-logout" type="button" class="mini-top-btn" title="Sign out of Options Ticker">
-          Sign Out
+        <button id="btn-logout" type="button" class="mini-top-btn" title="Account settings, change password, or sign out">
+          Account
         </button>
       </div>
     </header>
@@ -997,6 +975,30 @@
         <span id="foot-prem">Prem: $0</span>
         <span id="foot-ovr" style="color:var(--amber);">0 overrides</span>
       </div>
+      <div class="footer-controls">
+        <select id="backfill-window" class="mini-top-btn" title="Choose how far back to backfill option trades" style="padding:2px 4px; width:auto;">
+          <option value="30" selected>30m</option>
+          <option value="60">1h</option>
+          <option value="120">2h</option>
+          <option value="390">Day</option>
+        </select>
+        <button id="btn-backfill" type="button" class="mini-top-btn" title="Backfill option trades (active trading session) from Unusual Whales">
+          ↻ Backfill
+        </button>
+        <button id="btn-test-print" type="button" class="mini-top-btn" title="Inject a test print to verify volume overrides">
+          + Test Print
+        </button>
+        <button id="btn-sound" type="button" class="mini-top-btn" title="Toggle audio chime on qualifying prints">🔇</button>
+        <button id="btn-status" type="button" class="status-btn sim" title="Configure Unusual Whales WebSocket / REST API">
+          <span class="status-dot"></span>
+          <span id="status-text">Demo · Sim</span>
+          <span id="status-rate" class="mono"></span>
+        </button>
+        <button id="btn-feed-pause" type="button" class="mini-top-btn btn-feed-pause" title="Pause receiving live data from Unusual Whales API">
+          <span id="feed-pause-icon" class="pause-icon">⏸</span>
+          <span id="feed-pause-text">Pause</span>
+        </button>
+      </div>
       <div class="mono" style="white-space:nowrap;">
         <span style="color:var(--green-tape);">■ Ask</span>
         <span style="color:var(--red-tape); margin-left:8px;">■ Bid</span>
@@ -1367,6 +1369,33 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- User Account / Change Password Modal -->
+  <div id="modal-account" class="modal-backdrop hidden">
+    <div class="modal" style="max-width:380px;">
+      <div class="modal-head">
+        <h3>User Account</h3>
+        <button type="button" class="row-icon-btn" data-close="modal-account">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:12px;">
+        <div style="padding:8px 10px; background:#0d1117; border:1px solid var(--border); border-radius:6px; font-size:12px;">
+          <div><strong>User:</strong> <span id="acc-username" class="mono">—</span></div>
+          <div style="margin-top:3px; color:var(--text-muted);"><strong>Email:</strong> <span id="acc-email" class="mono">—</span></div>
+        </div>
+        <form id="form-change-password" style="display:flex; flex-direction:column; gap:8px;">
+          <div style="font-size:12px; font-weight:600; color:var(--amber);">Change Password</div>
+          <input id="acc-cur-pass" type="password" autocomplete="current-password" placeholder="Current password" required style="padding:7px 9px; background:#0d1117; border:1px solid var(--border); border-radius:5px; color:var(--text-bright); font-size:12.5px;" />
+          <input id="acc-new-pass" type="password" autocomplete="new-password" placeholder="New password (min 6 chars)" required style="padding:7px 9px; background:#0d1117; border:1px solid var(--border); border-radius:5px; color:var(--text-bright); font-size:12.5px;" />
+          <input id="acc-confirm-pass" type="password" autocomplete="new-password" placeholder="Confirm new password" required style="padding:7px 9px; background:#0d1117; border:1px solid var(--border); border-radius:5px; color:var(--text-bright); font-size:12.5px;" />
+          <div id="acc-pass-msg" style="font-size:11.5px; min-height:15px;"></div>
+          <div style="display:flex; gap:8px; justify-content:space-between; margin-top:4px;">
+            <button id="btn-acc-signout" type="button" class="btn-xs" style="color:var(--red-tape); border-color:rgba(248,113,113,0.4);">Sign Out</button>
+            <button type="submit" class="btn-xs btn-xs-blue">Update Password</button>
+          </div>
+        </form>
       </div>
     </div>
   </div>

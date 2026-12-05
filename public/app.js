@@ -8712,11 +8712,54 @@
     }
   });
 
-  // Auth status & logout
+  // Auth status, Account modal, Change Password & Sign Out
+  const modalAccount = $('modal-account');
+  const accUsername = $('acc-username');
+  const accEmail = $('acc-email');
+  const formChangePass = $('form-change-password');
+  const accCurPass = $('acc-cur-pass');
+  const accNewPass = $('acc-new-pass');
+  const accConfirmPass = $('acc-confirm-pass');
+  const accPassMsg = $('acc-pass-msg');
+  const btnAccSignout = $('btn-acc-signout');
+
   if (els.btnLogout) {
-    els.btnLogout.addEventListener('click', async () => {
+    els.btnLogout.addEventListener('click', () => {
+      if (modalAccount) {
+        if (accPassMsg) accPassMsg.textContent = '';
+        if (formChangePass) formChangePass.reset();
+        openModal(modalAccount);
+      }
+    });
+  }
+  if (btnAccSignout) {
+    btnAccSignout.addEventListener('click', async () => {
       try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
       window.location.replace('/login.html');
+    });
+  }
+  if (formChangePass) {
+    formChangePass.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (accPassMsg) { accPassMsg.textContent = ''; accPassMsg.style.color = 'var(--red-tape)'; }
+      if (accNewPass.value !== accConfirmPass.value) {
+        if (accPassMsg) accPassMsg.textContent = 'New passwords do not match.';
+        return;
+      }
+      try {
+        const res = await fetch('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ currentPassword: accCurPass.value, newPassword: accNewPass.value })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to update password');
+        if (accPassMsg) { accPassMsg.style.color = 'var(--green-tape)'; accPassMsg.textContent = 'Password updated!'; }
+        formChangePass.reset();
+        setTimeout(() => closeModal(modalAccount), 900);
+      } catch (err) {
+        if (accPassMsg) accPassMsg.textContent = err.message || 'Failed to update password';
+      }
     });
   }
   fetch('/api/auth/me', { cache: 'no-store' })
@@ -8727,8 +8770,10 @@
         return;
       }
       if (els.btnLogout && data.user?.username) {
-        els.btnLogout.textContent = `${data.user.displayName || data.user.username} · Sign Out`;
+        els.btnLogout.textContent = `👤 ${data.user.displayName || data.user.username}`;
       }
+      if (accUsername) accUsername.textContent = data.user?.displayName || data.user?.username || '—';
+      if (accEmail) accEmail.textContent = data.user?.email || 'Not set';
     })
     .catch(() => {});
 

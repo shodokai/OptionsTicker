@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   MAX_USERS,
   sanitizeUsername,
+  sanitizeEmail,
+  generateVerificationCode,
   hashPassword,
   verifyPassword,
   parseCookies,
@@ -19,11 +21,14 @@ import {
   deleteUserSession
 } from '../lib/db.js';
 
-test('auth helpers hash, verify, sanitize usernames, and manage session cookies', () => {
+test('auth helpers hash, verify, sanitize usernames/emails, and manage session cookies', () => {
   assert.equal(MAX_USERS, 3);
   assert.equal(sanitizeUsername('  Trader_One  '), 'trader_one');
   assert.equal(sanitizeUsername('ab'), '');
   assert.equal(sanitizeUsername('bad user!'), '');
+  assert.equal(sanitizeEmail(' Trader@Example.com '), 'trader@example.com');
+  assert.equal(sanitizeEmail('not-an-email'), '');
+  assert.match(generateVerificationCode(), /^\d{6}$/);
 
   const hash = hashPassword('supersecret');
   assert.equal(verifyPassword('supersecret', hash), true);
