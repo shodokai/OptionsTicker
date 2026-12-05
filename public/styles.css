@@ -4529,12 +4529,12 @@ body.opt-resizing * {
 }
 
 .dock-bell-btn {
-  width: 16px;
+  width: 18px;
   height: 18px;
   border: none;
   border-radius: 3px;
   background: transparent;
-  color: var(--text-dim);
+  color: #94a3b8;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4548,7 +4548,11 @@ body.opt-resizing * {
   background: rgba(255, 183, 77, 0.14);
 }
 .dock-bell-btn.active {
-  color: var(--amber);
+  color: var(--amber-bright);
+}
+.dock-bell-btn.active svg path:first-child {
+  fill: currentColor;
+  fill-opacity: 0.25;
 }
 .dock-bell-btn.alerting {
   color: #ff5252;
@@ -4773,18 +4777,22 @@ body.opt-resizing * {
 .ma-popup-row.down { border-left: 3px solid #ef4444; }
 
 .dock-sym-bell-btn {
-  width: 16px;
+  width: 18px;
   height: 18px;
   border: none;
   border-radius: 3px;
   background: transparent;
-  color: var(--text-dim);
+  color: #cbd5e1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   cursor: pointer;
   transition: color 120ms ease, background 120ms ease;
+}
+.dock-sym-bell-btn:not(.muted) svg path:first-child {
+  fill: currentColor;
+  fill-opacity: 0.22;
 }
 .dock-sym-bell-btn:hover {
   color: var(--amber-bright);
@@ -4794,8 +4802,8 @@ body.opt-resizing * {
   color: var(--amber-bright);
 }
 .dock-sym-bell-btn.muted {
-  color: #4b5563;
-  opacity: 0.65;
+  color: #64748b;
+  opacity: 0.88;
 }
 .dock-sym-bell-btn.alerting {
   color: #ff5252;

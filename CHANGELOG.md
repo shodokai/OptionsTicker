@@ -2,6 +2,20 @@
 
 All notable changes to **OptionsTicker** are documented in this file.
 
+## [2026-12-05] — Bold Bell Icons & Android Alert Notification Icons
+
+### Added
+- **Android Push Notification Alert Icons:**
+  - Added `public/icons/alert-icon-192.png` (yellow warning triangle with dark `!` alert symbol) for the notification card `icon`.
+  - Added `public/icons/alert-badge-96.png` (transparent-background triangle silhouette with `!` cutout) for the Android top status bar `badge` so it no longer renders as a solid white square.
+  - Updated `public/sw.js` (`options-ticker-shell-v3`) to precache and use both alert icons.
+
+### Changed
+- **Bolder Watchlist Bell Icons:**
+  - Increased header bell (`14×14`, `stroke-width: 2.5`) and per-symbol bell (`13×13`, `stroke-width: 2.4`) sizes, brightened idle/muted contrast, and added subtle fill when active/enabled.
+
+---
+
 ## [2026-12-05] — Alerts, 24/7 Watchlist Quotes & PWA Push (`309e52f`)
 
 ### Added
