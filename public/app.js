@@ -1827,7 +1827,11 @@
     arrows.forEach(el => {
       const col = el.getAttribute('data-sort-arrow');
       if (col === dockSortCol) {
-        el.textContent = dockSortDir === 'desc' ? '▾' : '▴';
+        if (dockSortDir === 'absDesc') {
+          el.textContent = '|▾|';
+        } else {
+          el.textContent = dockSortDir === 'desc' ? '▾' : '▴';
+        }
       } else {
         el.textContent = '';
       }
@@ -1836,13 +1840,13 @@
 
   function getSortedPortfolio(portfolio) {
     const list = [...portfolio];
-    const cmpNumNullLast = (vA, vB) => {
+    const cmpNumNullLast = (vA, vB, dir = dockSortDir) => {
       const okA = vA !== null && vA !== undefined && Number.isFinite(vA);
       const okB = vB !== null && vB !== undefined && Number.isFinite(vB);
       if (!okA && !okB) return 0;
       if (!okA) return 1;
       if (!okB) return -1;
-      return dockSortDir === 'asc' ? (vA - vB) : (vB - vA);
+      return dir === 'asc' ? (vA - vB) : (vB - vA);
     };
     list.sort((a, b) => {
       const alertA = activeMoveAlerts[a.symbol];
@@ -1861,14 +1865,20 @@
         return cmpNumNullLast(statsA.last, statsB.last);
       }
       if (dockSortCol === 'change') {
-        const vA = (statsA.chg !== null && Number.isFinite(statsA.chg)) ? Math.abs(statsA.chg) : null;
-        const vB = (statsB.chg !== null && Number.isFinite(statsB.chg)) ? Math.abs(statsB.chg) : null;
-        return cmpNumNullLast(vA, vB);
+        if (dockSortDir === 'absDesc') {
+          const vA = (statsA.chg !== null && Number.isFinite(statsA.chg)) ? Math.abs(statsA.chg) : null;
+          const vB = (statsB.chg !== null && Number.isFinite(statsB.chg)) ? Math.abs(statsB.chg) : null;
+          return cmpNumNullLast(vA, vB, 'desc');
+        }
+        return cmpNumNullLast(statsA.chg, statsB.chg, dockSortDir);
       }
       if (dockSortCol === 'pctChange') {
-        const vA = (statsA.chgPct !== null && Number.isFinite(statsA.chgPct)) ? Math.abs(statsA.chgPct) : null;
-        const vB = (statsB.chgPct !== null && Number.isFinite(statsB.chgPct)) ? Math.abs(statsB.chgPct) : null;
-        return cmpNumNullLast(vA, vB);
+        if (dockSortDir === 'absDesc') {
+          const vA = (statsA.chgPct !== null && Number.isFinite(statsA.chgPct)) ? Math.abs(statsA.chgPct) : null;
+          const vB = (statsB.chgPct !== null && Number.isFinite(statsB.chgPct)) ? Math.abs(statsB.chgPct) : null;
+          return cmpNumNullLast(vA, vB, 'desc');
+        }
+        return cmpNumNullLast(statsA.chgPct, statsB.chgPct, dockSortDir);
       }
       if (dockSortCol === 'totVol') {
         const vA = statsA.totVol || 0;
@@ -5043,16 +5053,20 @@
       if (!th) return;
       e.preventDefault();
       const col = th.dataset.dockSort;
+      const isMoveCol = col === 'change' || col === 'pctChange';
       if (dockSortCol === col) {
-        dockSortDir = dockSortDir === 'desc' ? 'asc' : 'desc';
+        if (isMoveCol) {
+          dockSortDir = dockSortDir === 'absDesc' ? 'desc' : (dockSortDir === 'desc' ? 'asc' : 'absDesc');
+        } else {
+          dockSortDir = dockSortDir === 'desc' ? 'asc' : 'desc';
+        }
       } else {
         dockSortCol = col;
-        dockSortDir = col === 'symbol' ? 'asc' : 'desc';
+        dockSortDir = isMoveCol ? 'absDesc' : (col === 'symbol' ? 'asc' : 'desc');
       }
       renderDock();
     };
     dockHeadEl.addEventListener('click', handleDockSort);
-    dockHeadEl.addEventListener('dblclick', handleDockSort);
   }
 
   // Left Dock Symbol Events

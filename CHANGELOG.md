@@ -11,6 +11,8 @@ All notable changes to **OptionsTicker** are documented in this file.
   - Updated `public/sw.js` (`options-ticker-shell-v3`) to precache and use both alert icons.
 
 ### Changed
+- **3-Way Watchlist `CHG` & `% CHG` Sort:**
+  - Clicking `CHG` or `% CHG` now cycles cleanly through **Absolute Descending (`|▾|`)** → **Biggest Up to Biggest Down (`▾`)** → **Biggest Down to Biggest Up (`▴`)**, and removes the duplicate double-click toggle.
 - **Bolder Watchlist Bell Icons:**
   - Increased header bell (`14×14`, `stroke-width: 2.5`) and per-symbol bell (`13×13`, `stroke-width: 2.4`) sizes, brightened idle/muted contrast, and added subtle fill when active/enabled.
 
