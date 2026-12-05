@@ -1,0 +1,16 @@
+{
+  "name": "options-ticker",
+  "version": "1.0.0",
+  "description": "Real-time Unusual Whales options flow ticker with portfolio management, default volume thresholds, and per-symbol overrides.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "ws": "^8.18.0"
+  }
+}
