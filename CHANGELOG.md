@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes to **OptionsTicker** are documented in this file.
+
+## [2026-12-05] — Alerts, 24/7 Watchlist Quotes & PWA Push (`309e52f`)
+
+### Added
+- **Alert 1 (10m Fast Mover):**
+  - Rolling 10-minute min/max price + share volume tracker (`04:00–20:00 ET`: pre-market, regular, and after-hours).
+  - Evaluates absolute moves (`±3%` **and** `±$0.50` default) with a **`5,000` share** minimum 10m volume filter to ignore thin odd-lot spikes.
+  - **Global Bell (`🔔`)** in the Watchlist dock header (next to `TOT VOL`) opens the single-row **Watchlist Alerts** dialog with `All On / All Off` toggle (defaults to **All Off**), editable alert name, `±%`, `±$`, `Min Vol`, `Win (m)`, and an **After-Hours Test** bar.
+  - **Per-Symbol Bell (`🔔`)** on every ticker row (aligned after `TOT VOL`) to toggle alerts on/off or override `±%`, `±$`, and `Vol` per ticker.
+  - **Alert Reaction:** Alerted tickers pin to the top of the Watchlist dock with inverted green/red row flashing, open a flashing front `ALERT` popup with a ~1.2s old-school telephone ring, and reset their 10m baseline on acknowledge/close (or 5m auto-expiry).
+- **PWA Push Notifications:**
+  - Added `web-push` VAPID support with auto-generated persistent keys (`app_config` / `data/app-settings.json`) and per-user device subscriptions (`push_subscriptions` table / local fallback).
+  - Added `push` and `notificationclick` handlers in `public/sw.js`.
+  - Added **Push Schedule** (`Pre + After Hours Only`, `All (Pre + Market + AH)`, `Push Off`), **Enable / Disable Push**, and **Test Push** in the Watchlist Alerts dialog (plus device push status in the User Account modal).
+- **Watchlist `% CHG` Column & Sorting:**
+  - Added `% CHG` column next to `CHG` (`LAST CHG`).
+  - `CHG` and `% CHG` sort by absolute value; `SYMBOL` sorts alphabetically; `TOT VOL` remains the default descending sort.
+- **24/7 Watchlist Dock Pricing:**
+  - Added low-priority REST hydration (`getQuickLastQuote` via `/quote` + `/stock-state`) on startup, 09:30 ET market open, watchlist/config changes, manual backfill, and every 60s during extended hours (`04:00–09:30` & `16:00–20:00 ET`), while keeping `TOT VOL` as persistent session options volume.
+- **4-User Login Cap:** Increased default `MAX_USERS` from `3` to `4`.
+
+### Changed
+- **Compact Watchlist Dock Layout:**
+  - Removed the 6-dot drag handle and inline `QTY` input column; moved the trash icon to the left of `SYMBOL`; clicking a ticker now opens an inline `Min Qty` editor row underneath.
+  - Compacted `Default Vol ≥`, input box, and `Bulk Edit` onto a single line (removed the `Print Qty / Daily Vol` dropdown).
+  - Fixed Watchlist dock prices/stats so all watchlist symbols stay populated even when Trade Tape scope is focused on a single symbol.
+
+### Fixed
+- Fixed `Cancel` and `✕` buttons in the Watchlist Alerts modal (`data-close="modal-move-alerts"`).
+
+---
+
+## Earlier Milestones (`2026-12-05`)
+- **Mobile UX & Quiet Ticker Backfill (`360883a`):** Dynamic viewport (`100dvh`), 16px no-zoom inputs, mobile drawer backdrop, compact toolbars, and backfill for quiet watchlist tickers.
+- **Watchlist Tab & Account Email (`136124d`):** Moved Watchlist tab first and added Add/Change Email in User Account dialog.
+- **Weekend/After-Hours Backfill (`8c014f1`):** Anchored REST backfill to the active ET session close on weekends and after-hours.
+- **Installable PWA (`60c3650`):** Added app icons, `manifest.webmanifest`, `sw.js`, and responsive mobile layout.
+- **Multi-User Auth & Persistence (`cfb9b63`, `36695ce`, `7c84da5`):** Per-user isolated watchlists, scanners, trade tapes, email verification/reset, global 2-slot UW REST queue, 09:25 ET session lifecycle, and PostgreSQL persistence.
