@@ -8716,6 +8716,9 @@
   const modalAccount = $('modal-account');
   const accUsername = $('acc-username');
   const accEmail = $('acc-email');
+  const formUpdateEmail = $('form-update-email');
+  const accEmailInput = $('acc-email-input');
+  const accEmailMsg = $('acc-email-msg');
   const formChangePass = $('form-change-password');
   const accCurPass = $('acc-cur-pass');
   const accNewPass = $('acc-new-pass');
@@ -8727,8 +8730,28 @@
     els.btnLogout.addEventListener('click', () => {
       if (modalAccount) {
         if (accPassMsg) accPassMsg.textContent = '';
+        if (accEmailMsg) accEmailMsg.textContent = '';
         if (formChangePass) formChangePass.reset();
         openModal(modalAccount);
+      }
+    });
+  }
+  if (formUpdateEmail) {
+    formUpdateEmail.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (accEmailMsg) { accEmailMsg.textContent = ''; accEmailMsg.style.color = 'var(--red-tape)'; }
+      try {
+        const res = await fetch('/api/auth/update-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: accEmailInput.value.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to update email');
+        if (accEmail) accEmail.textContent = data.email;
+        if (accEmailMsg) { accEmailMsg.style.color = 'var(--green-tape)'; accEmailMsg.textContent = 'Email saved!'; }
+      } catch (err) {
+        if (accEmailMsg) accEmailMsg.textContent = err.message || 'Failed to update email';
       }
     });
   }
@@ -8774,6 +8797,7 @@
       }
       if (accUsername) accUsername.textContent = data.user?.displayName || data.user?.username || '—';
       if (accEmail) accEmail.textContent = data.user?.email || 'Not set';
+      if (accEmailInput && data.user?.email) accEmailInput.value = data.user.email;
     })
     .catch(() => {});
 

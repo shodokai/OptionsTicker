@@ -22,6 +22,10 @@
     <!-- 1. Top Terminal Tab Strip -->
     <header class="top-tabs-bar">
       <div class="tabs-left">
+        <button id="tab-watchlist" type="button" class="tab-item" title="Toggle Watchlist & Volume Overrides dock">
+          <span id="tab-watchlist-label">Watchlist</span>
+          <span id="tab-watchlist-count" class="tab-count mono">0</span>
+        </button>
         <button id="tab-tape" type="button" class="tab-item active">
           <span>Trade Tape</span>
         </button>
@@ -47,10 +51,6 @@
         </button>
         <button id="tab-fundamentals" type="button" class="tab-item" title="Company Fundamentals, Dividend History, Earnings, Financials, Analysts &amp; Short Interest">
           <span>Fundamentals</span>
-        </button>
-        <button id="tab-watchlist" type="button" class="tab-item" title="Toggle Watchlist & Volume Overrides dock">
-          <span id="tab-watchlist-label">Watchlist</span>
-          <span id="tab-watchlist-count" class="tab-count mono">0</span>
         </button>
       </div>
 
@@ -1392,6 +1392,14 @@
           <div><strong>User:</strong> <span id="acc-username" class="mono">—</span></div>
           <div style="margin-top:3px; color:var(--text-muted);"><strong>Email:</strong> <span id="acc-email" class="mono">—</span></div>
         </div>
+        <form id="form-update-email" style="display:flex; flex-direction:column; gap:6px;">
+          <div style="font-size:12px; font-weight:600; color:var(--amber);">Add / Change Email</div>
+          <div style="display:flex; gap:6px;">
+            <input id="acc-email-input" type="email" autocomplete="email" placeholder="you@example.com" required style="flex:1; padding:7px 9px; background:#0d1117; border:1px solid var(--border); border-radius:5px; color:var(--text-bright); font-size:12.5px;" />
+            <button type="submit" class="btn-xs btn-xs-blue">Save</button>
+          </div>
+          <div id="acc-email-msg" style="font-size:11.5px; min-height:14px;"></div>
+        </form>
         <form id="form-change-password" style="display:flex; flex-direction:column; gap:8px;">
           <div style="font-size:12px; font-weight:600; color:var(--amber);">Change Password</div>
           <input id="acc-cur-pass" type="password" autocomplete="current-password" placeholder="Current password" required style="padding:7px 9px; background:#0d1117; border:1px solid var(--border); border-radius:5px; color:var(--text-bright); font-size:12.5px;" />

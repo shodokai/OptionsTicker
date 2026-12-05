@@ -44,6 +44,7 @@ import {
   markUserEmailVerified,
   setUserResetCode,
   updateUserPassword,
+  updateUserEmail,
   createUserSession,
   findUserBySessionToken,
   deleteUserSession,
@@ -1319,6 +1320,25 @@ const server = http.createServer(async (req, res) => {
       }
       await updateUserPassword(found.id, hashPassword(newPassword));
       return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname === '/api/auth/update-email' && req.method === 'POST') {
+      const user = await getRequestUser(req);
+      if (!user) {
+        return sendJson(res, 401, { error: 'Authentication required' });
+      }
+      const body = await readJsonBody(req);
+      const email = sanitizeEmail(body.email);
+      if (!email) {
+        return sendJson(res, 400, { error: 'Please enter a valid email address.' });
+      }
+      try {
+        await updateUserEmail(user.id, email, true);
+        return sendJson(res, 200, { ok: true, email });
+      } catch (err) {
+        if (err.code === 'EMAIL_TAKEN') return sendJson(res, 409, { error: err.message });
+        return sendJson(res, 400, { error: err.message || 'Failed to update email.' });
+      }
     }
 
     if (pathname === '/api/auth/logout' && req.method === 'POST') {
