@@ -1828,7 +1828,7 @@
       const col = el.getAttribute('data-sort-arrow');
       if (col === dockSortCol) {
         if (dockSortDir === 'absDesc') {
-          el.textContent = '|▾|';
+          el.textContent = '±▾';
         } else {
           el.textContent = dockSortDir === 'desc' ? '▾' : '▴';
         }

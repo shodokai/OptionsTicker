@@ -633,7 +633,8 @@ input[type="number"] { -moz-appearance: textfield; }
   user-select: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
+  white-space: nowrap;
   color: var(--amber);
   transition: color 100ms ease;
 }
@@ -647,9 +648,10 @@ input[type="number"] { -moz-appearance: textfield; }
 .dock-sort-arrow {
   font-size: 9px;
   color: var(--amber-bright);
-  min-width: 8px;
+  min-width: 0;
   display: inline-block;
   text-align: center;
+  letter-spacing: -0.03em;
 }
 
 .dock-list {

@@ -16,7 +16,7 @@ All notable changes to **OptionsTicker** are documented in this file.
   - Added inline show/hide password eye toggles (`👁`) and dynamic `current-password` / `new-password` autocomplete.
   - Raised minimum password length from 6 to 8 characters across registration, reset, and password change.
 - **3-Way Watchlist `CHG` & `% CHG` Sort:**
-  - Clicking `CHG` or `% CHG` now cycles cleanly through **Absolute Descending (`|▾|`)** → **Biggest Up to Biggest Down (`▾`)** → **Biggest Down to Biggest Up (`▴`)**, and removes the duplicate double-click toggle.
+  - Clicking `CHG` or `% CHG` now cycles cleanly through **Absolute Descending (`±▾`)** → **Biggest Up to Biggest Down (`▾`)** → **Biggest Down to Biggest Up (`▴`)**, removes the duplicate double-click toggle, and keeps the `% CHG` header on a single line (`white-space: nowrap`).
 - **Bolder Watchlist Bell Icons:**
   - Increased header bell (`14×14`, `stroke-width: 2.5`) and per-symbol bell (`13×13`, `stroke-width: 2.4`) sizes, brightened idle/muted contrast, and added subtle fill when active/enabled.
 
