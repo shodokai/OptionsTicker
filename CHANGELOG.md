@@ -11,6 +11,10 @@ All notable changes to **OptionsTicker** are documented in this file.
   - Updated `public/sw.js` (`options-ticker-shell-v3`) to precache and use both alert icons.
 
 ### Changed
+- **Email-Only Login & Password Polish:**
+  - Removed the separate username field from `public/login.html`; both Sign In and Create Account now use Email + Password (with automatic internal username derivation from email and backwards-compatible legacy username login).
+  - Added inline show/hide password eye toggles (`👁`) and dynamic `current-password` / `new-password` autocomplete.
+  - Raised minimum password length from 6 to 8 characters across registration, reset, and password change.
 - **3-Way Watchlist `CHG` & `% CHG` Sort:**
   - Clicking `CHG` or `% CHG` now cycles cleanly through **Absolute Descending (`|▾|`)** → **Biggest Up to Biggest Down (`▾`)** → **Biggest Down to Biggest Up (`▴`)**, and removes the duplicate double-click toggle.
 - **Bolder Watchlist Bell Icons:**

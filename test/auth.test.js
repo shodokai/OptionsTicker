@@ -4,6 +4,7 @@ import {
   MAX_USERS,
   sanitizeUsername,
   sanitizeEmail,
+  deriveUsernameFromEmail,
   generateVerificationCode,
   hashPassword,
   verifyPassword,
@@ -28,8 +29,10 @@ test('auth helpers hash, verify, sanitize usernames/emails, and manage session c
   assert.equal(sanitizeUsername('bad user!'), '');
   assert.equal(sanitizeEmail(' Trader@Example.com '), 'trader@example.com');
   assert.equal(sanitizeEmail('not-an-email'), '');
+  assert.equal(deriveUsernameFromEmail('Trader.One+test@Example.com'), 'trader.one_test');
   assert.match(generateVerificationCode(), /^\d{6}$/);
 
+  assert.throws(() => hashPassword('short7'), /8 characters/);
   const hash = hashPassword('supersecret');
   assert.equal(verifyPassword('supersecret', hash), true);
   assert.equal(verifyPassword('wrongpass', hash), false);

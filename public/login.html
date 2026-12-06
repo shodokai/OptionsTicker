@@ -113,6 +113,35 @@
       outline: none;
     }
     input:focus { border-color: var(--blue); }
+    .pw-wrap {
+      position: relative;
+      margin-bottom: 13px;
+    }
+    .pw-wrap input {
+      margin-bottom: 0;
+      padding-right: 38px;
+    }
+    .pw-toggle {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .pw-toggle:hover {
+      color: var(--text);
+      background: rgba(148, 163, 184, 0.12);
+    }
     .submit-btn {
       width: 100%;
       padding: 10px 14px;
@@ -175,16 +204,19 @@
 
     <!-- Sign In / Create Account Form -->
     <form id="auth-form">
-      <label id="username-label" for="username">Username or Email</label>
-      <input id="username" name="username" type="text" autocomplete="username" placeholder="Username or email" required />
-
-      <div id="email-wrap" class="hidden">
-        <label for="email">Email Address</label>
-        <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" />
-      </div>
+      <label for="email">Email Address</label>
+      <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required />
 
       <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" placeholder="At least 6 characters" required />
+      <div class="pw-wrap">
+        <input id="password" name="password" type="password" minlength="8" autocomplete="current-password" placeholder="At least 8 characters" required />
+        <button type="button" class="pw-toggle" data-pw-toggle="password" aria-label="Show password" title="Show password">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </button>
+      </div>
 
       <button id="submit-btn" type="submit" class="submit-btn">Sign In</button>
       <div id="login-links" class="link-row">
@@ -216,7 +248,15 @@
         <label for="reset-code">6-Digit Reset Code</label>
         <input id="reset-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" />
         <label for="reset-new-password">New Password</label>
-        <input id="reset-new-password" type="password" autocomplete="new-password" placeholder="At least 6 characters" />
+        <div class="pw-wrap">
+          <input id="reset-new-password" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" />
+          <button type="button" class="pw-toggle" data-pw-toggle="reset-new-password" aria-label="Show password" title="Show password">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <button id="btn-forgot-submit" type="submit" class="submit-btn">Send Reset Code</button>
@@ -244,9 +284,6 @@
       const verifyForm = document.getElementById('verify-form');
       const forgotForm = document.getElementById('forgot-form');
 
-      const usernameLabel = document.getElementById('username-label');
-      const usernameInput = document.getElementById('username');
-      const emailWrap = document.getElementById('email-wrap');
       const emailInput = document.getElementById('email');
       const passwordInput = document.getElementById('password');
       const submitBtn = document.getElementById('submit-btn');
@@ -263,6 +300,17 @@
       const msgEl = document.getElementById('msg');
       const hintEl = document.getElementById('hint');
       const slotsPill = document.getElementById('slots-pill');
+
+      document.querySelectorAll('[data-pw-toggle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = document.getElementById(btn.getAttribute('data-pw-toggle'));
+          if (!target) return;
+          const nextType = target.type === 'password' ? 'text' : 'password';
+          target.type = nextType;
+          btn.setAttribute('aria-label', nextType === 'text' ? 'Hide password' : 'Show password');
+          btn.setAttribute('title', nextType === 'text' ? 'Hide password' : 'Show password');
+        });
+      });
 
       function showMsg(text, ok = false) {
         msgEl.textContent = text || '';
@@ -283,11 +331,7 @@
         setView(next);
         tabLogin.classList.toggle('active', mode === 'login');
         tabRegister.classList.toggle('active', mode === 'register');
-        emailWrap.classList.toggle('hidden', mode !== 'register');
-        emailInput.required = mode === 'register';
         loginLinks.classList.toggle('hidden', mode !== 'login');
-        usernameLabel.textContent = mode === 'register' ? 'Username' : 'Username or Email';
-        usernameInput.placeholder = mode === 'register' ? '3–32 chars (letters, numbers, _ . -)' : 'Username or email';
         submitBtn.textContent = mode === 'register' ? 'Create Account' : 'Sign In';
         passwordInput.setAttribute('autocomplete', mode === 'register' ? 'new-password' : 'current-password');
       }
@@ -337,7 +381,7 @@
             return;
           }
           const count = Number(data.usersCount || 0);
-          const max = Number(data.maxUsers || 3);
+          const max = Number(data.maxUsers || 4);
           canRegister = Boolean(data.canRegister);
           slotsPill.textContent = `${count} / ${max} users`;
           tabRegister.disabled = !canRegister;
@@ -361,9 +405,7 @@
         submitBtn.disabled = true;
         try {
           const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
-          const payload = mode === 'register'
-            ? { username: usernameInput.value.trim(), email: emailInput.value.trim(), password: passwordInput.value }
-            : { username: usernameInput.value.trim(), password: passwordInput.value };
+          const payload = { email: emailInput.value.trim(), password: passwordInput.value };
           const res = await fetch(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

@@ -14,6 +14,7 @@ import {
   SESSION_TTL_MS,
   sanitizeUsername,
   sanitizeEmail,
+  deriveUsernameFromEmail,
   generateVerificationCode,
   sendAuthEmail,
   hashPassword,
@@ -1503,17 +1504,24 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/auth/register' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      const username = sanitizeUsername(body.username);
-      if (!username) {
-        return sendJson(res, 400, { error: 'Username must be 3–32 characters (letters, numbers, _, ., -).' });
-      }
       const email = sanitizeEmail(body.email);
       if (!email) {
         return sendJson(res, 400, { error: 'A valid email address is required.' });
       }
+      let username = body.username ? sanitizeUsername(body.username) : '';
+      if (body.username && !username) {
+        return sendJson(res, 400, { error: 'Username must be 3–32 characters (letters, numbers, _, ., -).' });
+      }
+      if (!username) {
+        const base = deriveUsernameFromEmail(email);
+        username = base;
+        if (await findUserByUsername(username)) {
+          username = `${base.slice(0, 20)}_${crypto.randomBytes(2).toString('hex')}`;
+        }
+      }
       const password = String(body.password || '');
-      if (password.length < 6) {
-        return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
+      if (password.length < 8) {
+        return sendJson(res, 400, { error: 'Password must be at least 8 characters.' });
       }
       const passwordHash = hashPassword(password);
       const emailConfigured = Boolean(String(process.env.RESEND_API_KEY || '').trim());
@@ -1524,7 +1532,7 @@ const server = http.createServer(async (req, res) => {
           id: crypto.randomUUID(),
           username,
           email,
-          displayName: String(body.username || username).trim(),
+          displayName: String(body.displayName || body.username || email.split('@')[0] || username).trim(),
           passwordHash,
           emailVerified: !emailConfigured,
           verifyCode,
@@ -1599,16 +1607,16 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/auth/login' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      const rawId = String(body.username || '').trim().toLowerCase();
+      const rawId = String(body.email ?? body.username ?? '').trim().toLowerCase();
       const password = String(body.password || '');
       if (!rawId || !password) {
-        return sendJson(res, 400, { error: 'Username/email and password are required.' });
+        return sendJson(res, 400, { error: 'Email and password are required.' });
       }
       const found = rawId.includes('@')
         ? await findUserByEmail(rawId)
         : await findUserByUsername(sanitizeUsername(rawId));
       if (!found || !verifyPassword(password, found.passwordHash)) {
-        return sendJson(res, 401, { error: 'Invalid username or password.' });
+        return sendJson(res, 401, { error: 'Invalid email or password.' });
       }
       const emailConfigured = Boolean(String(process.env.RESEND_API_KEY || '').trim());
       if (emailConfigured && found.email && !found.emailVerified) {
@@ -1655,8 +1663,8 @@ const server = http.createServer(async (req, res) => {
       if (!email || !code) {
         return sendJson(res, 400, { error: 'Email and reset code are required.' });
       }
-      if (newPassword.length < 6) {
-        return sendJson(res, 400, { error: 'New password must be at least 6 characters.' });
+      if (newPassword.length < 8) {
+        return sendJson(res, 400, { error: 'New password must be at least 8 characters.' });
       }
       const found = await findUserByEmail(email);
       if (!found || !found.resetCode || found.resetCode !== code || Number(found.resetExpires || 0) < Date.now()) {
@@ -1674,8 +1682,8 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const currentPassword = String(body.currentPassword || '');
       const newPassword = String(body.newPassword || '');
-      if (!currentPassword || newPassword.length < 6) {
-        return sendJson(res, 400, { error: 'Current password and new password (6+ chars) are required.' });
+      if (!currentPassword || newPassword.length < 8) {
+        return sendJson(res, 400, { error: 'Current password and new password (8+ chars) are required.' });
       }
       const found = await findUserById(user.id);
       if (!found || !verifyPassword(currentPassword, found.passwordHash)) {
