@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=29" />
+  <link rel="stylesheet" href="/styles.css?v=30" />
 </head>
 <body>
   <div class="app-shell">
@@ -38,6 +38,9 @@
         </button>
         <button id="tab-options" type="button" class="tab-item" title="Options Chain by expiration (Calls &amp; Puts)">
           <span>Options</span>
+        </button>
+        <button id="tab-pricer" type="button" class="tab-item" title="Actant-style Real-Time Options Pricer, Skew Parameters &amp; Risk Matrix">
+          <span>PRICER</span>
         </button>
         <button id="tab-vol-chart" type="button" class="tab-item" title="Historical IV &amp; HV Volatility Chart">
           <span>Vol Chart</span>
@@ -503,6 +506,210 @@
             </div>
           </aside>
         </div>
+      </main>
+
+      <!-- Actant-Style Real-Time Options PRICER Pane -->
+      <main id="pricer-main" class="tape-pane pricer-pane hidden">
+        <!-- Top Underlying NBBO & Valuation Strip -->
+        <div class="pr-ul-bar">
+          <div class="pr-ul-left">
+            <form id="pr-sym-form" class="pr-sym-form" autocomplete="off">
+              <input id="pr-sym-input" type="text" class="tb-input mono pr-sym-inp" placeholder="Ticker..." maxlength="10" spellcheck="false" aria-label="Load ticker into Pricer" />
+              <button type="submit" class="btn-xs btn-xs-blue" style="height:24px;">Load</button>
+            </form>
+            <div class="pr-ul-cells mono">
+              <div class="pr-ul-cell pr-ul-sym-cell">
+                <span class="pr-ul-lbl">ID</span>
+                <span id="pr-ul-sym" class="pr-ul-val pr-ul-sym">—</span>
+              </div>
+              <div class="pr-ul-cell">
+                <span class="pr-ul-lbl">Change</span>
+                <span id="pr-ul-chg" class="pr-ul-val num-font">—</span>
+              </div>
+              <div class="pr-ul-cell">
+                <span class="pr-ul-lbl">qFB</span>
+                <span id="pr-ul-qfb" class="pr-ul-val num-font pr-dim">—</span>
+              </div>
+              <div class="pr-ul-cell">
+                <span class="pr-ul-lbl">FBid</span>
+                <span id="pr-ul-fbid" class="pr-ul-val num-font pr-bid">—</span>
+              </div>
+              <div class="pr-ul-cell pr-ul-valpr-cell" title="Valuation Price driving Theo (click to override; clear &amp; Enter to resume live)">
+                <span class="pr-ul-lbl">ValPr</span>
+                <input id="pr-ul-valpr" type="text" class="pr-ul-edit mono num-font" placeholder="—" aria-label="Valuation Price override" />
+              </div>
+              <div class="pr-ul-cell">
+                <span class="pr-ul-lbl">FAsk</span>
+                <span id="pr-ul-fask" class="pr-ul-val num-font pr-ask">—</span>
+              </div>
+              <div class="pr-ul-cell">
+                <span class="pr-ul-lbl">qFA</span>
+                <span id="pr-ul-qfa" class="pr-ul-val num-font pr-dim">—</span>
+              </div>
+              <div class="pr-ul-cell">
+                <span class="pr-ul-lbl">Last</span>
+                <span id="pr-ul-last" class="pr-ul-val num-font">—</span>
+              </div>
+              <div class="pr-ul-cell">
+                <span class="pr-ul-lbl">High</span>
+                <span id="pr-ul-high" class="pr-ul-val num-font pr-dim">—</span>
+              </div>
+              <div class="pr-ul-cell">
+                <span class="pr-ul-lbl">Low</span>
+                <span id="pr-ul-low" class="pr-ul-val num-font pr-dim">—</span>
+              </div>
+              <div class="pr-ul-cell">
+                <span class="pr-ul-lbl">Volume</span>
+                <span id="pr-ul-vol" class="pr-ul-val num-font pr-dim">—</span>
+              </div>
+              <div class="pr-ul-cell pr-ul-pos-cell" title="Underlying Stock Position (shares, feeds Risk Matrix Delta &amp; P/L)">
+                <span class="pr-ul-lbl">Pos</span>
+                <input id="pr-ul-pos" type="text" class="pr-ul-edit pr-ul-pos-inp mono num-font" value="0" aria-label="Underlying position shares" />
+              </div>
+            </div>
+          </div>
+
+          <div class="pr-ul-right">
+            <span id="pr-loading-badge" class="rh-badge-status hidden">Loading...</span>
+            <span id="pr-conf-badge" class="opt-skew-badge opt-skew-conf" title="Dynamic Confidence Blend (c)">Conf —</span>
+            <span id="pr-htb-badge" class="opt-skew-badge opt-skew-htb hidden" title="Hard-To-Borrow detected">HTB</span>
+            <select id="pr-strikes-select" class="tb-select" style="height:24px; font-size:11px;" title="Strikes visible per expiration" aria-label="Pricer strike range">
+              <option value="8">±8 Strikes</option>
+              <option value="12" selected>±12 Strikes</option>
+              <option value="20">±20 Strikes</option>
+              <option value="all">All Strikes</option>
+            </select>
+            <button id="btn-pr-skew" type="button" class="btn-export opt-skew-toggle" title="Toggle Live Skew Curve Drawer inside PRICER">SKEW</button>
+            <button id="btn-pr-refresh" type="button" class="btn-export" title="Refresh quotes &amp; re-anchor surfaces">↻</button>
+          </div>
+        </div>
+
+        <!-- Optional Collapsible Live Skew Curve Drawer inside PRICER -->
+        <section id="pr-skew-drawer" class="pr-skew-drawer hidden" aria-label="Pricer Live Skew Curve">
+          <div class="opt-skew-header">
+            <div class="opt-skew-head-left">
+              <span class="opt-skew-title">PRICER SKEW</span>
+              <select id="pr-skew-exp-select" class="tb-select opt-skew-exp-select" aria-label="Pricer skew expiration"></select>
+              <span id="pr-skew-pinned-badge" class="opt-skew-badge opt-skew-conf conf-med hidden" title="Manual parameters applied from Exp window">MANUAL</span>
+            </div>
+            <div class="opt-skew-head-right">
+              <div class="opt-skew-legend mono">
+                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-mkt"></i>Market Fit</span>
+                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-mod"></i>Our Model</span>
+                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-blend"></i>Blended Theo</span>
+                <span class="opt-leg-item"><i class="opt-leg-dot opt-leg-mid"></i>Mkt Mid</span>
+              </div>
+            </div>
+          </div>
+          <div id="pr-skew-canvas-wrap" class="opt-skew-canvas-wrap pr-skew-canvas-wrap">
+            <canvas id="pr-skew-canvas" class="opt-skew-canvas"></canvas>
+            <div id="pr-skew-empty" class="opt-skew-empty mono">Load an expiration to view its live skew curve.</div>
+          </div>
+        </section>
+
+        <!-- Main Mirrored Actant Pricing Sheet (Calls ← ID → Puts) -->
+        <div id="pr-scroll" class="tape-scroll pr-scroll">
+          <table class="pr-table mono">
+            <thead>
+              <tr class="pr-group-head">
+                <th colspan="15" class="pr-grp-call">CALLS</th>
+                <th class="pr-grp-center">SERIES</th>
+                <th colspan="15" class="pr-grp-put">PUTS</th>
+              </tr>
+              <tr class="pr-col-head">
+                <!-- Calls: outer left -> center -->
+                <th title="Call Theoretical Reversal/Conversion (cAdjTh - pAdjTh + K - ValPr)">ThR/C</th>
+                <th title="Call Open Interest">OI</th>
+                <th title="Call Vega (per +1% IV)">Vega</th>
+                <th title="Call Delta">Delta</th>
+                <th title="Call Position (click cell to edit)">Pos</th>
+                <th title="Call Total Volume">FVol</th>
+                <th title="Call Last Traded Price">FLast</th>
+                <th title="Implied Vol (%) used for Call Theo">Vol</th>
+                <th title="Absolute $/¢ Lean on Call Theo (click cell to edit)">AbsA</th>
+                <th title="Call NBBO Bid Qty">qFB</th>
+                <th title="Call NBBO Bid">FBid</th>
+                <th class="pr-th-theo" title="Call Adjusted Theo (Model Theo + Lean)">AdjTh</th>
+                <th title="Call NBBO Ask">FAsk</th>
+                <th title="Call NBBO Ask Qty">qFA</th>
+                <th class="pr-th-mid" title="Call NBBO Mid minus AdjTh (green = rich, red = cheap)">MID</th>
+                <!-- Center ID -->
+                <th class="pr-th-id">ID</th>
+                <!-- Puts: center -> outer right -->
+                <th class="pr-th-mid" title="Put NBBO Mid minus AdjTh (green = rich, red = cheap)">MID</th>
+                <th title="Put NBBO Bid Qty">qFB</th>
+                <th title="Put NBBO Bid">FBid</th>
+                <th class="pr-th-theo" title="Put Adjusted Theo (Model Theo + Lean)">AdjTh</th>
+                <th title="Put NBBO Ask">FAsk</th>
+                <th title="Put NBBO Ask Qty">qFA</th>
+                <th title="Absolute $/¢ Lean on Put Theo (click cell to edit)">AbsA</th>
+                <th title="Implied Vol (%) used for Put Theo">Vol</th>
+                <th title="Put Total Volume">FVol</th>
+                <th title="Put Last Traded Price">FLast</th>
+                <th title="Put Position (click cell to edit)">Pos</th>
+                <th title="Put Delta">Delta</th>
+                <th title="Put Vega (per +1% IV)">Vega</th>
+                <th title="Put Open Interest">OI</th>
+                <th title="Put Theoretical Reversal/Conversion (pAdjTh - cAdjTh + ValPr - K)">ThR/C</th>
+              </tr>
+            </thead>
+            <tbody id="pr-tbody"></tbody>
+          </table>
+          <div id="pr-empty" class="empty-overlay">
+            <h3>Actant-Style Real-Time PRICER</h3>
+            <p>Enter a ticker above or click any Watchlist symbol below to load live mirrored Calls/Puts Theos, Lean adjustments, Expiration Parameters, and Risk Matrix.</p>
+          </div>
+        </div>
+
+        <!-- Collapsible Risk Matrix -->
+        <section id="pr-risk-panel" class="pr-risk-panel" aria-label="Expiration Risk Matrix">
+          <div id="pr-risk-head" class="pr-risk-head">
+            <div class="pr-risk-head-left">
+              <span id="pr-risk-chevron" class="pr-risk-chevron">▼</span>
+              <span class="pr-risk-title">RISK MATRIX</span>
+              <span id="pr-risk-summary" class="pr-risk-summary mono">No active positions</span>
+            </div>
+            <div class="pr-risk-head-right">
+              <button id="btn-pr-clear-pos" type="button" class="btn-xs" title="Clear all entered positions for this symbol">Clear Pos</button>
+              <button id="btn-pr-clear-leans" type="button" class="btn-xs" title="Clear all entered $/¢ leans for this symbol">Clear Leans</button>
+            </div>
+          </div>
+          <div id="pr-risk-body" class="pr-risk-body">
+            <table class="pr-risk-table mono">
+              <thead>
+                <tr>
+                  <th class="pr-rk-left">Totals</th>
+                  <th title="Market Value ($)">MktVal</th>
+                  <th title="Theoretical Value ($)">ThVal</th>
+                  <th title="Mark-to-Market P/L ($)">P/L</th>
+                  <th title="Theoretical Edge / Th P/L ($)">Th P/L</th>
+                  <th title="Position Delta (share equiv)">PsDelta</th>
+                  <th title="Position Gamma (shares per $1 move)">PsGamma</th>
+                  <th title="Position Theta ($ per day)">PsTheta</th>
+                  <th title="Position Vega ($ per +1% IV)">PsVega</th>
+                  <th title="Position Rho ($ per +1% rate)">PsRho</th>
+                  <th title="Dollar Delta (PsDelta × ValPr)">DDelta</th>
+                  <th title="Position Edge (ThVal - MktVal $)">POP</th>
+                </tr>
+              </thead>
+              <tbody id="pr-risk-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Bottom Expiration Jump & Parameter Action Bar -->
+        <div class="pr-bottom-bar">
+          <div id="pr-exp-buttons" class="pr-exp-buttons mono"></div>
+          <div class="pr-action-buttons">
+            <button id="btn-pr-risk-toggle" type="button" class="pr-act-btn active" title="Show/Hide Risk Matrix">Risk</button>
+            <button id="btn-pr-exp-params" type="button" class="pr-act-btn pr-act-primary" title="Open Expiration Skew Parameters window (ATM Vol, Slopes, Curvature, Cutoffs, Caps, Beta)">Exp</button>
+            <button id="btn-pr-ir" type="button" class="pr-act-btn" title="Edit Interest Rate Curve r(T)">IR</button>
+            <button id="btn-pr-div" type="button" class="pr-act-btn" title="Edit Discrete Dividend Schedule for active symbol">DIV</button>
+          </div>
+        </div>
+
+        <!-- Bottom Watchlist Quick-Switch Ticker Strip -->
+        <div id="pr-ticker-strip" class="pr-ticker-strip mono"></div>
       </main>
 
       <!-- Right Full-Bleed LiveVol-Style Volatility Chart Pane -->
@@ -1523,6 +1730,130 @@
     </div>
   </div>
 
+  <!-- Actant-Style Expiration Parameters Modal (Exp) -->
+  <div id="modal-pr-exp" class="modal-backdrop hidden" style="z-index: 2550;">
+    <div class="modal pr-exp-modal-card">
+      <div class="modal-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <h3 id="pr-exp-modal-title" style="margin:0;">Expiration Parameters</h3>
+          <span id="pr-exp-modal-sub" class="mono" style="font-size:11px; color:var(--text-muted);"></span>
+        </div>
+        <button type="button" class="modal-close" data-close="modal-pr-exp" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body pr-exp-modal-body">
+        <div class="pr-exp-modal-hint">
+          Edit per-expiration surface parameters (mirrors Actant PEC2–PEC10: ATM Vol %, ValPr, Put/Call Slopes &amp; Curvatures, Cutoffs, Caps, and Spot-Vol Beta). Click <b>Apply</b> to reprice immediately or <b>Reset to Live</b> to resume automatic Market+Flow blending.
+        </div>
+        <div class="pr-exp-table-wrap">
+          <table class="pr-exp-table mono">
+            <thead>
+              <tr>
+                <th class="pr-rk-left">Expiry</th>
+                <th title="Effective variance days to expiry">T<sub>eff</sub></th>
+                <th title="ATM Volatility % (PEC2)">ATM Vol%</th>
+                <th title="Effective Forward F_eff">F<sub>eff</sub></th>
+                <th title="Put Downslope (dnSkew × 100, PEC4)">dnSkew</th>
+                <th title="Call Upslope (upSkew × 100, PEC5)">upSkew</th>
+                <th title="Put Convexity (dnCurv × 100, PEC6)">dnCurv</th>
+                <th title="Call Convexity (upCurv × 100, PEC7)">upCurv</th>
+                <th title="Put Wing Cutoff (σ)">dnCut</th>
+                <th title="Call Wing Cutoff (σ)">upCut</th>
+                <th title="Put Wing Cap (+vol pts)">dnCap</th>
+                <th title="Call Wing Cap (+vol pts)">upCap</th>
+                <th title="Spot-Vol Slide Beta (0=sticky-Δ, 1=sticky-K)">Beta</th>
+                <th title="Confidence Blend %">Conf</th>
+                <th title="HTB Borrow %">HTB</th>
+              </tr>
+            </thead>
+            <tbody id="pr-exp-params-tbody"></tbody>
+          </table>
+        </div>
+        <div class="pr-modal-foot">
+          <div class="pr-modal-foot-left">
+            <button id="btn-pr-exp-reset" type="button" class="btn-xs" title="Clear manual pins and revert to live Market+Model blend">Reset to Live</button>
+          </div>
+          <div class="pr-modal-foot-right">
+            <button type="button" class="btn-xs" data-close="modal-pr-exp">Cancel</button>
+            <button id="btn-pr-exp-apply" type="button" class="btn-xs btn-xs-blue">Apply</button>
+            <button id="btn-pr-exp-ok" type="button" class="btn-xs btn-xs-blue">OK</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interest Rate Curve Modal (IR) -->
+  <div id="modal-pr-ir" class="modal-backdrop hidden" style="z-index: 2550;">
+    <div class="modal pr-small-modal-card">
+      <div class="modal-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <h3 style="margin:0;">Interest Rate Curve — r(T)</h3>
+          <span id="pr-ir-meta" class="mono" style="font-size:10.5px; color:var(--text-muted);"></span>
+        </div>
+        <button type="button" class="modal-close" data-close="modal-pr-ir" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:10px;">
+        <div class="pr-exp-modal-hint">
+          Term-structured Treasury/SOFR continuous interest rates (%) used for discounting and structural forward F<sub>struct</sub>(T).
+        </div>
+        <table class="pr-exp-table mono">
+          <thead>
+            <tr>
+              <th class="pr-rk-left">Tenor</th>
+              <th>Years</th>
+              <th>Rate (%)</th>
+            </tr>
+          </thead>
+          <tbody id="pr-ir-tbody"></tbody>
+        </table>
+        <div class="pr-modal-foot">
+          <div class="pr-modal-foot-left"></div>
+          <div class="pr-modal-foot-right">
+            <button type="button" class="btn-xs" data-close="modal-pr-ir">Cancel</button>
+            <button id="btn-pr-ir-save" type="button" class="btn-xs btn-xs-blue">Apply Rates</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Discrete Dividends Modal (DIV) -->
+  <div id="modal-pr-div" class="modal-backdrop hidden" style="z-index: 2550;">
+    <div class="modal pr-small-modal-card">
+      <div class="modal-head">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <h3 id="pr-div-title" style="margin:0;">Discrete Dividends</h3>
+        </div>
+        <button type="button" class="modal-close" data-close="modal-pr-div" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex; flex-direction:column; gap:10px;">
+        <div class="pr-exp-modal-hint">
+          Projected &amp; confirmed ex-dividend dates and cash amounts ($/share). Expiries spanning an ex-date automatically use the 39-step Leisen-Reimer discrete-dividend American binomial tree.
+        </div>
+        <table class="pr-exp-table mono">
+          <thead>
+            <tr>
+              <th class="pr-rk-left">Ex-Date (YYYY-MM-DD)</th>
+              <th>Cash Amount ($)</th>
+              <th>Type</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="pr-div-tbody"></tbody>
+        </table>
+        <div class="pr-modal-foot">
+          <div class="pr-modal-foot-left">
+            <button id="btn-pr-div-add" type="button" class="btn-xs">+ Add Dividend</button>
+          </div>
+          <div class="pr-modal-foot-right">
+            <button type="button" class="btn-xs" data-close="modal-pr-div">Cancel</button>
+            <button id="btn-pr-div-save" type="button" class="btn-xs btn-xs-blue">Apply Dividends</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="toast hidden">
     <span id="toast-msg"></span>
@@ -1530,6 +1861,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=47"></script>
+  <script src="/app.js?v=48"></script>
 </body>
 </html>

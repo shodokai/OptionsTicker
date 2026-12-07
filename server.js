@@ -2010,6 +2010,68 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (pathname.startsWith('/api/theo/params/') && req.method === 'POST') {
+      const sym = sanitizeSymbol(decodeURIComponent(pathname.slice('/api/theo/params/'.length)));
+      if (!sym) return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      try {
+        const body = await readJsonBody(req);
+        const nowMs = Date.now();
+        const updates = Array.isArray(body?.expiries) ? body.expiries : (body?.expiry ? [body] : []);
+        const surfaces = {};
+        for (const row of updates) {
+          const exp = String(row?.expiry || '').trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(exp)) continue;
+          if (Number.isFinite(Number(row.valPrice)) && Number(row.valPrice) > 0) {
+            theoEngine.onSpotTick(sym, Number(row.valPrice), nowMs);
+          }
+          const surf = theoEngine.setExpiryParams(sym, exp, row.params || row, nowMs);
+          if (surf) surfaces[exp] = surf;
+        }
+        markTheoDirty(sym);
+        return sendJson(res, 200, { ok: true, symbol: sym, surfaces }, req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Invalid params payload' });
+      }
+    }
+
+    if (pathname.startsWith('/api/theo/reset/') && req.method === 'POST') {
+      const sym = sanitizeSymbol(decodeURIComponent(pathname.slice('/api/theo/reset/'.length)));
+      if (!sym) return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      try {
+        const body = await readJsonBody(req);
+        const expiry = body?.expiry ? String(body.expiry).trim() : null;
+        const surfaces = theoEngine.resetExpiryParams(sym, expiry, Date.now());
+        markTheoDirty(sym);
+        return sendJson(res, 200, { ok: true, symbol: sym, surfaces }, req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to reset parameters' });
+      }
+    }
+
+    if (pathname.startsWith('/api/theo/reprice/') && req.method === 'POST') {
+      const sym = sanitizeSymbol(decodeURIComponent(pathname.slice('/api/theo/reprice/'.length)));
+      if (!sym) return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      try {
+        const body = await readJsonBody(req);
+        const nowMs = Date.now();
+        const spotOverride = Number.isFinite(Number(body?.valPrice)) && Number(body.valPrice) > 0
+          ? Number(body.valPrice)
+          : null;
+        const items = Array.isArray(body?.expiries) ? body.expiries : [];
+        const results = {};
+        for (const item of items) {
+          const exp = String(item?.expiry || '').trim();
+          const strikes = Array.isArray(item?.strikes) ? item.strikes : [];
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(exp)) continue;
+          const resObj = theoEngine.repriceStrikeNumbers(sym, exp, strikes, { spotOverride, nowMs });
+          if (resObj) results[exp] = resObj;
+        }
+        return sendJson(res, 200, { ok: true, symbol: sym, results }, req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to reprice strikes' });
+      }
+    }
+
     if (pathname.startsWith('/api/options/contract-flow/') && req.method === 'GET') {
       const rawOpt = decodeURIComponent(pathname.slice('/api/options/contract-flow/'.length));
       const optionSymbol = String(rawOpt || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');

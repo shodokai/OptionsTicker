@@ -953,11 +953,72 @@
     tabRh: $('tab-rh'),
     tabRhCount: $('tab-rh-count'),
     tabOptions: $('tab-options'),
+    tabPricer: $('tab-pricer'),
     tabVolChart: $('tab-vol-chart'),
     tabScanner: $('tab-scanner'),
     tabNews: $('tab-news'),
     tabNewsCount: $('tab-news-count'),
     tabFundamentals: $('tab-fundamentals'),
+
+    pricerMain: $('pricer-main'),
+    prSymForm: $('pr-sym-form'),
+    prSymInput: $('pr-sym-input'),
+    prUlSym: $('pr-ul-sym'),
+    prUlChg: $('pr-ul-chg'),
+    prUlQfb: $('pr-ul-qfb'),
+    prUlFbid: $('pr-ul-fbid'),
+    prUlValpr: $('pr-ul-valpr'),
+    prUlFask: $('pr-ul-fask'),
+    prUlQfa: $('pr-ul-qfa'),
+    prUlLast: $('pr-ul-last'),
+    prUlHigh: $('pr-ul-high'),
+    prUlLow: $('pr-ul-low'),
+    prUlVol: $('pr-ul-vol'),
+    prUlPos: $('pr-ul-pos'),
+    prLoadingBadge: $('pr-loading-badge'),
+    prConfBadge: $('pr-conf-badge'),
+    prHtbBadge: $('pr-htb-badge'),
+    prStrikesSelect: $('pr-strikes-select'),
+    btnPrSkew: $('btn-pr-skew'),
+    btnPrRefresh: $('btn-pr-refresh'),
+    prSkewDrawer: $('pr-skew-drawer'),
+    prSkewExpSelect: $('pr-skew-exp-select'),
+    prSkewPinnedBadge: $('pr-skew-pinned-badge'),
+    prSkewCanvasWrap: $('pr-skew-canvas-wrap'),
+    prSkewCanvas: $('pr-skew-canvas'),
+    prSkewEmpty: $('pr-skew-empty'),
+    prScroll: $('pr-scroll'),
+    prTbody: $('pr-tbody'),
+    prEmpty: $('pr-empty'),
+    prRiskPanel: $('pr-risk-panel'),
+    prRiskHead: $('pr-risk-head'),
+    prRiskChevron: $('pr-risk-chevron'),
+    prRiskSummary: $('pr-risk-summary'),
+    btnPrClearPos: $('btn-pr-clear-pos'),
+    btnPrClearLeans: $('btn-pr-clear-leans'),
+    prRiskTbody: $('pr-risk-tbody'),
+    prExpButtons: $('pr-exp-buttons'),
+    btnPrRiskToggle: $('btn-pr-risk-toggle'),
+    btnPrExpParams: $('btn-pr-exp-params'),
+    btnPrIr: $('btn-pr-ir'),
+    btnPrDiv: $('btn-pr-div'),
+    prTickerStrip: $('pr-ticker-strip'),
+    modalPrExp: $('modal-pr-exp'),
+    prExpModalTitle: $('pr-exp-modal-title'),
+    prExpModalSub: $('pr-exp-modal-sub'),
+    prExpParamsTbody: $('pr-exp-params-tbody'),
+    btnPrExpReset: $('btn-pr-exp-reset'),
+    btnPrExpApply: $('btn-pr-exp-apply'),
+    btnPrExpOk: $('btn-pr-exp-ok'),
+    modalPrIr: $('modal-pr-ir'),
+    prIrMeta: $('pr-ir-meta'),
+    prIrTbody: $('pr-ir-tbody'),
+    btnPrIrSave: $('btn-pr-ir-save'),
+    modalPrDiv: $('modal-pr-div'),
+    prDivTitle: $('pr-div-title'),
+    prDivTbody: $('pr-div-tbody'),
+    btnPrDivAdd: $('btn-pr-div-add'),
+    btnPrDivSave: $('btn-pr-div-save'),
     tabWatchlist: $('tab-watchlist'),
     tabWatchlistLabel: $('tab-watchlist-label'),
     tabWatchlistCount: $('tab-watchlist-count'),
@@ -1372,6 +1433,7 @@
     els.tabTape.classList.toggle('active', activeView === 'tape');
     if (els.tabRh) els.tabRh.classList.toggle('active', activeView === 'rh');
     if (els.tabOptions) els.tabOptions.classList.toggle('active', activeView === 'options');
+    if (els.tabPricer) els.tabPricer.classList.toggle('active', activeView === 'pricer');
     if (els.tabVolChart) els.tabVolChart.classList.toggle('active', activeView === 'vol-chart');
     if (els.tabScanner) els.tabScanner.classList.toggle('active', activeView === 'scanner');
     if (els.tabTs) els.tabTs.classList.toggle('active', activeView === 'ts');
@@ -2927,6 +2989,7 @@
     els.tabTape.classList.toggle('active', view === 'tape');
     els.tabRh.classList.toggle('active', view === 'rh');
     if (els.tabOptions) els.tabOptions.classList.toggle('active', view === 'options');
+    if (els.tabPricer) els.tabPricer.classList.toggle('active', view === 'pricer');
     if (els.tabVolChart) els.tabVolChart.classList.toggle('active', view === 'vol-chart');
     if (els.tabScanner) els.tabScanner.classList.toggle('active', view === 'scanner');
     if (els.tabNews) els.tabNews.classList.toggle('active', view === 'news');
@@ -2936,12 +2999,13 @@
     els.tapeMain.classList.toggle('hidden', view !== 'tape');
     els.rhMain.classList.toggle('hidden', view !== 'rh');
     if (els.optionsMain) els.optionsMain.classList.toggle('hidden', view !== 'options');
+    if (els.pricerMain) els.pricerMain.classList.toggle('hidden', view !== 'pricer');
     if (els.volChartMain) els.volChartMain.classList.toggle('hidden', view !== 'vol-chart');
     if (els.scannerMain) els.scannerMain.classList.toggle('hidden', view !== 'scanner');
     if (els.newsMain) els.newsMain.classList.toggle('hidden', view !== 'news');
     if (els.fundMain) els.fundMain.classList.toggle('hidden', view !== 'fundamentals');
     if (els.tsMain) els.tsMain.classList.toggle('hidden', view !== 'ts');
-    if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'vol-chart' || view === 'scanner' || view === 'ts' || view === 'news' || view === 'fundamentals');
+    if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'pricer' || view === 'vol-chart' || view === 'scanner' || view === 'ts' || view === 'news' || view === 'fundamentals');
 
     if (view === 'tape') {
       if (tapeDirty) {
@@ -2965,6 +3029,20 @@
       } else {
         updateOptSpotBar();
         renderOptTableBody();
+      }
+    } else if (view === 'pricer') {
+      const targetSym = prSymbol
+        || optChainSymbol
+        || quoteBoxSymbol
+        || sanitizeSymbol(prefs.quoteBoxSymbol)
+        || sanitizeSymbol(serverConfig.focusedSymbol)
+        || serverConfig.portfolio?.[0]?.symbol
+        || '';
+      renderPricerTickerStrip();
+      if (targetSym && (targetSym !== prSymbol || prExpiries.length === 0)) {
+        loadPricerSymbol(targetSym);
+      } else {
+        renderPricerAll();
       }
     } else if (view === 'vol-chart') {
       if (els.vcRangeSelect) els.vcRangeSelect.value = prefs.vcRange || '2Y';
@@ -4947,13 +5025,27 @@
           if (msg.prevCloses) Object.assign(prevCloses, msg.prevCloses);
           Object.assign(livePrices, msg.prices || {});
           scheduleDockLiveUpdate();
+          if (activeView === 'pricer' && prSymbol && msg.prices && msg.prices[prSymbol] !== undefined) {
+            renderPricerUnderlyingBar();
+            renderPricerRiskMatrix();
+          }
         } else if (msg.type === 'theo-update') {
-          if (msg.symbol && msg.symbol === optChainSymbol && msg.surfaces && typeof msg.surfaces === 'object') {
-            for (const [exp, surf] of Object.entries(msg.surfaces)) {
-              if (surf) optTheoSurfaces.set(exp, surf);
+          if (msg.symbol && msg.surfaces && typeof msg.surfaces === 'object') {
+            if (msg.symbol === optChainSymbol) {
+              for (const [exp, surf] of Object.entries(msg.surfaces)) {
+                if (surf) optTheoSurfaces.set(exp, surf);
+              }
+              if (activeView === 'options' && optSkewVisible) {
+                scheduleOptSkewRender();
+              }
             }
-            if (activeView === 'options' && optSkewVisible) {
-              scheduleOptSkewRender();
+            if (msg.symbol === prSymbol) {
+              for (const [exp, surf] of Object.entries(msg.surfaces)) {
+                if (surf) prSurfaces.set(exp, surf);
+              }
+              if (activeView === 'pricer') {
+                schedulePricerLiveReprice();
+              }
             }
           }
         } else if (msg.type === 'clear') {
@@ -4988,6 +5080,7 @@
   if (els.tabTs) els.tabTs.addEventListener('click', () => switchView('ts'));
   els.tabRh.addEventListener('click', () => switchView('rh'));
   if (els.tabOptions) els.tabOptions.addEventListener('click', () => switchView('options'));
+  if (els.tabPricer) els.tabPricer.addEventListener('click', () => switchView('pricer'));
   if (els.tabVolChart) els.tabVolChart.addEventListener('click', () => switchView('vol-chart'));
   if (els.tabScanner) els.tabScanner.addEventListener('click', () => switchView('scanner'));
   if (els.tabNews) els.tabNews.addEventListener('click', () => switchView('news'));
@@ -5566,6 +5659,11 @@
         loadOptionsSymbol(sym);
         return;
       }
+      if (activeView === 'pricer') {
+        renderDock();
+        loadPricerSymbol(sym);
+        return;
+      }
       if (activeView === 'vol-chart') {
         renderDock();
         loadVolChart(sym);
@@ -5615,6 +5713,8 @@
       loadQuoteBox(sym, { forceRefresh: false });
       if (activeView === 'options') {
         loadOptionsSymbol(sym);
+      } else if (activeView === 'pricer') {
+        loadPricerSymbol(sym);
       } else if (activeView === 'vol-chart') {
         loadVolChart(sym);
       } else if (activeView === 'ts') {
@@ -9938,6 +10038,1266 @@
 
   $('btn-ma-popup-ack')?.addEventListener('click', ackAllMoveAlerts);
   $('btn-ma-popup-x')?.addEventListener('click', ackAllMoveAlerts);
+
+  // =========================================================================
+  // Actant-Style Real-Time Options PRICER Tab
+  // =========================================================================
+  const PR_LEANS_STORAGE_KEY = 'ot_pricer_leans_v1';
+  const PR_POS_STORAGE_KEY = 'ot_pricer_positions_v1';
+
+  let prSymbol = '';
+  let prQuote = null;
+  let prExpiries = [];
+  let prChains = new Map();     // expiry -> chain JSON { strikes, ... }
+  let prSurfaces = new Map();   // expiry -> theoSurface payload
+  let prLoadingExps = new Set();
+  let prActiveExp = 'ALL';      // 'ALL' or YYYY-MM-DD (highlighted jump target)
+  let prValPriceOverride = null;
+  let prRiskCollapsed = false;
+  let prSkewOpen = false;
+  let prSkewExp = '';
+  let prReqSeq = 0;
+  let prRepriceTimer = null;
+
+  function loadJsonStore(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  function saveJsonStore(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+
+  let prLeansStore = loadJsonStore(PR_LEANS_STORAGE_KEY, {});
+  let prPosStore = loadJsonStore(PR_POS_STORAGE_KEY, {});
+
+  function prLeanKey(sym, exp, side, strike) {
+    return `${sym}:${exp}:${side}:${Number(strike).toFixed(2)}`;
+  }
+  function getPrLean(sym, exp, side, strike) {
+    const v = Number(prLeansStore[prLeanKey(sym, exp, side, strike)]);
+    return Number.isFinite(v) ? v : 0;
+  }
+  function setPrLean(sym, exp, side, strike, val) {
+    const k = prLeanKey(sym, exp, side, strike);
+    const num = Number(val);
+    if (!Number.isFinite(num) || Math.abs(num) < 1e-6) {
+      delete prLeansStore[k];
+    } else {
+      prLeansStore[k] = Number(num.toFixed(4));
+    }
+    saveJsonStore(PR_LEANS_STORAGE_KEY, prLeansStore);
+  }
+
+  function ensureSymPosObj(sym) {
+    if (!prPosStore[sym] || typeof prPosStore[sym] !== 'object') {
+      prPosStore[sym] = { ul: 0, ulCost: 0, legs: {} };
+    }
+    if (!prPosStore[sym].legs || typeof prPosStore[sym].legs !== 'object') {
+      prPosStore[sym].legs = {};
+    }
+    return prPosStore[sym];
+  }
+  function prLegKey(exp, side, strike) {
+    return `${exp}:${side}:${Number(strike).toFixed(2)}`;
+  }
+  function getPrLegPos(sym, exp, side, strike) {
+    const obj = prPosStore[sym]?.legs?.[prLegKey(exp, side, strike)];
+    return obj && Number.isFinite(Number(obj.qty)) ? Number(obj.qty) : 0;
+  }
+  function getPrLegCost(sym, exp, side, strike) {
+    const obj = prPosStore[sym]?.legs?.[prLegKey(exp, side, strike)];
+    return obj && Number.isFinite(Number(obj.cost)) ? Number(obj.cost) : null;
+  }
+  function setPrLegPos(sym, exp, side, strike, qty, refPrice = 0) {
+    const bag = ensureSymPosObj(sym);
+    const k = prLegKey(exp, side, strike);
+    const n = Math.round(Number(qty) || 0);
+    if (n === 0) {
+      delete bag.legs[k];
+    } else {
+      const existing = bag.legs[k];
+      bag.legs[k] = {
+        qty: n,
+        cost: existing && Number.isFinite(Number(existing.cost)) ? Number(existing.cost) : Number(refPrice || 0)
+      };
+    }
+    saveJsonStore(PR_POS_STORAGE_KEY, prPosStore);
+  }
+  function getPrUlPos(sym) {
+    return Number(prPosStore[sym]?.ul || 0);
+  }
+  function setPrUlPos(sym, qty, refPrice = 0) {
+    const bag = ensureSymPosObj(sym);
+    const n = Math.round(Number(qty) || 0);
+    bag.ul = n;
+    if (n !== 0 && (!bag.ulCost || !Number.isFinite(bag.ulCost))) {
+      bag.ulCost = Number(refPrice || 0);
+    } else if (n === 0) {
+      bag.ulCost = 0;
+    }
+    saveJsonStore(PR_POS_STORAGE_KEY, prPosStore);
+  }
+
+  function getPrValPrice() {
+    if (Number.isFinite(prValPriceOverride) && prValPriceOverride > 0) return prValPriceOverride;
+    if (prSymbol && Number.isFinite(Number(livePrices[prSymbol])) && Number(livePrices[prSymbol]) > 0) {
+      return Number(livePrices[prSymbol]);
+    }
+    if (prQuote && prQuote.symbol === prSymbol && Number.isFinite(Number(prQuote.last)) && Number(prQuote.last) > 0) {
+      return Number(prQuote.last);
+    }
+    for (const s of prSurfaces.values()) {
+      if (Number.isFinite(Number(s?.spot)) && Number(s.spot) > 0) return Number(s.spot);
+    }
+    return null;
+  }
+
+  function fmtActantExpCode(iso, allExps = prExpiries) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
+    const [y, m, d] = iso.split('-');
+    const mon = (OPT_MONTHS[Number(m) - 1] || m).toUpperCase();
+    const ymPrefix = `${y}-${m}-`;
+    const sameMonthCnt = allExps.filter(e => String(e.expiry || '').startsWith(ymPrefix)).length;
+    if (sameMonthCnt > 1) {
+      return `${mon}${Number(d)}`;
+    }
+    return `${mon}${y.slice(2)}`;
+  }
+
+  function fmtPrNum(v, dec = 2, blankIfZero = false) {
+    if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '';
+    const n = Number(v);
+    if (blankIfZero && Math.abs(n) < 1e-9) return '';
+    return n.toFixed(dec);
+  }
+
+  function fmtPrInt(v, blankIfZero = true) {
+    if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '';
+    const n = Math.round(Number(v));
+    if (blankIfZero && n === 0) return '';
+    return n.toLocaleString();
+  }
+
+  function fmtPrSize(v) {
+    if (v === null || v === undefined || !Number.isFinite(Number(v)) || Number(v) <= 0) return '—';
+    return Math.round(Number(v)).toLocaleString();
+  }
+
+  function renderPricerUnderlyingBar() {
+    if (!els.prUlSym) return;
+    if (!prSymbol) {
+      els.prUlSym.textContent = '—';
+      els.prUlChg.textContent = '—';
+      els.prUlQfb.textContent = '—';
+      els.prUlFbid.textContent = '—';
+      els.prUlFask.textContent = '—';
+      els.prUlQfa.textContent = '—';
+      els.prUlLast.textContent = '—';
+      els.prUlHigh.textContent = '—';
+      els.prUlLow.textContent = '—';
+      els.prUlVol.textContent = '—';
+      if (els.prUlValpr && document.activeElement !== els.prUlValpr) els.prUlValpr.value = '';
+      if (els.prUlPos && document.activeElement !== els.prUlPos) els.prUlPos.value = '0';
+      return;
+    }
+
+    els.prUlSym.textContent = prSymbol;
+    const q = (prQuote && prQuote.symbol === prSymbol) ? prQuote : ((quoteBoxData && quoteBoxData.symbol === prSymbol) ? quoteBoxData : null);
+    const liveSpot = Number.isFinite(Number(livePrices[prSymbol])) ? Number(livePrices[prSymbol]) : (Number.isFinite(Number(q?.last)) ? Number(q.last) : null);
+    const valPr = getPrValPrice();
+
+    let chg = null;
+    if (liveSpot !== null && Number.isFinite(Number(q?.prevClose)) && Number(q.prevClose) > 0) {
+      chg = liveSpot - Number(q.prevClose);
+    } else if (liveSpot !== null && Number.isFinite(Number(prevCloses[prSymbol])) && Number(prevCloses[prSymbol]) > 0) {
+      chg = liveSpot - Number(prevCloses[prSymbol]);
+    } else if (Number.isFinite(Number(q?.change))) {
+      chg = Number(q.change);
+    }
+    if (chg !== null) {
+      els.prUlChg.textContent = `${chg > 0 ? '+' : ''}${chg.toFixed(2)}`;
+      els.prUlChg.className = `pr-ul-val num-font ${chg > 0 ? 'pos' : chg < 0 ? 'neg' : ''}`;
+    } else {
+      els.prUlChg.textContent = '—';
+      els.prUlChg.className = 'pr-ul-val num-font';
+    }
+
+    const bid = Number.isFinite(Number(q?.bid)) && Number(q.bid) > 0 ? Number(q.bid) : (liveSpot ? liveSpot - 0.01 : null);
+    const ask = Number.isFinite(Number(q?.ask)) && Number(q.ask) > 0 ? Number(q.ask) : (liveSpot ? liveSpot + 0.01 : null);
+    els.prUlQfb.textContent = fmtPrSize(q?.bidSize);
+    els.prUlFbid.textContent = bid !== null ? bid.toFixed(2) : '—';
+    els.prUlFask.textContent = ask !== null ? ask.toFixed(2) : '—';
+    els.prUlQfa.textContent = fmtPrSize(q?.askSize);
+    els.prUlLast.textContent = liveSpot !== null ? liveSpot.toFixed(2) : '—';
+    els.prUlHigh.textContent = Number.isFinite(Number(q?.high)) && Number(q.high) > 0 ? Number(q.high).toFixed(2) : '—';
+    els.prUlLow.textContent = Number.isFinite(Number(q?.low)) && Number(q.low) > 0 ? Number(q.low).toFixed(2) : '—';
+    els.prUlVol.textContent = Number.isFinite(Number(q?.volume)) && Number(q.volume) > 0 ? Number(q.volume).toLocaleString() : '—';
+
+    if (els.prUlValpr && document.activeElement !== els.prUlValpr) {
+      els.prUlValpr.value = valPr !== null ? valPr.toFixed(3) : '';
+      els.prUlValpr.classList.toggle('is-overridden', Number.isFinite(prValPriceOverride) && prValPriceOverride > 0);
+    }
+    if (els.prUlPos && document.activeElement !== els.prUlPos) {
+      els.prUlPos.value = String(getPrUlPos(prSymbol));
+    }
+
+    // Live Confidence & HTB badges from primary active expiry surface
+    const primarySurf = (prActiveExp !== 'ALL' && prSurfaces.get(prActiveExp))
+      || prSurfaces.values().next().value
+      || null;
+    if (els.prConfBadge) {
+      if (!primarySurf) {
+        els.prConfBadge.textContent = 'Conf —';
+        els.prConfBadge.className = 'opt-skew-badge opt-skew-conf';
+      } else if (primarySurf.manualPinned) {
+        els.prConfBadge.textContent = 'MANUAL';
+        els.prConfBadge.className = 'opt-skew-badge opt-skew-conf conf-med';
+        els.prConfBadge.title = 'Manual parameters pinned from Exp window (open Exp -> Reset to Live to resume auto-blend)';
+      } else {
+        const pct = Number(primarySurf.confidencePct || 0);
+        const cls = pct >= 60 ? 'conf-high' : pct >= 30 ? 'conf-med' : '';
+        els.prConfBadge.textContent = `Conf ${pct}%`;
+        els.prConfBadge.className = `opt-skew-badge opt-skew-conf ${cls}`.trim();
+        els.prConfBadge.title = `Dynamic Confidence Blend: ${pct}% (ATM ${primarySurf.confidenceAtmPct ?? pct}% · Wing ${primarySurf.confidenceWingPct ?? pct}% · Fits ${primarySurf.fitCount || 0})`;
+      }
+    }
+    if (els.prHtbBadge) {
+      if (primarySurf && primarySurf.isHtb) {
+        els.prHtbBadge.classList.remove('hidden');
+        els.prHtbBadge.textContent = `HTB · ${Number(primarySurf.borrowRatePct || 0).toFixed(1)}%`;
+        els.prHtbBadge.title = `Hard-To-Borrow detected (${primarySurf.htbPairsUsed || 0} parity pairs · F_struct ${primarySurf.fStruct} vs F_imp ${primarySurf.fImplied})`;
+      } else {
+        els.prHtbBadge.classList.add('hidden');
+      }
+    }
+  }
+
+  function filterPricerStrikes(strikes, spot) {
+    const mode = els.prStrikesSelect?.value || '12';
+    if (mode === 'all' || !Array.isArray(strikes) || strikes.length === 0) return strikes;
+    const half = Math.max(4, Number(mode) || 12);
+    if (spot === null || !Number.isFinite(spot)) {
+      const midIdx = Math.floor(strikes.length / 2);
+      return strikes.slice(Math.max(0, midIdx - half), midIdx + half + 1);
+    }
+    let closestIdx = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i < strikes.length; i++) {
+      const d = Math.abs(strikes[i].strike - spot);
+      if (d < bestDiff) { bestDiff = d; closestIdx = i; }
+    }
+    return strikes.slice(Math.max(0, closestIdx - half), Math.min(strikes.length, closestIdx + half + 1));
+  }
+
+  function renderPrMidCell(sideData, adjTh) {
+    const bid = Number(sideData?.bid);
+    const ask = Number(sideData?.ask);
+    if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= bid || !Number.isFinite(adjTh)) {
+      return '<td class="pr-mid-cell pr-mid-na">na</td>';
+    }
+    const mid = 0.5 * (bid + ask);
+    const diff = mid - adjTh;
+    let cls = 'pr-mid-flat';
+    if (diff >= 0.15) cls = 'pr-mid-rich-strong';
+    else if (diff >= 0.02) cls = 'pr-mid-rich';
+    else if (diff <= -0.15) cls = 'pr-mid-cheap-strong';
+    else if (diff <= -0.02) cls = 'pr-mid-cheap';
+    const txt = `${diff >= 0 ? '+' : ''}${diff.toFixed(2)}`;
+    return `<td class="pr-mid-cell ${cls}" title="NBBO Mid (${mid.toFixed(2)}) − AdjTh (${adjTh.toFixed(2)}) = ${txt}">${txt}</td>`;
+  }
+
+  function renderPricerTable() {
+    if (!els.prTbody) return;
+    const loadedExps = prExpiries
+      .map(e => e.expiry)
+      .filter(exp => prChains.has(exp) || prLoadingExps.has(exp));
+
+    if (!prSymbol || loadedExps.length === 0) {
+      els.prTbody.innerHTML = '';
+      if (els.prEmpty) els.prEmpty.classList.remove('hidden');
+      return;
+    }
+    if (els.prEmpty) els.prEmpty.classList.add('hidden');
+
+    const valPr = getPrValPrice();
+    const rowsHtml = [];
+    let expIdx = 0;
+
+    for (const exp of loadedExps) {
+      const chain = prChains.get(exp);
+      const surf = prSurfaces.get(exp);
+      const expCode = fmtActantExpCode(exp);
+      const altCls = (expIdx % 2 === 1) ? ' pr-exp-alt' : '';
+      expIdx++;
+
+      const atmTxt = surf?.modelParams ? `${(surf.modelParams.atmVol * 100).toFixed(2)}%` : '—';
+      const fwdTxt = surf?.effectiveForward ? surf.effectiveForward.toFixed(2) : '—';
+      const teffTxt = Number.isFinite(surf?.effDays) ? `${surf.effDays.toFixed(1)}d` : '—';
+      const pinBadge = surf?.manualPinned ? ' · <span style="color:#fcd34d;font-weight:700;">MANUAL</span>' : '';
+      const htbTxt = surf?.isHtb ? ` · <span style="color:#fca5a5;font-weight:700;">HTB ${Number(surf.borrowRatePct || 0).toFixed(1)}%</span>` : '';
+
+      rowsHtml.push(`
+        <tr class="pr-exp-sep" data-pr-exp-anchor="${escHtml(exp)}">
+          <td colspan="31">
+            <div class="pr-exp-sep-wrap">
+              <span class="pr-exp-sep-left">
+                <span class="pr-exp-sep-tag">${escHtml(expCode)}</span>
+                <span class="pr-exp-sep-meta">${escHtml(exp)} · T<sub>eff</sub> <b>${teffTxt}</b> · ATM <b>${atmTxt}</b> · F <b>${fwdTxt}</b>${pinBadge}${htbTxt}</span>
+              </span>
+              <span class="pr-exp-sep-meta">Click any <b>AbsA</b> (Lean) or <b>Pos</b> cell to edit inline</span>
+            </div>
+          </td>
+        </tr>
+      `);
+
+      if (!chain) {
+        rowsHtml.push(`<tr class="pr-row"><td colspan="31" style="text-align:center;color:var(--text-muted);padding:8px;">Loading ${escHtml(prSymbol)} ${escHtml(exp)}...</td></tr>`);
+        continue;
+      }
+
+      const visible = filterPricerStrikes(chain.strikes || [], valPr);
+      let atmAfterIdx = -1;
+      if (valPr !== null) {
+        for (let i = 0; i < visible.length - 1; i++) {
+          if (visible[i].strike <= valPr && visible[i + 1].strike > valPr) {
+            atmAfterIdx = i;
+            break;
+          }
+        }
+      }
+
+      for (let i = 0; i < visible.length; i++) {
+        const row = visible[i];
+        const K = Number(row.strike);
+        const c = row.call || {};
+        const p = row.put || {};
+
+        const cLean = getPrLean(prSymbol, exp, 'C', K);
+        const pLean = getPrLean(prSymbol, exp, 'P', K);
+        const cPos = getPrLegPos(prSymbol, exp, 'C', K);
+        const pPos = getPrLegPos(prSymbol, exp, 'P', K);
+
+        const cBaseTheo = Number.isFinite(Number(c.theo)) ? Number(c.theo) : (Number.isFinite(Number(c.mid)) ? Number(c.mid) : null);
+        const pBaseTheo = Number.isFinite(Number(p.theo)) ? Number(p.theo) : (Number.isFinite(Number(p.mid)) ? Number(p.mid) : null);
+        const cAdjTh = cBaseTheo !== null ? Math.max(0, cBaseTheo + cLean) : null;
+        const pAdjTh = pBaseTheo !== null ? Math.max(0, pBaseTheo + pLean) : null;
+
+        // Theoretical Reversal / Conversion Value (Actant ThR/C):
+        // Call ThR/C = cAdjTh - pAdjTh + K - ValPr; Put ThR/C = -(Call ThR/C)
+        const cRc = (cAdjTh !== null && pAdjTh !== null && valPr !== null) ? (cAdjTh - pAdjTh + K - valPr) : null;
+        const pRc = cRc !== null ? -cRc : null;
+
+        const cIv = Number.isFinite(Number(c.theoIv)) ? Number(c.theoIv) : (Number.isFinite(Number(c.iv)) ? Number(c.iv) : null);
+        const pIv = Number.isFinite(Number(p.theoIv)) ? Number(p.theoIv) : (Number.isFinite(Number(p.iv)) ? Number(p.iv) : null);
+
+        const cDelta = Number.isFinite(Number(c.theoDelta)) ? Number(c.theoDelta) : (Number.isFinite(Number(c.delta)) ? Number(c.delta) : null);
+        const pDelta = Number.isFinite(Number(p.theoDelta)) ? Number(p.theoDelta) : (Number.isFinite(Number(p.delta)) ? Number(p.delta) : null);
+        const cVega = Number.isFinite(Number(c.theoVega)) ? Number(c.theoVega) : (Number.isFinite(Number(c.vega)) ? Number(c.vega) : null);
+        const pVega = Number.isFinite(Number(p.theoVega)) ? Number(p.theoVega) : (Number.isFinite(Number(p.vega)) ? Number(p.vega) : null);
+
+        const callItm = valPr !== null && K < valPr ? ' pr-itm' : '';
+        const putItm = valPr !== null && K > valPr ? ' pr-itm' : '';
+        const isAtmClose = valPr !== null && Math.abs(K - valPr) <= Math.max(0.5, valPr * 0.012);
+        const rowCls = `pr-row${altCls}${isAtmClose ? ' pr-atm-row' : ''}${i === atmAfterIdx ? ' pr-atm-after' : ''}`;
+        const kLabel = Number.isInteger(K) ? String(K) : K.toFixed(2).replace(/\.?0+$/, '');
+        const idTxt = `${expCode} ${kLabel}`;
+
+        const cLeanCls = Math.abs(cLean) >= 0.0001 ? ' pr-lean-active' : ' pr-dim';
+        const pLeanCls = Math.abs(pLean) >= 0.0001 ? ' pr-lean-active' : ' pr-dim';
+        const cPosCls = cPos !== 0 ? ' pr-pos-active' : ' pr-dim';
+        const pPosCls = pPos !== 0 ? ' pr-pos-active' : ' pr-dim';
+
+        rowsHtml.push(`
+          <tr class="${rowCls}">
+            <td class="pr-rc-cell${callItm}">${fmtPrNum(cRc, 2)}</td>
+            <td class="pr-dim${callItm}">${fmtPrInt(c.oi, true)}</td>
+            <td class="pr-dim${callItm}">${fmtPrNum(cVega, 2)}</td>
+            <td class="${callItm.trim()}">${fmtPrNum(cDelta, 2)}</td>
+            <td class="pr-edit-cell${cPosCls}" data-pr-edit="pos" data-exp="${escHtml(exp)}" data-side="C" data-strike="${K}" data-ref="${cAdjTh ?? 0}">${cPos !== 0 ? cPos : ''}</td>
+            <td class="pr-dim${callItm}">${fmtPrInt(c.volume, true)}</td>
+            <td class="pr-dim${callItm}">${fmtPrNum(c.last, 2, true)}</td>
+            <td class="pr-iv-cell${callItm}">${fmtPrNum(cIv, 1)}</td>
+            <td class="pr-edit-cell${cLeanCls}" data-pr-edit="lean" data-exp="${escHtml(exp)}" data-side="C" data-strike="${K}">${Math.abs(cLean) >= 0.0001 ? `${cLean > 0 ? '+' : ''}${cLean.toFixed(2)}` : ''}</td>
+            <td class="pr-dim${callItm}">${fmtPrSize(c.bidSize)}</td>
+            <td class="pr-bid-px${callItm}">${fmtPrNum(c.bid, 2, true)}</td>
+            <td class="pr-theo-cell">${fmtPrNum(cAdjTh, 2)}</td>
+            <td class="pr-ask-px${callItm}">${fmtPrNum(c.ask, 2, true)}</td>
+            <td class="pr-dim${callItm}">${fmtPrSize(c.askSize)}</td>
+            ${renderPrMidCell(c, cAdjTh)}
+            <td class="pr-id-cell">${escHtml(idTxt)}</td>
+            ${renderPrMidCell(p, pAdjTh)}
+            <td class="pr-dim${putItm}">${fmtPrSize(p.bidSize)}</td>
+            <td class="pr-bid-px${putItm}">${fmtPrNum(p.bid, 2, true)}</td>
+            <td class="pr-theo-cell">${fmtPrNum(pAdjTh, 2)}</td>
+            <td class="pr-ask-px${putItm}">${fmtPrNum(p.ask, 2, true)}</td>
+            <td class="pr-dim${putItm}">${fmtPrSize(p.askSize)}</td>
+            <td class="pr-edit-cell${pLeanCls}" data-pr-edit="lean" data-exp="${escHtml(exp)}" data-side="P" data-strike="${K}">${Math.abs(pLean) >= 0.0001 ? `${pLean > 0 ? '+' : ''}${pLean.toFixed(2)}` : ''}</td>
+            <td class="pr-iv-cell${putItm}">${fmtPrNum(pIv, 1)}</td>
+            <td class="pr-dim${putItm}">${fmtPrInt(p.volume, true)}</td>
+            <td class="pr-dim${putItm}">${fmtPrNum(p.last, 2, true)}</td>
+            <td class="pr-edit-cell${pPosCls}" data-pr-edit="pos" data-exp="${escHtml(exp)}" data-side="P" data-strike="${K}" data-ref="${pAdjTh ?? 0}">${pPos !== 0 ? pPos : ''}</td>
+            <td class="${putItm.trim()}">${fmtPrNum(pDelta, 2)}</td>
+            <td class="pr-dim${putItm}">${fmtPrNum(pVega, 2)}</td>
+            <td class="pr-dim${putItm}">${fmtPrInt(p.oi, true)}</td>
+            <td class="pr-rc-cell${putItm}">${fmtPrNum(pRc, 2)}</td>
+          </tr>
+        `);
+      }
+    }
+
+    els.prTbody.innerHTML = rowsHtml.join('');
+  }
+
+  function renderPricerRiskMatrix() {
+    if (!els.prRiskTbody) return;
+    if (!prSymbol) {
+      els.prRiskTbody.innerHTML = '';
+      if (els.prRiskSummary) els.prRiskSummary.textContent = 'No symbol loaded';
+      return;
+    }
+
+    const valPr = getPrValPrice() || 0;
+    const ulPos = getPrUlPos(prSymbol);
+    const ulCost = Number(prPosStore[prSymbol]?.ulCost || valPr);
+
+    const totals = {
+      mktVal: ulPos * valPr,
+      thVal: ulPos * valPr,
+      pl: ulPos * (valPr - ulCost),
+      thPl: ulPos * (valPr - ulCost),
+      delta: ulPos,
+      gamma: 0,
+      theta: 0,
+      vega: 0,
+      rho: 0,
+      pop: 0
+    };
+
+    let activeLegCount = ulPos !== 0 ? 1 : 0;
+    const rows = [];
+
+    for (const expObj of prExpiries) {
+      const exp = expObj.expiry;
+      const chain = prChains.get(exp);
+      if (!chain) continue;
+
+      const r = { mktVal: 0, thVal: 0, pl: 0, thPl: 0, delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0, pop: 0 };
+      let hasPos = false;
+
+      for (const s of (chain.strikes || [])) {
+        const K = Number(s.strike);
+        for (const [sideChar, leg] of [['C', s.call], ['P', s.put]]) {
+          if (!leg) continue;
+          const qty = getPrLegPos(prSymbol, exp, sideChar, K);
+          if (qty === 0) continue;
+          hasPos = true;
+          activeLegCount++;
+          const lean = getPrLean(prSymbol, exp, sideChar, K);
+          const baseTheo = Number.isFinite(Number(leg.theo)) ? Number(leg.theo) : Number(leg.mid || 0);
+          const adjTh = Math.max(0, baseTheo + lean);
+          const mid = Number.isFinite(Number(leg.mid)) ? Number(leg.mid) : adjTh;
+          const cost = getPrLegCost(prSymbol, exp, sideChar, K) ?? adjTh;
+
+          const delta = Number.isFinite(Number(leg.theoDelta)) ? Number(leg.theoDelta) : Number(leg.delta || 0);
+          const gamma = Number.isFinite(Number(leg.theoGamma)) ? Number(leg.theoGamma) : Number(leg.gamma || 0);
+          const theta = Number.isFinite(Number(leg.theoTheta)) ? Number(leg.theoTheta) : Number(leg.theta || 0);
+          const vega = Number.isFinite(Number(leg.theoVega)) ? Number(leg.theoVega) : Number(leg.vega || 0);
+          const rho = Number.isFinite(Number(leg.theoRho)) ? Number(leg.theoRho) : Number(leg.rho || 0);
+
+          const mv = qty * mid * 100;
+          const tv = qty * adjTh * 100;
+          r.mktVal += mv;
+          r.thVal += tv;
+          r.pl += qty * (mid - cost) * 100;
+          r.thPl += qty * (adjTh - cost) * 100;
+          r.delta += qty * delta * 100;
+          r.gamma += qty * gamma * 100;
+          r.theta += qty * theta * 100;
+          r.vega += qty * vega * 100;
+          r.rho += qty * rho * 100;
+          r.pop += (tv - mv);
+        }
+      }
+
+      totals.mktVal += r.mktVal;
+      totals.thVal += r.thVal;
+      totals.pl += r.pl;
+      totals.thPl += r.thPl;
+      totals.delta += r.delta;
+      totals.gamma += r.gamma;
+      totals.theta += r.theta;
+      totals.vega += r.vega;
+      totals.rho += r.rho;
+      totals.pop += r.pop;
+
+      rows.push({ label: fmtActantExpCode(exp), ...r, hasPos });
+    }
+
+    const fmtR = (v, colorize = false) => {
+      const n = Math.round(v || 0);
+      const cls = colorize ? (n > 0 ? 'pr-risk-pos' : n < 0 ? 'pr-risk-neg' : '') : '';
+      return `<td class="${cls}">${n.toLocaleString()}</td>`;
+    };
+
+    const html = rows.map(r => `
+      <tr>
+        <td class="pr-rk-left">${escHtml(r.label)}</td>
+        ${fmtR(r.mktVal)}
+        ${fmtR(r.thVal)}
+        ${fmtR(r.pl, true)}
+        ${fmtR(r.thPl, true)}
+        ${fmtR(r.delta)}
+        ${fmtR(r.gamma)}
+        ${fmtR(r.theta, true)}
+        ${fmtR(r.vega)}
+        ${fmtR(r.rho)}
+        ${fmtR(r.delta * valPr)}
+        ${fmtR(r.pop, true)}
+      </tr>
+    `);
+
+    html.push(`
+      <tr class="pr-risk-total">
+        <td class="pr-rk-left">${escHtml(prSymbol)}</td>
+        ${fmtR(totals.mktVal)}
+        ${fmtR(totals.thVal)}
+        ${fmtR(totals.pl, true)}
+        ${fmtR(totals.thPl, true)}
+        ${fmtR(totals.delta)}
+        ${fmtR(totals.gamma)}
+        ${fmtR(totals.theta, true)}
+        ${fmtR(totals.vega)}
+        ${fmtR(totals.rho)}
+        ${fmtR(totals.delta * valPr)}
+        ${fmtR(totals.pop, true)}
+      </tr>
+    `);
+
+    els.prRiskTbody.innerHTML = html.join('');
+    if (els.prRiskSummary) {
+      if (activeLegCount === 0) {
+        els.prRiskSummary.textContent = 'No active positions (click any Pos cell to model live risk)';
+      } else {
+        els.prRiskSummary.textContent = `Δ ${Math.round(totals.delta).toLocaleString()} · Γ ${Math.round(totals.gamma).toLocaleString()} · Θ ${Math.round(totals.theta).toLocaleString()} · ν ${Math.round(totals.vega).toLocaleString()} · Edge ${totals.pop >= 0 ? '+' : ''}$${Math.round(totals.pop).toLocaleString()}`;
+      }
+    }
+  }
+
+  function renderPricerBottomBar() {
+    if (!els.prExpButtons) return;
+    if (!prSymbol || prExpiries.length === 0) {
+      els.prExpButtons.innerHTML = '';
+      return;
+    }
+    const btns = [
+      `<button type="button" class="pr-exp-btn ${prActiveExp === 'ALL' ? 'active' : ''}" data-pr-exp-btn="ALL" title="Scrollable multi-expiration sheet">ALL</button>`
+    ];
+    for (const e of prExpiries) {
+      const exp = e.expiry;
+      const lbl = fmtActantExpCode(exp);
+      const isLoaded = prChains.has(exp);
+      const isAct = prActiveExp === exp;
+      btns.push(`<button type="button" class="pr-exp-btn ${isAct ? 'active' : ''} ${isLoaded ? 'loaded' : ''}" data-pr-exp-btn="${escHtml(exp)}" title="${escHtml(exp)} (${e.dte}d)${isLoaded ? ' — loaded (click to jump)' : ' — click to load &amp; jump'}">${escHtml(lbl)}</button>`);
+    }
+    els.prExpButtons.innerHTML = btns.join('');
+  }
+
+  function renderPricerTickerStrip() {
+    if (!els.prTickerStrip) return;
+    const syms = (serverConfig.portfolio || []).map(p => sanitizeSymbol(p.symbol)).filter(Boolean);
+    if (prSymbol && !syms.includes(prSymbol)) syms.unshift(prSymbol);
+    if (syms.length === 0) {
+      els.prTickerStrip.innerHTML = '';
+      return;
+    }
+    els.prTickerStrip.innerHTML = syms.map(sym => `
+      <button type="button" class="pr-tk-tab ${sym === prSymbol ? 'active' : ''}" data-pr-tk="${escHtml(sym)}">${escHtml(sym)}</button>
+    `).join('');
+  }
+
+  function renderPricerSkewDrawer() {
+    if (!prSkewOpen || !els.prSkewCanvas || !els.prSkewCanvasWrap) return;
+    const loadedExps = Array.from(prSurfaces.keys()).sort();
+    if (els.prSkewExpSelect) {
+      if (loadedExps.length === 0) {
+        els.prSkewExpSelect.innerHTML = '<option value="">No expiry</option>';
+        prSkewExp = '';
+      } else {
+        if (!prSkewExp || !loadedExps.includes(prSkewExp)) prSkewExp = loadedExps[0];
+        els.prSkewExpSelect.innerHTML = loadedExps.map(exp => `<option value="${escHtml(exp)}"${exp === prSkewExp ? ' selected' : ''}>${escHtml(fmtActantExpCode(exp))} (${escHtml(exp)})</option>`).join('');
+      }
+    }
+    const surf = prSkewExp ? prSurfaces.get(prSkewExp) : null;
+    if (els.prSkewPinnedBadge) {
+      els.prSkewPinnedBadge.classList.toggle('hidden', !surf?.manualPinned);
+    }
+    const canvas = els.prSkewCanvas;
+    const wrap = els.prSkewCanvasWrap;
+    if (!surf || !Array.isArray(surf.curve) || surf.curve.length < 2) {
+      if (els.prSkewEmpty) els.prSkewEmpty.classList.remove('hidden');
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    if (els.prSkewEmpty) els.prSkewEmpty.classList.add('hidden');
+
+    const rect = wrap.getBoundingClientRect();
+    const cssW = Math.max(240, Math.floor(rect.width));
+    const cssH = Math.max(120, Math.floor(rect.height));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const pad = { top: 10, right: 14, bottom: 22, left: 44 };
+    const plotW = Math.max(40, cssW - pad.left - pad.right);
+    const plotH = Math.max(30, cssH - pad.top - pad.bottom);
+    const curve = surf.curve;
+    let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
+    for (const pt of curve) {
+      if (pt.strike < xMin) xMin = pt.strike;
+      if (pt.strike > xMax) xMax = pt.strike;
+      for (const yv of [pt.marketIv, pt.modelIv, pt.blendedIv]) {
+        if (Number.isFinite(yv)) {
+          if (yv < yMin) yMin = yv;
+          if (yv > yMax) yMax = yv;
+        }
+      }
+    }
+    const ySpan = Math.max(3, yMax - yMin);
+    yMin = Math.max(0, yMin - ySpan * 0.14);
+    yMax = yMax + ySpan * 0.16;
+    const toX = (xv) => pad.left + ((xv - xMin) / Math.max(1e-6, xMax - xMin)) * plotW;
+    const toY = (yv) => pad.top + (1 - (yv - yMin) / Math.max(1e-6, yMax - yMin)) * plotH;
+
+    ctx.strokeStyle = 'rgba(148,163,184,0.11)';
+    ctx.lineWidth = 1;
+    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#7c8899';
+    for (let i = 0; i <= 3; i++) {
+      const f = i / 3;
+      const py = pad.top + plotH * f;
+      const yv = yMin + (yMax - yMin) * (1 - f);
+      ctx.beginPath(); ctx.moveTo(pad.left, py); ctx.lineTo(pad.left + plotW, py); ctx.stroke();
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(`${yv.toFixed(1)}%`, pad.left - 5, py);
+    }
+    for (let i = 0; i <= 6; i++) {
+      const f = i / 6;
+      const px = pad.left + plotW * f;
+      const xv = xMin + (xMax - xMin) * f;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText(xv >= 100 ? xv.toFixed(0) : xv.toFixed(1), px, pad.top + plotH + 5);
+    }
+
+    const fwd = surf.effectiveForward || surf.spot;
+    if (Number.isFinite(fwd) && fwd >= xMin && fwd <= xMax) {
+      const fx = toX(fwd);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(251,191,36,0.35)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(fx, pad.top); ctx.lineTo(fx, pad.top + plotH); ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const mp of (surf.marketPoints || [])) {
+      if (mp.strike < xMin || mp.strike > xMax || !Number.isFinite(mp.iv)) continue;
+      ctx.fillStyle = 'rgba(203,213,225,0.72)';
+      ctx.beginPath(); ctx.arc(toX(mp.strike), toY(mp.iv), 2.1, 0, Math.PI * 2); ctx.fill();
+    }
+
+    const drawLine = (key, color, dash, width) => {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      let started = false;
+      for (const pt of curve) {
+        if (!Number.isFinite(pt[key])) continue;
+        const px = toX(pt.strike), py = toY(pt[key]);
+        if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawLine('marketIv', '#38bdf8', [2, 4], 1.7);
+    drawLine('modelIv', '#f59e0b', [6, 4], 1.7);
+    drawLine('blendedIv', '#10b981', [], 2.2);
+  }
+
+  function renderPricerAll() {
+    renderPricerUnderlyingBar();
+    renderPricerTable();
+    renderPricerRiskMatrix();
+    renderPricerBottomBar();
+    renderPricerTickerStrip();
+    if (prSkewOpen) renderPricerSkewDrawer();
+  }
+
+  async function loadPricerExpiry(expiry, { forceRefresh = false } = {}) {
+    if (!prSymbol || !expiry) return;
+    const targetSym = prSymbol;
+    if (!forceRefresh && prChains.has(expiry)) return;
+    prLoadingExps.add(expiry);
+    renderPricerBottomBar();
+    try {
+      const qs = `expiry=${encodeURIComponent(expiry)}${forceRefresh ? '&refresh=1' : ''}`;
+      const res = await fetch(`/api/options/chain/${encodeURIComponent(targetSym)}?${qs}`);
+      const json = await res.json();
+      if (targetSym !== prSymbol) return;
+      if (res.ok && json.ok) {
+        prChains.set(expiry, json);
+        if (json.theoSurface) {
+          prSurfaces.set(expiry, json.theoSurface);
+          if (!prSkewExp) prSkewExp = expiry;
+        }
+        if (Number.isFinite(Number(json.spot))) {
+          livePrices[targetSym] = Number(json.spot);
+        }
+      }
+    } catch (err) {
+      console.warn(`Pricer chain load failed for ${targetSym} ${expiry}:`, err.message);
+    } finally {
+      prLoadingExps.delete(expiry);
+      if (targetSym === prSymbol) renderPricerAll();
+    }
+  }
+
+  async function loadPricerSymbol(rawSymbol, { forceRefresh = false } = {}) {
+    const sym = sanitizeSymbol(rawSymbol);
+    if (!sym) return;
+    const seq = ++prReqSeq;
+    const symChanged = sym !== prSymbol;
+    prSymbol = sym;
+    if (symChanged) {
+      prQuote = null;
+      prExpiries = [];
+      prChains.clear();
+      prSurfaces.clear();
+      prLoadingExps.clear();
+      prActiveExp = 'ALL';
+      prValPriceOverride = null;
+      prSkewExp = '';
+    }
+    if (els.prLoadingBadge) els.prLoadingBadge.classList.remove('hidden');
+    renderPricerAll();
+
+    // Fetch stock quote snapshot (for NBBO bid/ask, high/low/volume, dividends) & expiries in parallel
+    try {
+      const qQs = forceRefresh ? '?refresh=1' : '';
+      const [qRes, expRes] = await Promise.all([
+        fetch(`/api/quote/${encodeURIComponent(sym)}${qQs}`).then(r => r.json()).catch(() => null),
+        fetch(`/api/options/expiries/${encodeURIComponent(sym)}${qQs}`).then(r => r.json())
+      ]);
+      if (seq !== prReqSeq) return;
+      if (qRes && qRes.ok && qRes.quote) {
+        prQuote = qRes.quote;
+        if (Number.isFinite(Number(qRes.quote.last))) livePrices[sym] = Number(qRes.quote.last);
+        if (Number.isFinite(Number(qRes.quote.prevClose))) prevCloses[sym] = Number(qRes.quote.prevClose);
+      }
+      if (!expRes || !expRes.ok) {
+        throw new Error(expRes?.error || `No option expirations found for ${sym}`);
+      }
+      prExpiries = Array.isArray(expRes.expiries) ? expRes.expiries : [];
+      if (Number.isFinite(Number(expRes.spot))) livePrices[sym] = Number(expRes.spot);
+      renderPricerAll();
+
+      // Preload first 3 expirations sequentially (respecting UW's 2-concurrent REST cap)
+      const initialExps = prExpiries.slice(0, 3).map(e => e.expiry);
+      for (const exp of initialExps) {
+        if (seq !== prReqSeq) return;
+        await loadPricerExpiry(exp, { forceRefresh });
+      }
+    } catch (err) {
+      if (seq !== prReqSeq) return;
+      showToast(err.message || `Failed to load Pricer for ${sym}`);
+      renderPricerAll();
+    } finally {
+      if (seq === prReqSeq && els.prLoadingBadge) {
+        els.prLoadingBadge.classList.add('hidden');
+      }
+    }
+  }
+
+  async function repricePricerFromServer({ valPrice = prValPriceOverride } = {}) {
+    if (!prSymbol || prChains.size === 0) return;
+    const targetSym = prSymbol;
+    const expiriesPayload = [];
+    for (const [exp, chain] of prChains.entries()) {
+      expiriesPayload.push({
+        expiry: exp,
+        strikes: (chain.strikes || []).map(s => s.strike)
+      });
+    }
+    try {
+      const res = await fetch(`/api/theo/reprice/${encodeURIComponent(targetSym)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          valPrice: Number.isFinite(valPrice) && valPrice > 0 ? valPrice : null,
+          expiries: expiriesPayload
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok || targetSym !== prSymbol) return;
+      for (const [exp, out] of Object.entries(json.results || {})) {
+        if (out.surface) prSurfaces.set(exp, out.surface);
+        const chain = prChains.get(exp);
+        if (chain && out.priced) {
+          for (const row of (chain.strikes || [])) {
+            const upd = out.priced[row.strike];
+            if (!upd) continue;
+            if (row.call && upd.call) Object.assign(row.call, upd.call);
+            if (row.put && upd.put) Object.assign(row.put, upd.put);
+          }
+        }
+      }
+      renderPricerAll();
+    } catch (err) {
+      console.warn('Pricer reprice failed:', err.message);
+    }
+  }
+
+  function schedulePricerLiveReprice() {
+    if (prRepriceTimer) return;
+    prRepriceTimer = setTimeout(() => {
+      prRepriceTimer = null;
+      if (activeView === 'pricer' && prSymbol && prChains.size > 0) {
+        repricePricerFromServer();
+      }
+    }, 350);
+  }
+
+  // --- Expiration Parameters Modal (Actant Exp) ---
+  function openPrExpModal() {
+    if (!prSymbol || prSurfaces.size === 0) {
+      showToast('Load a symbol in PRICER first to inspect Expiration Parameters');
+      return;
+    }
+    if (els.prExpModalTitle) els.prExpModalTitle.textContent = `Expiration Parameters — ${prSymbol}`;
+    const valPr = getPrValPrice();
+    if (els.prExpModalSub) els.prExpModalSub.textContent = valPr ? `ValPr ${valPr.toFixed(2)}` : '';
+
+    const loadedExps = prExpiries.map(e => e.expiry).filter(exp => prSurfaces.has(exp));
+    els.prExpParamsTbody.innerHTML = loadedExps.map(exp => {
+      const s = prSurfaces.get(exp);
+      const p = s.modelParams || {};
+      const lbl = fmtActantExpCode(exp);
+      const pinMark = s.manualPinned ? ' *' : '';
+      return `
+        <tr data-pr-param-exp="${escHtml(exp)}">
+          <td class="pr-rk-left"><b>${escHtml(lbl)}${pinMark}</b> <span style="color:var(--text-muted);font-size:10px;">${escHtml(exp)}</span></td>
+          <td>${Number(s.effDays || 0).toFixed(1)}d</td>
+          <td><input class="pr-param-inp" data-k="atmVolPct" type="number" step="0.1" value="${(Number(p.atmVol || 0.3) * 100).toFixed(2)}" /></td>
+          <td>${Number(s.effectiveForward || 0).toFixed(2)}</td>
+          <td><input class="pr-param-inp" data-k="dnSkew" type="number" step="0.005" value="${Number(p.dnSkew || 0).toFixed(4)}" /></td>
+          <td><input class="pr-param-inp" data-k="upSkew" type="number" step="0.005" value="${Number(p.upSkew || 0).toFixed(4)}" /></td>
+          <td><input class="pr-param-inp" data-k="dnCurv" type="number" step="0.002" value="${Number(p.dnCurv || 0).toFixed(4)}" /></td>
+          <td><input class="pr-param-inp" data-k="upCurv" type="number" step="0.002" value="${Number(p.upCurv || 0).toFixed(4)}" /></td>
+          <td><input class="pr-param-inp" data-k="dnCutoff" type="number" step="0.1" value="${Number(p.dnCutoff || -2).toFixed(2)}" /></td>
+          <td><input class="pr-param-inp" data-k="upCutoff" type="number" step="0.1" value="${Number(p.upCutoff || 2).toFixed(2)}" /></td>
+          <td><input class="pr-param-inp" data-k="dnCap" type="number" step="0.05" value="${Number(p.dnCap || 0.45).toFixed(2)}" /></td>
+          <td><input class="pr-param-inp" data-k="upCap" type="number" step="0.05" value="${Number(p.upCap || 0.40).toFixed(2)}" /></td>
+          <td><input class="pr-param-inp" data-k="spotVolBeta" type="number" step="0.05" min="0" max="1" value="${Number(p.spotVolBeta ?? 0.5).toFixed(2)}" /></td>
+          <td>${s.manualPinned ? 'PIN' : `${s.confidencePct ?? 0}%`}</td>
+          <td>${s.isHtb ? `${Number(s.borrowRatePct || 0).toFixed(1)}%` : '—'}</td>
+        </tr>
+      `;
+    }).join('');
+    els.modalPrExp?.classList.remove('hidden');
+  }
+
+  async function applyPrExpParams(closeAfter = false) {
+    if (!prSymbol || !els.prExpParamsTbody) return;
+    const rows = Array.from(els.prExpParamsTbody.querySelectorAll('tr[data-pr-param-exp]'));
+    const expiries = [];
+    for (const tr of rows) {
+      const exp = tr.dataset.prParamExp;
+      const params = {};
+      tr.querySelectorAll('input[data-k]').forEach(inp => {
+        const val = Number(inp.value);
+        if (Number.isFinite(val)) params[inp.dataset.k] = val;
+      });
+      expiries.push({ expiry: exp, params });
+    }
+    try {
+      const res = await fetch(`/api/theo/params/${encodeURIComponent(prSymbol)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expiries })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to apply parameters');
+      for (const [exp, surf] of Object.entries(json.surfaces || {})) {
+        prSurfaces.set(exp, surf);
+      }
+      await repricePricerFromServer();
+      showToast(`Applied skew parameters for ${prSymbol}`);
+      if (closeAfter) els.modalPrExp?.classList.add('hidden');
+      else openPrExpModal();
+    } catch (err) {
+      showToast(err.message || 'Could not apply parameters');
+    }
+  }
+
+  async function resetPrExpParams() {
+    if (!prSymbol) return;
+    try {
+      const res = await fetch(`/api/theo/reset/${encodeURIComponent(prSymbol)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        for (const [exp, surf] of Object.entries(json.surfaces || {})) {
+          prSurfaces.set(exp, surf);
+        }
+        await repricePricerFromServer();
+        openPrExpModal();
+        showToast(`Reset ${prSymbol} parameters to live Market+Model blend`);
+      }
+    } catch {
+      showToast('Failed to reset parameters');
+    }
+  }
+
+  // --- Interest Rate Curve Modal (IR) ---
+  async function openPrIrModal() {
+    try {
+      const res = await fetch('/api/theo/rates');
+      const json = await res.json();
+      const curve = json?.rateCurve;
+      if (!curve || !Array.isArray(curve.points)) throw new Error('No rate curve available');
+      if (els.prIrMeta) els.prIrMeta.textContent = `${curve.source || 'curve'} · ${curve.asOf || ''}`;
+      els.prIrTbody.innerHTML = curve.points.map(pt => `
+        <tr data-tenor-yrs="${pt.tenorYears}" data-tenor-lbl="${escHtml(pt.label)}">
+          <td class="pr-rk-left"><b>${escHtml(pt.label)}</b></td>
+          <td style="color:var(--text-muted);">${Number(pt.tenorYears).toFixed(3)}</td>
+          <td><input class="pr-param-inp" type="number" step="0.05" value="${(Number(pt.rate) * 100).toFixed(3)}" /></td>
+        </tr>
+      `).join('');
+      els.modalPrIr?.classList.remove('hidden');
+    } catch (err) {
+      showToast(err.message || 'Failed to load interest rates');
+    }
+  }
+
+  async function savePrIrRates() {
+    if (!els.prIrTbody) return;
+    const points = Array.from(els.prIrTbody.querySelectorAll('tr[data-tenor-yrs]')).map(tr => ({
+      tenorYears: Number(tr.dataset.tenorYrs),
+      label: tr.dataset.tenorLbl,
+      rate: Number(tr.querySelector('input')?.value || 0) / 100
+    })).filter(p => Number.isFinite(p.tenorYears) && Number.isFinite(p.rate));
+    try {
+      const res = await fetch('/api/theo/rates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ asOf: new Date().toISOString().slice(0, 10), source: 'manual', points })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to save rates');
+      els.modalPrIr?.classList.add('hidden');
+      await repricePricerFromServer();
+      showToast('Updated interest rate curve r(T) & repriced');
+    } catch (err) {
+      showToast(err.message || 'Failed to save rates');
+    }
+  }
+
+  // --- Discrete Dividends Modal (DIV) ---
+  function buildPrDivRowHtml(exDate = '', amount = '', projected = false) {
+    return `
+      <tr>
+        <td class="pr-rk-left"><input class="pr-param-inp pr-div-date-inp" data-div="date" type="date" value="${escHtml(exDate)}" /></td>
+        <td><input class="pr-param-inp" data-div="amt" type="number" step="0.01" min="0" value="${amount !== '' ? Number(amount).toFixed(3) : ''}" placeholder="0.25" /></td>
+        <td style="color:var(--text-muted);font-size:10px;">${projected ? 'Projected' : 'Manual/Conf'}</td>
+        <td><button type="button" class="btn-xs" data-div-del="1" title="Remove dividend">✕</button></td>
+      </tr>
+    `;
+  }
+
+  async function openPrDivModal() {
+    if (!prSymbol) {
+      showToast('Load a symbol in PRICER first');
+      return;
+    }
+    if (els.prDivTitle) els.prDivTitle.textContent = `Discrete Dividends — ${prSymbol}`;
+    try {
+      const res = await fetch(`/api/theo/dividends/${encodeURIComponent(prSymbol)}`);
+      const json = await res.json();
+      const divs = Array.isArray(json?.dividends) ? json.dividends : [];
+      els.prDivTbody.innerHTML = divs.length > 0
+        ? divs.map(d => buildPrDivRowHtml(d.exDate, d.amount, d.projected)).join('')
+        : buildPrDivRowHtml('', '', false);
+      els.modalPrDiv?.classList.remove('hidden');
+    } catch {
+      showToast('Failed to load dividends');
+    }
+  }
+
+  async function savePrDividends() {
+    if (!prSymbol || !els.prDivTbody) return;
+    const dividends = Array.from(els.prDivTbody.querySelectorAll('tr')).map(tr => ({
+      exDate: String(tr.querySelector('input[data-div="date"]')?.value || '').trim(),
+      amount: Number(tr.querySelector('input[data-div="amt"]')?.value || 0)
+    })).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d.exDate) && Number.isFinite(d.amount) && d.amount > 0);
+    try {
+      const res = await fetch(`/api/theo/dividends/${encodeURIComponent(prSymbol)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dividends })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to save dividends');
+      els.modalPrDiv?.classList.add('hidden');
+      await repricePricerFromServer();
+      showToast(`Updated ${dividends.length} dividend${dividends.length === 1 ? '' : 's'} for ${prSymbol} & repriced`);
+    } catch (err) {
+      showToast(err.message || 'Failed to save dividends');
+    }
+  }
+
+  // --- PRICER Event Listeners ---
+  if (els.prSymForm) {
+    els.prSymForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const sym = sanitizeSymbol(els.prSymInput?.value || '');
+      if (!sym) return;
+      loadPricerSymbol(sym);
+      if (els.prSymInput) {
+        els.prSymInput.value = '';
+        els.prSymInput.blur();
+      }
+    });
+  }
+
+  if (els.btnPrRefresh) {
+    els.btnPrRefresh.addEventListener('click', () => {
+      if (!prSymbol) return;
+      loadPricerSymbol(prSymbol, { forceRefresh: true });
+    });
+  }
+
+  if (els.prStrikesSelect) {
+    els.prStrikesSelect.addEventListener('change', () => renderPricerTable());
+  }
+
+  if (els.btnPrSkew) {
+    els.btnPrSkew.addEventListener('click', () => {
+      prSkewOpen = !prSkewOpen;
+      els.btnPrSkew.classList.toggle('active', prSkewOpen);
+      els.prSkewDrawer?.classList.toggle('hidden', !prSkewOpen);
+      if (prSkewOpen) requestAnimationFrame(renderPricerSkewDrawer);
+    });
+  }
+
+  if (els.prSkewExpSelect) {
+    els.prSkewExpSelect.addEventListener('change', () => {
+      prSkewExp = els.prSkewExpSelect.value;
+      renderPricerSkewDrawer();
+    });
+  }
+
+  if (els.prSkewCanvasWrap && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      if (prSkewOpen && activeView === 'pricer') renderPricerSkewDrawer();
+    }).observe(els.prSkewCanvasWrap);
+  }
+
+  // Editable ValPr in top underlying bar
+  if (els.prUlValpr) {
+    const commitValPr = () => {
+      const raw = String(els.prUlValpr.value || '').trim();
+      if (!raw) {
+        prValPriceOverride = null;
+        els.prUlValpr.classList.remove('is-overridden');
+        repricePricerFromServer({ valPrice: null });
+        showToast('Resumed live ValPr');
+        return;
+      }
+      const num = Number(raw);
+      if (Number.isFinite(num) && num > 0) {
+        prValPriceOverride = num;
+        els.prUlValpr.classList.add('is-overridden');
+        repricePricerFromServer({ valPrice: num });
+      } else {
+        renderPricerUnderlyingBar();
+      }
+    };
+    els.prUlValpr.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commitValPr(); els.prUlValpr.blur(); }
+      if (e.key === 'Escape') { renderPricerUnderlyingBar(); els.prUlValpr.blur(); }
+    });
+    els.prUlValpr.addEventListener('blur', commitValPr);
+  }
+
+  // Editable Underlying Pos in top bar
+  if (els.prUlPos) {
+    const commitUlPos = () => {
+      if (!prSymbol) return;
+      const n = Math.round(Number(els.prUlPos.value) || 0);
+      setPrUlPos(prSymbol, n, getPrValPrice() || 0);
+      els.prUlPos.value = String(n);
+      renderPricerRiskMatrix();
+    };
+    els.prUlPos.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commitUlPos(); els.prUlPos.blur(); }
+    });
+    els.prUlPos.addEventListener('blur', commitUlPos);
+  }
+
+  // Inline click-to-edit on AbsA (Lean) and Pos cells in main PRICER table
+  if (els.prTbody) {
+    els.prTbody.addEventListener('click', (e) => {
+      const td = e.target.closest('td[data-pr-edit]');
+      if (!td || td.querySelector('input')) return;
+      const kind = td.dataset.prEdit; // 'lean' | 'pos'
+      const exp = td.dataset.exp;
+      const side = td.dataset.side;
+      const strike = Number(td.dataset.strike);
+      const refPx = Number(td.dataset.ref || 0);
+      const curVal = kind === 'lean'
+        ? getPrLean(prSymbol, exp, side, strike)
+        : getPrLegPos(prSymbol, exp, side, strike);
+
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'pr-inline-inp';
+      inp.value = curVal !== 0 ? String(curVal) : '';
+      inp.placeholder = kind === 'lean' ? '0.00' : '0';
+      td.textContent = '';
+      td.appendChild(inp);
+      inp.focus();
+      inp.select();
+
+      let done = false;
+      const finish = (commit) => {
+        if (done) return;
+        done = true;
+        if (commit) {
+          const parsed = Number(String(inp.value || '').trim());
+          if (kind === 'lean') {
+            setPrLean(prSymbol, exp, side, strike, Number.isFinite(parsed) ? parsed : 0);
+          } else {
+            setPrLegPos(prSymbol, exp, side, strike, Number.isFinite(parsed) ? parsed : 0, refPx);
+          }
+        }
+        renderPricerTable();
+        renderPricerRiskMatrix();
+      };
+
+      inp.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+      });
+      inp.addEventListener('blur', () => finish(true));
+    });
+  }
+
+  // Collapsible Risk Matrix toggles & clear buttons
+  function setPrRiskCollapsed(collapsed) {
+    prRiskCollapsed = Boolean(collapsed);
+    els.prRiskPanel?.classList.toggle('collapsed', prRiskCollapsed);
+    if (els.prRiskChevron) els.prRiskChevron.textContent = prRiskCollapsed ? '▶' : '▼';
+    els.btnPrRiskToggle?.classList.toggle('active', !prRiskCollapsed);
+  }
+  if (els.prRiskHead) {
+    els.prRiskHead.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      setPrRiskCollapsed(!prRiskCollapsed);
+    });
+  }
+  if (els.btnPrRiskToggle) {
+    els.btnPrRiskToggle.addEventListener('click', () => setPrRiskCollapsed(!prRiskCollapsed));
+  }
+  if (els.btnPrClearPos) {
+    els.btnPrClearPos.addEventListener('click', () => {
+      if (!prSymbol) return;
+      delete prPosStore[prSymbol];
+      saveJsonStore(PR_POS_STORAGE_KEY, prPosStore);
+      renderPricerAll();
+      showToast(`Cleared positions for ${prSymbol}`);
+    });
+  }
+  if (els.btnPrClearLeans) {
+    els.btnPrClearLeans.addEventListener('click', () => {
+      if (!prSymbol) return;
+      const pfx = `${prSymbol}:`;
+      for (const k of Object.keys(prLeansStore)) {
+        if (k.startsWith(pfx)) delete prLeansStore[k];
+      }
+      saveJsonStore(PR_LEANS_STORAGE_KEY, prLeansStore);
+      renderPricerAll();
+      showToast(`Cleared $/¢ leans for ${prSymbol}`);
+    });
+  }
+
+  // Bottom Expiration Jump Bar
+  if (els.prExpButtons) {
+    els.prExpButtons.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-pr-exp-btn]');
+      if (!btn) return;
+      const target = btn.dataset.prExpBtn;
+      prActiveExp = target;
+      renderPricerBottomBar();
+      renderPricerUnderlyingBar();
+      if (target === 'ALL') {
+        if (els.prScroll) els.prScroll.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (!prChains.has(target)) {
+        await loadPricerExpiry(target);
+      }
+      prSkewExp = target;
+      if (prSkewOpen) renderPricerSkewDrawer();
+      const anchor = els.prTbody?.querySelector(`tr[data-pr-exp-anchor="${CSS.escape(target)}"]`);
+      if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  // Bottom Watchlist Quick-Switch Ticker Strip
+  if (els.prTickerStrip) {
+    els.prTickerStrip.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-pr-tk]');
+      if (!btn) return;
+      const sym = sanitizeSymbol(btn.dataset.prTk);
+      if (sym) loadPricerSymbol(sym);
+    });
+  }
+
+  // Exp / IR / DIV Modal Triggers & Actions
+  if (els.btnPrExpParams) els.btnPrExpParams.addEventListener('click', openPrExpModal);
+  if (els.btnPrExpApply) els.btnPrExpApply.addEventListener('click', () => applyPrExpParams(false));
+  if (els.btnPrExpOk) els.btnPrExpOk.addEventListener('click', () => applyPrExpParams(true));
+  if (els.btnPrExpReset) els.btnPrExpReset.addEventListener('click', resetPrExpParams);
+
+  if (els.btnPrIr) els.btnPrIr.addEventListener('click', openPrIrModal);
+  if (els.btnPrIrSave) els.btnPrIrSave.addEventListener('click', savePrIrRates);
+
+  if (els.btnPrDiv) els.btnPrDiv.addEventListener('click', openPrDivModal);
+  if (els.btnPrDivAdd) {
+    els.btnPrDivAdd.addEventListener('click', () => {
+      els.prDivTbody?.insertAdjacentHTML('beforeend', buildPrDivRowHtml('', '', false));
+    });
+  }
+  if (els.prDivTbody) {
+    els.prDivTbody.addEventListener('click', (e) => {
+      const del = e.target.closest('button[data-div-del]');
+      if (del) del.closest('tr')?.remove();
+    });
+  }
+  if (els.btnPrDivSave) els.btnPrDivSave.addEventListener('click', savePrDividends);
 
   // Boot
   const isMobileViewport = window.innerWidth <= 768;
