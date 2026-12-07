@@ -2,6 +2,16 @@
 
 All notable changes to **OptionsTicker** are documented in this file.
 
+## [2026-12-07] — Watchlist Alerts "All On" Fix & Real-Time Theo Blueprint
+
+### Added
+- **Real-Time Skew & Theo Engine Design Blueprint:** Saved the complete architecture doc in `docs/REALTIME_THEO_DESIGN.md` (smooth market-calibrated variance-time clock, explicit rates & discrete dividends + HTB detector, decoupled put/call tapered-wing skew, 5–10 fit market shape EWMA, 4-factor trade updater + Edge Sink, and dynamic Confidence blend) for upcoming feature-branch work.
+
+### Fixed
+- **Watchlist Alerts "All On" Toggle:** Turning **All On** in the header Watchlist Alerts dialog now automatically enables the rule checkbox and clears per-symbol disabled overrides on Save so every watchlist stock turns on together.
+
+---
+
 ## [2026-12-05] — Bold Bell Icons & Android Alert Notification Icons
 
 ### Added

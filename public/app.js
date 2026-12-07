@@ -9250,14 +9250,24 @@
     } catch {}
   }
 
+  let maMasterChanged = false;
+
   $('btn-dock-alerts')?.addEventListener('click', () => {
+    maMasterChanged = false;
     renderMoveAlertsModal();
     $('modal-move-alerts')?.classList.remove('hidden');
   });
 
   $('ma-master-toggle')?.addEventListener('change', (e) => {
+    maMasterChanged = true;
+    const isOn = e.target.checked === true;
     const lbl = $('ma-master-label');
-    if (lbl) lbl.textContent = e.target.checked ? 'All On' : 'All Off';
+    if (lbl) lbl.textContent = isOn ? 'All On' : 'All Off';
+    if (isOn) {
+      document.querySelectorAll('#ma-rules-list .ma-rule-enabled').forEach((chk) => {
+        chk.checked = true;
+      });
+    }
   });
 
   $('btn-ma-save')?.addEventListener('click', async () => {
@@ -9275,7 +9285,7 @@
     const existingCfg = getMoveAlertsConfig();
     const prevMaster = existingCfg.enabled === true;
     const nextOverrides = { ...(existingCfg.overrides || {}) };
-    if (masterEnabled !== prevMaster) {
+    if (maMasterChanged || masterEnabled !== prevMaster) {
       for (const [sym, ovr] of Object.entries(nextOverrides)) {
         if (!ovr) continue;
         const cleaned = { ...ovr, enabled: null };
@@ -9289,6 +9299,7 @@
     const pushSchedule = $('ma-push-schedule')?.value || 'extended';
     const moveAlerts = { enabled: masterEnabled, pushSchedule, items, overrides: nextOverrides };
     serverConfig.moveAlerts = moveAlerts;
+    maMasterChanged = false;
     updateDockBellState();
     $('modal-move-alerts')?.classList.add('hidden');
     await persistServerConfig({ moveAlerts }, true);
