@@ -99,8 +99,10 @@
     { key: 'lowPrice',  label: 'LOW',     group: 'Quotes & Liquidity', defaultOn: false },
     { key: 'avgPrice',  label: 'AVG PX',  group: 'Quotes & Liquidity', defaultOn: false },
     { key: 'spread',    label: 'SPREAD',  group: 'Quotes & Liquidity', defaultOn: false },
+    { key: 'theo',      label: 'THEO',    group: 'Quotes & Liquidity', defaultOn: false },
 
     { key: 'iv',       label: 'MIDIV',   group: 'IV & Greeks',        defaultOn: true  },
+    { key: 'theoIv',   label: 'LIVE IV', group: 'IV & Greeks',        defaultOn: false },
     { key: 'delta',    label: 'DELTA',   group: 'IV & Greeks',        defaultOn: true  },
     { key: 'gamma',    label: 'GAMMA',   group: 'IV & Greeks',        defaultOn: false },
     { key: 'theta',    label: 'THETA',   group: 'IV & Greeks',        defaultOn: false },
@@ -1098,6 +1100,17 @@
     optSymForm: $('opt-sym-form'),
     optSymInput: $('opt-sym-input'),
     optLoadingBadge: $('opt-loading-badge'),
+    btnOptSkewToggle: $('btn-opt-skew-toggle'),
+    optSkewPanel: $('opt-skew-panel'),
+    optSkewExpSelect: $('opt-skew-exp-select'),
+    btnOptSkewAxis: $('btn-opt-skew-axis'),
+    optSkewConfBadge: $('opt-skew-conf-badge'),
+    optSkewHtbBadge: $('opt-skew-htb-badge'),
+    optSkewMetrics: $('opt-skew-metrics'),
+    optSkewCanvasWrap: $('opt-skew-canvas-wrap'),
+    optSkewCanvas: $('opt-skew-canvas'),
+    optSkewTooltip: $('opt-skew-tooltip'),
+    optSkewEmpty: $('opt-skew-empty'),
     btnOptRefresh: $('btn-opt-refresh'),
     btnOptExport: $('btn-opt-export'),
     optSpotSym: $('opt-spot-sym'),
@@ -3543,8 +3556,10 @@
       case 'lowPrice':
       case 'avgPrice':
       case 'spread':
-        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) && (colKey === 'mid' || Number(v) > 0) ? Number(v).toFixed(2) : ''}</td>`;
+      case 'theo':
+        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) && (colKey === 'mid' || colKey === 'theo' || Number(v) > 0) ? Number(v).toFixed(2) : ''}</td>`;
       case 'iv':
+      case 'theoIv':
         return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v).toFixed(2) : ''}</td>`;
       case 'delta':
         return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) ? Math.abs(Number(v)).toFixed(2) : ''}</td>`;
@@ -3710,11 +3725,393 @@
     updateOptSpotBar();
   }
 
+  // --- Real-Time Skew Curve & Blended Theo Visualizer State ---
+  let optTheoSurfaces = new Map(); // expiry -> visualizer payload from server
+  let optSkewSelectedExpiry = '';
+  let optSkewAxisMode = 'strike';  // 'strike' | 'sigma'
+  let optSkewVisible = true;
+  let optSkewHoverClientX = null;
+  let optSkewRafPending = false;
+  let optSkewChartGeom = null;
+
+  function scheduleOptSkewRender() {
+    if (optSkewRafPending) return;
+    optSkewRafPending = true;
+    requestAnimationFrame(() => {
+      optSkewRafPending = false;
+      renderOptSkewVisualizer();
+    });
+  }
+
+  function syncOptSkewExpSelect() {
+    if (!els.optSkewExpSelect) return;
+    const loadedExps = Array.from(optTheoSurfaces.keys()).sort();
+    const allChoices = loadedExps.length > 0
+      ? loadedExps
+      : Array.from(optExpandedExpiries).sort();
+
+    if (allChoices.length === 0) {
+      optSkewSelectedExpiry = '';
+      els.optSkewExpSelect.innerHTML = '<option value="">No expiry</option>';
+      return;
+    }
+    if (!optSkewSelectedExpiry || !allChoices.includes(optSkewSelectedExpiry)) {
+      optSkewSelectedExpiry = allChoices[0];
+    }
+    els.optSkewExpSelect.innerHTML = allChoices.map(exp => {
+      const expObj = optExpiries.find(e => e.expiry === exp);
+      const dteTxt = expObj ? ` (${expObj.dte}d)` : '';
+      const lbl = `${fmtOptExpLabel(exp, { uppercase: true, alwaysYear: true })}${dteTxt}`;
+      const sel = exp === optSkewSelectedExpiry ? ' selected' : '';
+      return `<option value="${escHtml(exp)}"${sel}>${escHtml(lbl)}</option>`;
+    }).join('');
+  }
+
+  function updateOptSkewBadgesAndMetrics(surf) {
+    if (els.optSkewConfBadge) {
+      if (!surf) {
+        els.optSkewConfBadge.textContent = 'Conf —';
+        els.optSkewConfBadge.className = 'opt-skew-badge opt-skew-conf';
+        els.optSkewConfBadge.title = 'Dynamic Confidence Blend (c): waiting for anchored chain snapshot';
+      } else {
+        const pct = Number(surf.confidencePct || 0);
+        const cls = pct >= 60 ? 'conf-high' : pct >= 30 ? 'conf-med' : '';
+        els.optSkewConfBadge.textContent = `Conf ${pct}%`;
+        els.optSkewConfBadge.className = `opt-skew-badge opt-skew-conf ${cls}`.trim();
+        const b = surf.confidenceBreakdown || {};
+        els.optSkewConfBadge.title = [
+          `Dynamic Confidence Blend (c): ${pct}% (ATM ${surf.confidenceAtmPct ?? pct}% · Wing ${surf.confidenceWingPct ?? pct}%)`,
+          `• Staleness: +${Math.round((b.staleness || 0) * 100)}%`,
+          `• Spot Move: +${Math.round((b.spotMove || 0) * 100)}%`,
+          `• Live Flow: +${Math.round((b.flowSignal || 0) * 100)}%`,
+          `• Book Noise: +${Math.round((b.bookNoise || 0) * 100)}%`,
+          `• Tight Anchor Pull: -${Math.round((b.freshPull || 0) * 100)}%`,
+          `• Book Stability: ${Math.round((surf.bookStability || 0) * 100)}% (${surf.fitCount || 0} fits)`
+        ].join('\n');
+      }
+    }
+
+    if (els.optSkewHtbBadge) {
+      if (surf && surf.isHtb) {
+        els.optSkewHtbBadge.classList.remove('hidden');
+        els.optSkewHtbBadge.textContent = `HTB · ${Number(surf.borrowRatePct || 0).toFixed(1)}%`;
+        els.optSkewHtbBadge.title = `Hard-To-Borrow detected across ${surf.htbPairsUsed || 0} tight parity pairs (F_struct ${surf.fStruct?.toFixed(2)} vs F_imp ${surf.fImplied?.toFixed(2)} · Borrow ${Number(surf.borrowRatePct || 0).toFixed(2)}%/yr)`;
+      } else {
+        els.optSkewHtbBadge.classList.add('hidden');
+      }
+    }
+
+    if (els.optSkewMetrics) {
+      if (!surf) {
+        els.optSkewMetrics.innerHTML = '';
+      } else {
+        const atmMod = surf.modelParams ? (surf.modelParams.atmVol * 100).toFixed(2) : '—';
+        const dnS = surf.modelParams ? (surf.modelParams.dnSkew * 100).toFixed(1) : '—';
+        const upS = surf.modelParams ? (surf.modelParams.upSkew * 100).toFixed(1) : '—';
+        const fwdStr = surf.effectiveForward ? surf.effectiveForward.toFixed(2) : '—';
+        const tStr = Number.isFinite(surf.effDays) ? `${surf.effDays.toFixed(1)}d` : '—';
+        const rStr = Number.isFinite(surf.ratePct) ? `${surf.ratePct.toFixed(2)}%` : '—';
+        const r2Str = surf.fitR2 !== null && surf.fitR2 !== undefined ? `R² ${Number(surf.fitR2).toFixed(2)}` : '';
+        const divTag = surf.pvDividends > 0 ? `<span>DIV <b>$${Number(surf.pvDividends).toFixed(2)}</b></span>` : '';
+        els.optSkewMetrics.innerHTML = `
+          <span>ATM <b>${atmMod}%</b></span>
+          <span>F <b>${fwdStr}</b></span>
+          <span>T<sub>eff</sub> <b>${tStr}</b></span>
+          <span>r <b>${rStr}</b></span>
+          ${divTag}
+          <span>Skew <b>${dnS} / ${upS}</b></span>
+          <span>Fits <b>${surf.fitCount || 0}</b>${r2Str ? ` (${r2Str})` : ''}</span>
+        `;
+      }
+    }
+  }
+
+  function renderOptSkewVisualizer() {
+    if (!els.optSkewPanel || !optSkewVisible) return;
+    syncOptSkewExpSelect();
+
+    const surf = optSkewSelectedExpiry ? optTheoSurfaces.get(optSkewSelectedExpiry) : null;
+    updateOptSkewBadgesAndMetrics(surf);
+
+    const canvas = els.optSkewCanvas;
+    const wrap = els.optSkewCanvasWrap;
+    if (!canvas || !wrap) return;
+
+    if (!surf || !Array.isArray(surf.curve) || surf.curve.length < 2) {
+      if (els.optSkewEmpty) els.optSkewEmpty.classList.remove('hidden');
+      if (els.optSkewTooltip) els.optSkewTooltip.classList.add('hidden');
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      optSkewChartGeom = null;
+      return;
+    }
+    if (els.optSkewEmpty) els.optSkewEmpty.classList.add('hidden');
+
+    const rect = wrap.getBoundingClientRect();
+    const cssW = Math.max(240, Math.floor(rect.width));
+    const cssH = Math.max(150, Math.floor(rect.height));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const pad = { top: 14, right: 16, bottom: 26, left: 46 };
+    const plotW = Math.max(40, cssW - pad.left - pad.right);
+    const plotH = Math.max(40, cssH - pad.top - pad.bottom);
+
+    const curve = surf.curve;
+    const isSigma = optSkewAxisMode === 'sigma';
+    const xValOf = (pt) => (isSigma ? pt.x : pt.strike);
+
+    let xMin = Infinity;
+    let xMax = -Infinity;
+    let yMin = Infinity;
+    let yMax = -Infinity;
+    for (const pt of curve) {
+      const xv = xValOf(pt);
+      if (xv < xMin) xMin = xv;
+      if (xv > xMax) xMax = xv;
+      for (const yv of [pt.marketIv, pt.modelIv, pt.blendedIv]) {
+        if (Number.isFinite(yv)) {
+          if (yv < yMin) yMin = yv;
+          if (yv > yMax) yMax = yv;
+        }
+      }
+    }
+    for (const mp of (surf.marketPoints || [])) {
+      const xv = isSigma ? mp.x : mp.strike;
+      if (xv >= xMin && xv <= xMax) {
+        if (Number.isFinite(mp.iv)) {
+          if (mp.iv < yMin) yMin = mp.iv;
+          if (mp.iv > yMax) yMax = mp.iv;
+        }
+      }
+    }
+    if (!Number.isFinite(yMin) || !Number.isFinite(yMax) || yMax <= yMin) {
+      yMin = 10;
+      yMax = 50;
+    }
+    const ySpan = Math.max(3, yMax - yMin);
+    yMin = Math.max(0, yMin - ySpan * 0.14);
+    yMax = yMax + ySpan * 0.16;
+    if (xMax <= xMin) { xMin -= 1; xMax += 1; }
+
+    const toPxX = (xv) => pad.left + ((xv - xMin) / (xMax - xMin)) * plotW;
+    const toPxY = (yv) => pad.top + (1 - (yv - yMin) / (yMax - yMin)) * plotH;
+
+    optSkewChartGeom = { pad, plotW, plotH, xMin, xMax, yMin, yMax, isSigma, surf, toPxX, toPxY };
+
+    // 1. Subtle horizontal & vertical gridlines
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+    ctx.lineWidth = 1;
+    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = '#7c8899';
+
+    const yTicks = 4;
+    for (let i = 0; i <= yTicks; i++) {
+      const frac = i / yTicks;
+      const yv = yMin + (yMax - yMin) * (1 - frac);
+      const py = pad.top + plotH * frac;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, py);
+      ctx.lineTo(pad.left + plotW, py);
+      ctx.stroke();
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${yv.toFixed(1)}%`, pad.left - 6, py);
+    }
+
+    const xTicks = Math.min(8, Math.max(4, Math.floor(plotW / 85)));
+    for (let i = 0; i <= xTicks; i++) {
+      const frac = i / xTicks;
+      const xv = xMin + (xMax - xMin) * frac;
+      const px = pad.left + plotW * frac;
+      ctx.beginPath();
+      ctx.moveTo(px, pad.top);
+      ctx.lineTo(px, pad.top + plotH);
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const lbl = isSigma ? `${xv >= 0 ? '+' : ''}${xv.toFixed(1)}σ` : (xv >= 100 ? xv.toFixed(0) : xv.toFixed(1));
+      ctx.fillText(lbl, px, pad.top + plotH + 6);
+    }
+
+    // 2. Vertical ATM / Forward reference line
+    const fwdX = isSigma ? 0 : (surf.effectiveForward || surf.spot);
+    if (Number.isFinite(fwdX) && fwdX >= xMin && fwdX <= xMax) {
+      const fx = toPxX(fwdX);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(fx, pad.top);
+      ctx.lineTo(fx, pad.top + plotH);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.85)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(isSigma ? 'ATM (0σ)' : `F ${Number(surf.effectiveForward || surf.spot).toFixed(2)}`, Math.min(fx + 4, pad.left + plotW - 64), pad.top + 2);
+      ctx.restore();
+    }
+
+    // 3. Market quote Bid/Ask IV vertical whiskers & Mid IV dots
+    for (const mp of (surf.marketPoints || [])) {
+      const xv = isSigma ? mp.x : mp.strike;
+      if (xv < xMin || xv > xMax) continue;
+      const px = toPxX(xv);
+      if (Number.isFinite(mp.bidIv) && Number.isFinite(mp.askIv)) {
+        const yBid = toPxY(Math.max(yMin, Math.min(yMax, mp.bidIv)));
+        const yAsk = toPxY(Math.max(yMin, Math.min(yMax, mp.askIv)));
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(px, yBid);
+        ctx.lineTo(px, yAsk);
+        ctx.stroke();
+      }
+      if (Number.isFinite(mp.iv)) {
+        const py = toPxY(mp.iv);
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.72)';
+        ctx.beginPath();
+        ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const strokeSeries = (key, color, dash, width) => {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      let started = false;
+      for (const pt of curve) {
+        const yv = pt[key];
+        if (!Number.isFinite(yv)) continue;
+        const px = toPxX(xValOf(pt));
+        const py = toPxY(yv);
+        if (!started) { ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // 4. Three Core Skew Curves:
+    //    - Market Fit (dotted cyan)
+    //    - Our Model (dashed amber)
+    //    - Blended Live Theo (solid bright emerald)
+    strokeSeries('marketIv', '#38bdf8', [2, 4], 1.8);
+    strokeSeries('modelIv', '#f59e0b', [7, 4], 1.8);
+    strokeSeries('blendedIv', '#10b981', [], 2.4);
+
+    // 5. Recent clean option trades overlaid as live markers
+    for (const tr of (surf.recentTrades || [])) {
+      const xv = isSigma ? tr.x : tr.strike;
+      if (!Number.isFinite(xv) || xv < xMin || xv > xMax || !Number.isFinite(tr.iv)) continue;
+      if (tr.iv < yMin || tr.iv > yMax) continue;
+      const px = toPxX(xv);
+      const py = toPxY(tr.iv);
+      const isRich = Number(tr.edgeDollar) >= 0;
+      ctx.fillStyle = isRich ? '#34d399' : '#f87171';
+      ctx.strokeStyle = '#0b0e13';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(px, py, tr.isSweep ? 4.2 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 6. Interactive hover crosshair & tooltip
+    if (optSkewHoverClientX !== null) {
+      const relX = optSkewHoverClientX - rect.left;
+      if (relX >= pad.left && relX <= pad.left + plotW) {
+        let bestPt = curve[0];
+        let bestDist = Infinity;
+        for (const pt of curve) {
+          const d = Math.abs(toPxX(xValOf(pt)) - relX);
+          if (d < bestDist) {
+            bestDist = d;
+            bestPt = pt;
+          }
+        }
+        if (bestPt) {
+          const hx = toPxX(xValOf(bestPt));
+          ctx.save();
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+          ctx.setLineDash([2, 2]);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(hx, pad.top);
+          ctx.lineTo(hx, pad.top + plotH);
+          ctx.stroke();
+          ctx.restore();
+
+          // Highlight points on each curve
+          const drawDot = (yv, color) => {
+            if (!Number.isFinite(yv)) return;
+            ctx.fillStyle = color;
+            ctx.strokeStyle = '#0b0e13';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(hx, toPxY(yv), 3.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          };
+          drawDot(bestPt.marketIv, '#38bdf8');
+          drawDot(bestPt.modelIv, '#f59e0b');
+          drawDot(bestPt.blendedIv, '#10b981');
+
+          // Nearest market quote mid
+          let nearestMp = null;
+          let mpDist = Infinity;
+          for (const mp of (surf.marketPoints || [])) {
+            const d = Math.abs(mp.strike - bestPt.strike);
+            if (d < mpDist) { mpDist = d; nearestMp = mp; }
+          }
+          const showMp = nearestMp && mpDist <= Math.max(1.5, (surf.spot || 100) * 0.015);
+
+          if (els.optSkewTooltip) {
+            els.optSkewTooltip.classList.remove('hidden');
+            els.optSkewTooltip.innerHTML = `
+              <div class="opt-skew-tt-head">
+                <span>K ${bestPt.strike.toFixed(2)} (${bestPt.otmSide})</span>
+                <span>${bestPt.x >= 0 ? '+' : ''}${bestPt.x.toFixed(2)}σ</span>
+              </div>
+              <div class="opt-skew-tt-row"><span class="k">Blended Live IV</span><span class="v-blend">${bestPt.blendedIv.toFixed(2)}%</span></div>
+              <div class="opt-skew-tt-row"><span class="k">Our Model IV</span><span class="v-mod">${bestPt.modelIv.toFixed(2)}%</span></div>
+              <div class="opt-skew-tt-row"><span class="k">Market Fit IV</span><span class="v-mkt">${bestPt.marketIv.toFixed(2)}%</span></div>
+              <div class="opt-skew-tt-row"><span class="k">Blended Theo (${bestPt.otmSide})</span><span class="v-theo">$${bestPt.theoPrice.toFixed(2)}</span></div>
+              ${showMp ? `<div class="opt-skew-tt-row"><span class="k">Mkt Mid (${nearestMp.strike})</span><span>${nearestMp.iv.toFixed(2)}% · $${nearestMp.mid.toFixed(2)}</span></div>` : ''}
+            `;
+            const flipLeft = hx > cssW * 0.62;
+            els.optSkewTooltip.style.left = flipLeft ? `${Math.max(8, hx - 196)}px` : `${Math.min(cssW - 190, hx + 12)}px`;
+          }
+        }
+      } else if (els.optSkewTooltip) {
+        els.optSkewTooltip.classList.add('hidden');
+      }
+    } else if (els.optSkewTooltip) {
+      els.optSkewTooltip.classList.add('hidden');
+    }
+  }
+
   async function loadExpiryChain(expiry, { forceRefresh = false } = {}) {
     if (!optChainSymbol || !expiry) return;
     const targetSym = optChainSymbol;
     if (!forceRefresh && optLoadedChains.has(expiry)) {
+      if (optTheoSurfaces.has(expiry)) {
+        optSkewSelectedExpiry = expiry;
+      }
       renderOptTableBody();
+      scheduleOptSkewRender();
       return;
     }
     optLoadingExpiries.add(expiry);
@@ -3727,6 +4124,12 @@
       if (targetSym !== optChainSymbol) return;
       if (res.ok && json.ok) {
         optLoadedChains.set(expiry, json);
+        if (json.theoSurface) {
+          optTheoSurfaces.set(expiry, json.theoSurface);
+          if (!optSkewSelectedExpiry || optSkewSelectedExpiry === expiry || !optTheoSurfaces.has(optSkewSelectedExpiry)) {
+            optSkewSelectedExpiry = expiry;
+          }
+        }
         if (Number.isFinite(Number(json.spot))) {
           livePrices[targetSym] = Number(json.spot);
         }
@@ -3737,6 +4140,7 @@
       optLoadingExpiries.delete(expiry);
       if (targetSym === optChainSymbol) {
         renderOptTableBody();
+        scheduleOptSkewRender();
       }
     }
   }
@@ -3746,9 +4150,11 @@
     if (optExpandedExpiries.has(expiry)) {
       optExpandedExpiries.delete(expiry);
       renderOptTableBody();
+      scheduleOptSkewRender();
       return;
     }
     optExpandedExpiries.add(expiry);
+    optSkewSelectedExpiry = expiry;
     await loadExpiryChain(expiry);
     if (scrollIntoView) {
       const row = els.optTbody?.querySelector(`tr.opt-exp-row[data-opt-exp="${CSS.escape(expiry)}"]`);
@@ -3767,6 +4173,9 @@
       optExpandedExpiries.clear();
       optLoadedChains.clear();
       optLoadingExpiries.clear();
+      optTheoSurfaces.clear();
+      optSkewSelectedExpiry = '';
+      scheduleOptSkewRender();
     }
     if (els.optLoadingBadge) els.optLoadingBadge.classList.remove('hidden');
     renderOptTableHeader();
@@ -3794,6 +4203,7 @@
         // Automatically open the nearest expiration like LiveVol
         const firstExp = optExpiries[0].expiry;
         optExpandedExpiries.add(firstExp);
+        optSkewSelectedExpiry = firstExp;
         renderOptTableBody();
         await loadExpiryChain(firstExp, { forceRefresh });
       } else if (forceRefresh && optExpandedExpiries.size > 0) {
@@ -3804,6 +4214,7 @@
         }
       } else {
         renderOptTableBody();
+        scheduleOptSkewRender();
       }
     } catch (err) {
       if (seq !== optReqSeq) return;
@@ -4536,6 +4947,15 @@
           if (msg.prevCloses) Object.assign(prevCloses, msg.prevCloses);
           Object.assign(livePrices, msg.prices || {});
           scheduleDockLiveUpdate();
+        } else if (msg.type === 'theo-update') {
+          if (msg.symbol && msg.symbol === optChainSymbol && msg.surfaces && typeof msg.surfaces === 'object') {
+            for (const [exp, surf] of Object.entries(msg.surfaces)) {
+              if (surf) optTheoSurfaces.set(exp, surf);
+            }
+            if (activeView === 'options' && optSkewVisible) {
+              scheduleOptSkewRender();
+            }
+          }
         } else if (msg.type === 'clear') {
           rawPrints = [];
           seenClientIds.clear();
@@ -5234,6 +5654,55 @@
 
   if (els.btnOptExport) {
     els.btnOptExport.addEventListener('click', exportOptionsCsv);
+  }
+
+  if (els.btnOptSkewToggle) {
+    els.btnOptSkewToggle.addEventListener('click', () => {
+      optSkewVisible = !optSkewVisible;
+      els.btnOptSkewToggle.classList.toggle('active', optSkewVisible);
+      if (els.optSkewPanel) els.optSkewPanel.classList.toggle('hidden', !optSkewVisible);
+      if (optSkewVisible) scheduleOptSkewRender();
+    });
+  }
+
+  if (els.optSkewExpSelect) {
+    els.optSkewExpSelect.addEventListener('change', () => {
+      const exp = els.optSkewExpSelect.value;
+      if (!exp) return;
+      optSkewSelectedExpiry = exp;
+      if (!optTheoSurfaces.has(exp)) {
+        optExpandedExpiries.add(exp);
+        loadExpiryChain(exp);
+      } else {
+        scheduleOptSkewRender();
+      }
+    });
+  }
+
+  if (els.btnOptSkewAxis) {
+    els.btnOptSkewAxis.addEventListener('click', () => {
+      optSkewAxisMode = optSkewAxisMode === 'strike' ? 'sigma' : 'strike';
+      els.btnOptSkewAxis.textContent = optSkewAxisMode === 'strike' ? 'X: STRIKE' : 'X: σ (x)';
+      scheduleOptSkewRender();
+    });
+  }
+
+  if (els.optSkewCanvas) {
+    els.optSkewCanvas.addEventListener('mousemove', (e) => {
+      optSkewHoverClientX = e.clientX;
+      scheduleOptSkewRender();
+    });
+    els.optSkewCanvas.addEventListener('mouseleave', () => {
+      optSkewHoverClientX = null;
+      scheduleOptSkewRender();
+    });
+  }
+
+  if (els.optSkewCanvasWrap && typeof ResizeObserver !== 'undefined') {
+    const skewRo = new ResizeObserver(() => {
+      if (optSkewVisible && activeView === 'options') scheduleOptSkewRender();
+    });
+    skewRo.observe(els.optSkewCanvasWrap);
   }
 
   if (els.optStrikesSelect) {

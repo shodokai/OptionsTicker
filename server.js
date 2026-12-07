@@ -73,6 +73,44 @@ import {
   getEtClockParts,
   isUsMarketTradingDay
 } from './lib/normalizer.js';
+import {
+  fetchDailyTreasuryCurve,
+  projectDividendSchedule
+} from './lib/pricing.js';
+import { TheoSurfaceManager } from './lib/skewModel.js';
+
+const theoEngine = new TheoSurfaceManager();
+const pendingTheoDirty = new Set(); // symbols with updated skew surfaces awaiting throttled WS push
+
+function markTheoDirty(symbol) {
+  const sym = sanitizeSymbol(symbol);
+  if (sym && theoEngine.listExpiries(sym).length > 0) {
+    pendingTheoDirty.add(sym);
+  }
+}
+
+async function refreshDailyRateCurve() {
+  try {
+    const curve = await fetchDailyTreasuryCurve();
+    if (curve && Array.isArray(curve.points) && curve.points.length >= 3) {
+      theoEngine.setRateCurve(curve);
+    }
+  } catch { /* keep default or cached curve */ }
+}
+
+function seedDividendsFromSnapshot(symbol, snapshot) {
+  if (!symbol || !snapshot) return;
+  if (snapshot.dividendDate && Number.isFinite(Number(snapshot.dividendAmount)) && Number(snapshot.dividendAmount) > 0) {
+    const existing = theoEngine.getDividends(symbol);
+    // Avoid overwriting explicit manual user overrides
+    if (!existing.some(d => d.manual)) {
+      const projected = projectDividendSchedule([
+        { exDate: snapshot.dividendDate, amount: Number(snapshot.dividendAmount) }
+      ]);
+      if (projected.length > 0) theoEngine.setDividends(symbol, projected);
+    }
+  }
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -1219,7 +1257,21 @@ function expireMoveAlerts(now = Date.now()) {
   }
 }
 
+function ingestPrintIntoTheoEngine(print) {
+  if (!print || !print.symbol) return;
+  const nowMs = Date.now();
+  if (Number.isFinite(Number(print.spot)) && Number(print.spot) > 0) {
+    if (theoEngine.onSpotTick(print.symbol, Number(print.spot), nowMs)) {
+      markTheoDirty(print.symbol);
+    }
+  }
+  if (print.expiry && theoEngine.onOptionTrade(print, nowMs)) {
+    markTheoDirty(print.symbol);
+  }
+}
+
 uwClient.on('print', (print) => {
+  ingestPrintIntoTheoEngine(print);
   for (const st of userStates.values()) {
     if (isRelevantSymbol(st, print.symbol)) {
       recordPrint(st, print);
@@ -1240,6 +1292,9 @@ uwClient.on('news', (item) => {
 });
 
 uwClient.on('price', ({ symbol, price, prevClose, vol }) => {
+  if (theoEngine.onSpotTick(symbol, price, Date.now())) {
+    markTheoDirty(symbol);
+  }
   for (const st of userStates.values()) {
     if (!isWatchlistSymbol(st, symbol)) continue;
     st.livePrices[symbol] = price;
@@ -1282,11 +1337,13 @@ function runSimLoop() {
         if (Math.random() < 0.15) {
           const cluster = simulator.generateRepeatedHitsCluster(st.config);
           for (const p of cluster.prints) {
+            ingestPrintIntoTheoEngine(p);
             recordPrint(st, p);
           }
           recordAlert(st, cluster.alert);
         } else {
           const p = simulator.generatePrint(st.config);
+          ingestPrintIntoTheoEngine(p);
           recordPrint(st, p);
         }
       }
@@ -1776,6 +1833,12 @@ const server = http.createServer(async (req, res) => {
           st.livePrices[sym] = snapshot.last;
           st.pendingPrices[sym] = snapshot.last;
           simulator.setLivePrices(st.livePrices);
+          if (theoEngine.onSpotTick(sym, snapshot.last, Date.now())) {
+            markTheoDirty(sym);
+          }
+        }
+        if (snapshot) {
+          seedDividendsFromSnapshot(sym, snapshot);
         }
         if (snapshot && Number.isFinite(snapshot.prevClose)) {
           st.prevCloses[sym] = snapshot.prevClose;
@@ -1820,7 +1883,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           ok: true,
           ...data,
-          spot: Number.isFinite(st.livePrices[sym]) ? st.livePrices[sym] : null
+          spot: Number.isFinite(st.livePrices[sym]) ? st.livePrices[sym] : (simulator.quotes[sym]?.price ?? null)
         }, req);
       } catch (err) {
         return sendJson(res, 500, { error: err.message || `Failed to load expirations for ${sym}` });
@@ -1840,13 +1903,110 @@ const server = http.createServer(async (req, res) => {
         const data = useLive
           ? await uwClient.getOptionChainExpiry(sym, expiry, { forceRefresh })
           : simulator.getOptionChainExpiry(sym, expiry);
+
+        // Resolve best spot price for anchoring the live skew surface
+        let spotVal = Number.isFinite(st.livePrices[sym]) ? st.livePrices[sym] : null;
+        if (!spotVal && !useLive && simulator.quotes[sym]?.price) {
+          spotVal = simulator.quotes[sym].price;
+        }
+        if (!spotVal && uwClient.snapshotCache?.get(sym)?.data?.last) {
+          spotVal = Number(uwClient.snapshotCache.get(sym).data.last);
+        }
+        // Fallback: infer approximate spot from ATM call/put parity if no stock quote cached yet
+        if (!spotVal && Array.isArray(data.strikes) && data.strikes.length > 0) {
+          let bestDiff = Infinity;
+          for (const row of data.strikes) {
+            if (row.call?.mid > 0 && row.put?.mid > 0) {
+              const d = Math.abs(row.call.mid - row.put.mid);
+              if (d < bestDiff) {
+                bestDiff = d;
+                spotVal = row.strike + (row.call.mid - row.put.mid);
+              }
+            }
+          }
+        }
+
+        // Seed dividends from cached UW snapshot if present (0 extra API calls)
+        const cachedSnap = uwClient.snapshotCache?.get(sym)?.data;
+        if (cachedSnap) seedDividendsFromSnapshot(sym, cachedSnap);
+
+        let enrichedStrikes = data.strikes;
+        let theoSurface = null;
+        if (Number.isFinite(spotVal) && spotVal > 0 && Array.isArray(data.strikes)) {
+          const nowMs = Date.now();
+          theoEngine.onChainSnapshot({
+            symbol: sym,
+            expiry,
+            strikes: data.strikes,
+            spot: spotVal,
+            nowMs
+          });
+          enrichedStrikes = theoEngine.enrichChainStrikes(sym, expiry, data.strikes, nowMs);
+          theoSurface = theoEngine.getVisualizerPayload(sym, expiry, nowMs);
+        }
+
         return sendJson(res, 200, {
           ok: true,
           ...data,
-          spot: Number.isFinite(st.livePrices[sym]) ? st.livePrices[sym] : null
+          strikes: enrichedStrikes,
+          theoSurface,
+          spot: Number.isFinite(spotVal) ? Number(spotVal.toFixed(2)) : null
         }, req);
       } catch (err) {
         return sendJson(res, 500, { error: err.message || `Failed to load chain for ${sym} ${expiry}` });
+      }
+    }
+
+    if (pathname.startsWith('/api/theo/surface/') && req.method === 'GET') {
+      const rawSym = decodeURIComponent(pathname.slice('/api/theo/surface/'.length));
+      const sym = sanitizeSymbol(rawSym);
+      if (!sym) {
+        return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      }
+      const expiry = String(url.searchParams.get('expiry') || '').trim();
+      const expiries = theoEngine.listExpiries(sym);
+      const targetExp = expiry || expiries[0] || '';
+      const surface = targetExp ? theoEngine.getVisualizerPayload(sym, targetExp, Date.now()) : null;
+      return sendJson(res, 200, {
+        ok: true,
+        symbol: sym,
+        expiry: targetExp || null,
+        expiries,
+        surface
+      }, req);
+    }
+
+    if (pathname === '/api/theo/rates' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, rateCurve: theoEngine.getRateCurve() }, req);
+    }
+
+    if (pathname === '/api/theo/rates' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        theoEngine.setRateCurve(body?.rateCurve || body);
+        return sendJson(res, 200, { ok: true, rateCurve: theoEngine.getRateCurve() }, req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Invalid rate curve payload' });
+      }
+    }
+
+    if (pathname.startsWith('/api/theo/dividends/') && req.method === 'GET') {
+      const sym = sanitizeSymbol(decodeURIComponent(pathname.slice('/api/theo/dividends/'.length)));
+      if (!sym) return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      return sendJson(res, 200, { ok: true, symbol: sym, dividends: theoEngine.getDividends(sym) }, req);
+    }
+
+    if (pathname.startsWith('/api/theo/dividends/') && req.method === 'POST') {
+      const sym = sanitizeSymbol(decodeURIComponent(pathname.slice('/api/theo/dividends/'.length)));
+      if (!sym) return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      try {
+        const body = await readJsonBody(req);
+        const list = Array.isArray(body?.dividends) ? body.dividends : [];
+        theoEngine.setDividends(sym, list.map(d => ({ ...d, manual: true })));
+        markTheoDirty(sym);
+        return sendJson(res, 200, { ok: true, symbol: sym, dividends: theoEngine.getDividends(sym) }, req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Invalid dividends payload' });
       }
     }
 
@@ -2409,6 +2569,32 @@ function flushBatches() {
 }
 
 setInterval(flushBatches, 20);
+
+function flushTheoUpdates() {
+  if (pendingTheoDirty.size === 0 || !wss || wss.clients.size === 0) {
+    pendingTheoDirty.clear();
+    return;
+  }
+  const nowMs = Date.now();
+  const syms = Array.from(pendingTheoDirty);
+  pendingTheoDirty.clear();
+  for (const sym of syms) {
+    const exps = theoEngine.listExpiries(sym);
+    if (exps.length === 0) continue;
+    const surfaces = {};
+    for (const exp of exps) {
+      const payload = theoEngine.getVisualizerPayload(sym, exp, nowMs);
+      if (payload) surfaces[exp] = payload;
+    }
+    if (Object.keys(surfaces).length > 0) {
+      broadcast({ type: 'theo-update', symbol: sym, surfaces });
+    }
+  }
+}
+
+setInterval(flushTheoUpdates, 500);
+refreshDailyRateCurve();
+setInterval(refreshDailyRateCurve, 24 * 60 * 60 * 1000).unref?.();
 
 setInterval(() => {
   if (wss.clients.size > 0) {

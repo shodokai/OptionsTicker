@@ -401,6 +401,7 @@
 
           <div class="opt-toolbar-right">
             <span id="opt-loading-badge" class="rh-badge-status hidden">Loading...</span>
+            <button id="btn-opt-skew-toggle" type="button" class="btn-export opt-skew-toggle active" title="Toggle Real-Time Skew Curve &amp; Blended Theo Visualizer">SKEW CURVE</button>
             <button id="btn-opt-refresh" type="button" class="btn-export" title="Refresh expirations &amp; open chains">↻ REFRESH</button>
             <button id="btn-opt-export" type="button" class="btn-export" title="Export expanded option chains to CSV">EXPORT</button>
           </div>
@@ -417,6 +418,33 @@
             <span id="opt-exp-summary" style="color:var(--text-muted);">Select or type a symbol to view chains</span>
           </div>
         </div>
+
+        <!-- Real-Time Skew Curve & Blended Theo Visualizer -->
+        <section id="opt-skew-panel" class="opt-skew-panel" aria-label="Real-Time Skew Curve Visualizer">
+          <div class="opt-skew-header">
+            <div class="opt-skew-head-left">
+              <span class="opt-skew-title">SKEW SURFACE</span>
+              <select id="opt-skew-exp-select" class="tb-select opt-skew-exp-select" aria-label="Skew chart expiration"></select>
+              <button id="btn-opt-skew-axis" type="button" class="btn-xs opt-skew-axis-btn" title="Toggle X-axis between Strike ($) and Normalized Moneyness (σ)">X: STRIKE</button>
+              <span id="opt-skew-conf-badge" class="opt-skew-badge opt-skew-conf" title="Dynamic Confidence Blend (c): 0% = Market EWMA Anchor, 100% = Live Model">Conf —</span>
+              <span id="opt-skew-htb-badge" class="opt-skew-badge opt-skew-htb hidden" title="Hard-To-Borrow detected via Put-Call Parity vs Structural Forward">HTB</span>
+            </div>
+            <div class="opt-skew-head-right">
+              <div class="opt-skew-legend mono">
+                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-mkt"></i>Market Fit</span>
+                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-mod"></i>Our Model</span>
+                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-blend"></i>Blended Live Theo</span>
+                <span class="opt-leg-item"><i class="opt-leg-dot opt-leg-mid"></i>Mkt Mid</span>
+              </div>
+              <div id="opt-skew-metrics" class="opt-skew-metrics mono"></div>
+            </div>
+          </div>
+          <div id="opt-skew-canvas-wrap" class="opt-skew-canvas-wrap">
+            <canvas id="opt-skew-canvas" class="opt-skew-canvas"></canvas>
+            <div id="opt-skew-tooltip" class="opt-skew-tooltip hidden mono"></div>
+            <div id="opt-skew-empty" class="opt-skew-empty mono">Expand an expiration below to anchor and visualize the live Skew &amp; Theo surface.</div>
+          </div>
+        </section>
 
         <!-- Straddle-View Options Chain + Right-Hand Contract Trade Tape Drawer -->
         <div class="opt-body-split">
