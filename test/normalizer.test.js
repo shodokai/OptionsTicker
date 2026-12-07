@@ -178,6 +178,20 @@ test('per-symbol volume overrides govern filtering in watchlist and symbol scope
   const metaPrint = { symbol: 'META', type: 'CALL', size: 1000, dailyVol: 2000, premium: 500000, exec: 'SWEEP', isOpening: true };
   assert.equal(evaluatePrint(metaPrint, config, { scope: 'watchlist' }).visible, false);
 
+  // Small individual fill tagged as a Repeated Hit bypasses Min Qty so sliced sweeps always display on tape
+  const smallRhPrint = {
+    symbol: 'AAPL',
+    type: 'CALL',
+    size: 4,
+    dailyVol: 112,
+    premium: 9600,
+    exec: 'SWEEP',
+    isOpening: false,
+    rh: { alertId: 'rh-1', rhType: 'ascending', totalSize: 112, tradeCount: 25 }
+  };
+  assert.equal(evaluatePrint(smallRhPrint, config, { scope: 'watchlist' }).visible, true);
+  assert.equal(evaluatePrint(smallRhPrint, config, { scope: 'watchlist' }).passesVolume, true);
+
   // Non-watchlist symbol is hidden in watchlist scope, but visible when typed in SYMBOL scope
   const amdPrint = { symbol: 'AMD', type: 'CALL', size: 150, dailyVol: 400, premium: 30000, exec: 'BLOCK', isOpening: false };
   assert.equal(evaluatePrint(amdPrint, config, { scope: 'watchlist' }).visible, false);

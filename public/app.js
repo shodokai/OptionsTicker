@@ -871,13 +871,13 @@
     }
 
     const metric = serverConfig.volumeBasis === 'volume' ? p.dailyVol : p.size;
-    const passesVolume = metric >= rule.threshold;
+    const isRh = Boolean(p.rh || p.isFlowAlert || rhTradeMap.has(String(p.id)));
+    const passesVolume = isRh || metric >= rule.threshold;
     if (!passesVolume && !prefs.showDimmed) {
       return { visible: false, passesVolume: false, rule };
     }
-    if (prefs.rhOnly) {
-      const isRh = Boolean(p.rh || rhTradeMap.has(p.id));
-      if (!isRh) return { visible: false, passesVolume: false, rule };
+    if (prefs.rhOnly && !isRh) {
+      return { visible: false, passesVolume: false, rule };
     }
     return { visible: true, passesVolume, rule };
   }
@@ -3216,6 +3216,7 @@
       symbol: alert.symbol,
       ruleName: alert.ruleName,
       rhType: alert.rhType || 'neutral',
+      totalSize: alert.size,
       totalPremium: alert.premium,
       tradeCount: alert.tradeCount,
       timestamp: alert.timestamp
@@ -3249,6 +3250,7 @@
 
     let matchedAnyPrint = false;
     let matchedAnyDomRow = false;
+    let unrenderedMatch = false;
     for (const tid of tids) {
       const strId = String(tid);
       rhTradeMap.set(strId, rhInfo);
@@ -3262,7 +3264,11 @@
         print.rh = rhInfo;
         matchedAnyPrint = true;
       }
-      if (tagDomRow(strId)) matchedAnyDomRow = true;
+      if (tagDomRow(strId)) {
+        matchedAnyDomRow = true;
+      } else if (print) {
+        unrenderedMatch = true;
+      }
     }
 
     // Fallback match by contract + timestamp when REST flow-alerts omit tradeIds
@@ -3272,7 +3278,11 @@
           p.rh = rhInfo;
           rhTradeMap.set(String(p.id), rhInfo);
           matchedAnyPrint = true;
-          if (tagDomRow(String(p.id))) matchedAnyDomRow = true;
+          if (tagDomRow(String(p.id))) {
+            matchedAnyDomRow = true;
+          } else {
+            unrenderedMatch = true;
+          }
         }
       }
     }
@@ -3303,7 +3313,7 @@
           renderRhTable();
         }
       }
-    } else if (!batchMode && (insertedToTape || (matchedAnyDomRow && prefs.rhOnly))) {
+    } else if (!batchMode && (insertedToTape || unrenderedMatch || (matchedAnyDomRow && prefs.rhOnly))) {
       renderTapeFull(false);
     }
   }

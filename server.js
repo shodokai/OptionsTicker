@@ -610,6 +610,7 @@ function recordAlert(st, alert, { broadcastAlert = true, persist = true } = {}) 
         symbol: alert.symbol,
         ruleName: alert.ruleName,
         rhType: alert.rhType,
+        totalSize: alert.size,
         totalPremium: alert.premium,
         tradeCount: alert.tradeCount,
         timestamp: alert.timestamp

@@ -8,6 +8,7 @@ All notable changes to **OptionsTicker** are documented in this file.
 - **Real-Time Skew & Theo Engine Design Blueprint:** Saved the complete architecture doc in `docs/REALTIME_THEO_DESIGN.md` (smooth market-calibrated variance-time clock, explicit rates & discrete dividends + HTB detector, decoupled put/call tapered-wing skew, 5–10 fit market shape EWMA, 4-factor trade updater + Edge Sink, and dynamic Confidence blend) for upcoming feature-branch work.
 
 ### Fixed
+- **Repeated Hits Always Visible on Main Trade Tape:** Prints belonging to a **Repeated Hits (`RH` / `RHA ↑` / `RHD ↓`)** cluster now bypass the per-print `Default Vol` / `Min Qty` filter (and trigger an immediate live tape re-render when newly matched) so sliced institutional sweeps never get hidden on the main tape.
 - **Watchlist Alerts "All On" Toggle:** Turning **All On** in the header Watchlist Alerts dialog now automatically enables the rule checkbox and clears per-symbol disabled overrides on Save so every watchlist stock turns on together.
 
 ---
