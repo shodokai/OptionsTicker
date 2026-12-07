@@ -10743,6 +10743,21 @@
     if (prSkewOpen) renderPricerSkewDrawer();
   }
 
+  async function fetchJsonSafe(url, opts) {
+    const res = await fetch(url, opts);
+    const text = await res.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      throw new Error(`Server returned HTTP ${res.status} (non-JSON response — please retry)`);
+    }
+    if (!res.ok) {
+      throw new Error(json?.error || `HTTP ${res.status}`);
+    }
+    return json;
+  }
+
   async function loadPricerExpiry(expiry, { forceRefresh = false } = {}) {
     if (!prSymbol || !expiry) return;
     const targetSym = prSymbol;
@@ -10751,10 +10766,9 @@
     renderPricerBottomBar();
     try {
       const qs = `expiry=${encodeURIComponent(expiry)}${forceRefresh ? '&refresh=1' : ''}`;
-      const res = await fetch(`/api/options/chain/${encodeURIComponent(targetSym)}?${qs}`);
-      const json = await res.json();
+      const json = await fetchJsonSafe(`/api/options/chain/${encodeURIComponent(targetSym)}?${qs}`);
       if (targetSym !== prSymbol) return;
-      if (res.ok && json.ok) {
+      if (json && json.ok) {
         prChains.set(expiry, json);
         if (json.theoSurface) {
           prSurfaces.set(expiry, json.theoSurface);
@@ -10779,7 +10793,7 @@
     const symChanged = sym !== prSymbol;
     prSymbol = sym;
     if (symChanged) {
-      prQuote = null;
+      prQuote = (quoteBoxData && quoteBoxData.symbol === sym) ? quoteBoxData : null;
       prExpiries = [];
       prChains.clear();
       prSurfaces.clear();
@@ -10787,23 +10801,16 @@
       prActiveExp = 'ALL';
       prValPriceOverride = null;
       prSkewExp = '';
+    } else if (!prQuote && quoteBoxData && quoteBoxData.symbol === sym) {
+      prQuote = quoteBoxData;
     }
     if (els.prLoadingBadge) els.prLoadingBadge.classList.remove('hidden');
     renderPricerAll();
 
-    // Fetch stock quote snapshot (for NBBO bid/ask, high/low/volume, dividends) & expiries in parallel
     try {
-      const qQs = forceRefresh ? '?refresh=1' : '';
-      const [qRes, expRes] = await Promise.all([
-        fetch(`/api/quote/${encodeURIComponent(sym)}${qQs}`).then(r => r.json()).catch(() => null),
-        fetch(`/api/options/expiries/${encodeURIComponent(sym)}${qQs}`).then(r => r.json())
-      ]);
+      const expQs = `?light=1${forceRefresh ? '&refresh=1' : ''}`;
+      const expRes = await fetchJsonSafe(`/api/options/expiries/${encodeURIComponent(sym)}${expQs}`);
       if (seq !== prReqSeq) return;
-      if (qRes && qRes.ok && qRes.quote) {
-        prQuote = qRes.quote;
-        if (Number.isFinite(Number(qRes.quote.last))) livePrices[sym] = Number(qRes.quote.last);
-        if (Number.isFinite(Number(qRes.quote.prevClose))) prevCloses[sym] = Number(qRes.quote.prevClose);
-      }
       if (!expRes || !expRes.ok) {
         throw new Error(expRes?.error || `No option expirations found for ${sym}`);
       }
@@ -10811,11 +10818,23 @@
       if (Number.isFinite(Number(expRes.spot))) livePrices[sym] = Number(expRes.spot);
       renderPricerAll();
 
-      // Preload first 3 expirations sequentially (respecting UW's 2-concurrent REST cap)
-      const initialExps = prExpiries.slice(0, 3).map(e => e.expiry);
+      // Preload first 2 expirations sequentially (respecting UW's 2-concurrent REST cap)
+      const initialExps = prExpiries.slice(0, 2).map(e => e.expiry);
       for (const exp of initialExps) {
         if (seq !== prReqSeq) return;
         await loadPricerExpiry(exp, { forceRefresh });
+      }
+
+      // Background-refresh stock NBBO quote if we didn't already have it cached
+      if (!prQuote || forceRefresh) {
+        const qQs = forceRefresh ? '?refresh=1' : '';
+        fetchJsonSafe(`/api/quote/${encodeURIComponent(sym)}${qQs}`).then((qRes) => {
+          if (seq !== prReqSeq || !qRes?.ok || !qRes.quote) return;
+          prQuote = qRes.quote;
+          if (Number.isFinite(Number(qRes.quote.last))) livePrices[sym] = Number(qRes.quote.last);
+          if (Number.isFinite(Number(qRes.quote.prevClose))) prevCloses[sym] = Number(qRes.quote.prevClose);
+          renderPricerUnderlyingBar();
+        }).catch(() => {});
       }
     } catch (err) {
       if (seq !== prReqSeq) return;

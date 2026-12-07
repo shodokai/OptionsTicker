@@ -5210,14 +5210,14 @@ body.opt-resizing * {
   width: 100%;
   border-collapse: collapse;
   table-layout: auto;
-  font-size: 11px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 .pr-table thead tr.pr-group-head th {
   position: sticky;
   top: 0;
   z-index: 8;
-  padding: 2px 6px;
+  padding: 2px 4px;
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -5245,8 +5245,8 @@ body.opt-resizing * {
   background: #161c24;
   border-bottom: 1px solid var(--border-strong);
   border-right: 1px solid rgba(255, 255, 255, 0.04);
-  padding: 4px 5px;
-  font-size: 10px;
+  padding: 3.5px 3.5px;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--amber);
   white-space: nowrap;
@@ -5259,7 +5259,7 @@ body.opt-resizing * {
   color: #f8fafc;
   border-left: 1px solid var(--border-strong);
   border-right: 1px solid var(--border-strong);
-  min-width: 92px;
+  min-width: 76px;
 }
 .pr-table thead tr.pr-col-head th.pr-th-theo {
   background: rgba(245, 158, 11, 0.14);
@@ -5267,7 +5267,7 @@ body.opt-resizing * {
 }
 .pr-table thead tr.pr-col-head th.pr-th-mid {
   text-align: center;
-  min-width: 44px;
+  min-width: 38px;
 }
 
 /* Expiry Group Banner Row */
@@ -5306,7 +5306,7 @@ body.opt-resizing * {
 
 /* Pricing Rows */
 .pr-table tbody tr.pr-row td {
-  padding: 2px 5px;
+  padding: 2px 3.5px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.045);
   border-right: 1px solid rgba(255, 255, 255, 0.035);
   text-align: right;

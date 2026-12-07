@@ -1875,10 +1875,11 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Invalid ticker symbol' });
       }
       const forceRefresh = url.searchParams.get('refresh') === '1';
+      const light = url.searchParams.get('light') === '1';
       try {
         const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
         const data = useLive
-          ? await uwClient.getOptionExpiries(sym, { forceRefresh })
+          ? await uwClient.getOptionExpiries(sym, { forceRefresh, light })
           : simulator.getOptionExpiries(sym);
         return sendJson(res, 200, {
           ok: true,
