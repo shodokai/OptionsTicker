@@ -344,3 +344,123 @@ test('Dynamic Confidence Blend (c) rises on flow / staleness / spot move and dec
   const cReset = st.computeConfidence(nowMs + 420000).c;
   assert.ok(cReset < cFlow - 0.15, `Fresh tight snapshot after flow decays should pull c down: ${cFlow} -> ${cReset}`);
 });
+
+test('Two-zone fitter protects core strikes (62.5/65/67.5) from 0.05x0.15 cabinet wing (75C) and preserves C^1 tail decoupling', () => {
+  const nowMs = getEtWallClockMs('2026-12-08', 11, 0);
+  const expiry = '2026-12-18'; // ~10 DTE (CYTK-style biotech)
+  const spot = 60.0;
+  const trueCore = {
+    ...DEFAULT_SKEW_PARAMS,
+    atmVol: 0.58,
+    dnSkew: 0.045,
+    dnCurv: 0.006,
+    dnCutoff: -1.5,
+    upSkew: -0.015,
+    upCurv: 0.004,
+    upCutoff: 1.5,
+    dnTail: 0,
+    upTail: 0
+  };
+
+  // Exact zero core bleed when upTail jumps +0.55 vol pts
+  const withBigTail = { ...trueCore, upTail: 0.55 };
+  for (const x of [-2.0, -1.0, 0, 0.35, 0.70, 1.0, 1.5]) {
+    assert.equal(evaluateSkewVol(x, withBigTail), evaluateSkewVol(x, trueCore), `upTail leaked into core at x=${x}`);
+  }
+  assert.ok(evaluateSkewVol(2.2, withBigTail) > evaluateSkewVol(2.2, trueCore) + 0.10, 'upTail lifts outer wing beyond cutoff');
+  // C^1 continuity across upCutoff = 1.5 with nonzero upTail
+  const eps = 1e-4;
+  const sL = (evaluateSkewShape(1.5, withBigTail) - evaluateSkewShape(1.5 - eps, withBigTail)) / eps;
+  const sR = (evaluateSkewShape(1.5 + eps, withBigTail) - evaluateSkewShape(1.5, withBigTail)) / eps;
+  assert.ok(Math.abs(sL - sR) < 1e-3, `C^1 slope mismatch at upCutoff with upTail: ${sL} vs ${sR}`);
+
+  // Build realistic CYTK chain with liquid core strikes (52.5..67.5) + cabinet 0.05x0.15 wings at 75 and 80
+  const struct = computeStructuralForward({ spot, expiry, nowMs, rateCurve: DEFAULT_RATE_CURVE, dividends: [] });
+  const { forward, r, tEff, tCal } = struct;
+  const strikeList = [52.5, 55, 57.5, 60, 62.5, 65, 67.5, 70, 75, 80];
+  const strikes = strikeList.map(K => {
+    const x = normalizedMoneyness(K, forward, trueCore.atmVol, tEff);
+    const vol = evaluateSkewVol(x, trueCore);
+    const cPx = priceAmericanOption({ spot, strike: K, tEff, tCal, r, b: r, sigma: vol, isCall: true });
+    const pPx = priceAmericanOption({ spot, strike: K, tEff, tCal, r, b: r, sigma: vol, isCall: false });
+    const sp = K >= 75 ? 0.10 : (K >= 67.5 ? 0.15 : 0.20);
+    const cBid = K >= 75 ? 0.05 : Math.max(0.05, Number((cPx - sp / 2).toFixed(2)));
+    const cAsk = K >= 75 ? 0.15 : Number((cPx + sp / 2).toFixed(2));
+    return {
+      strike: K,
+      call: { bid: cBid, mid: Number(((cBid + cAsk) / 2).toFixed(3)), ask: cAsk, volume: 100 },
+      put: {
+        bid: Math.max(0.05, Number((pPx - 0.10).toFixed(2))),
+        mid: Number(pPx.toFixed(3)),
+        ask: Number((pPx + 0.10).toFixed(2)),
+        volume: 100
+      }
+    };
+  });
+
+  const fit = fitSkewFromChain({ strikes, spot, forward, tEff, tCal, r, b: r, nowMs });
+  assert.equal(fit.ok, true);
+
+  // Verify 62.5, 65, 67.5 calls are NOT pushed above their asks by the 75C 0.05x0.15 cabinet quote!
+  for (const K of [62.5, 65, 67.5]) {
+    const row = strikes.find(s => s.strike === K);
+    const x = normalizedMoneyness(K, forward, fit.params.atmVol, tEff);
+    const fitVol = evaluateSkewVol(x, fit.params);
+    const theo = priceAmericanOption({ spot, strike: K, tEff, tCal, r, b: r, sigma: fitVol, isCall: true });
+    assert.ok(
+      theo <= row.call.ask + 0.005 && theo >= row.call.bid - 0.005,
+      `Strike ${K}C theo=${theo.toFixed(3)} violated market [${row.call.bid}, ${row.call.ask}]`
+    );
+  }
+});
+
+test('Far-OTM 500-lot call sweep (@ 0.20 on 75C) routes jump repricing to upTail without polluting base ATM vol or blowing out 62.5C', () => {
+  const nowMs = getEtWallClockMs('2026-12-08', 11, 0);
+  const expiry = '2026-12-18';
+  const spot = 60.0;
+  const st = new ExpirySkewState('CYTK', expiry);
+  const baseParams = {
+    ...DEFAULT_SKEW_PARAMS,
+    atmVol: 0.58,
+    dnSkew: 0.04,
+    dnCurv: 0.006,
+    dnCutoff: -1.5,
+    upSkew: -0.015,
+    upCurv: 0.004,
+    upCutoff: 1.5,
+    upTail: 0
+  };
+  const { strikes } = buildSyntheticChain({ spot, expiry, nowMs, params: baseParams, spread: 0.12, strikeStep: 2.5, countEachSide: 6 });
+  st.ingestChainSnapshot({ strikes, spot, nowMs });
+
+  const atmBefore = st.modelParams.atmVol;
+  const upTailBefore = st.modelParams.upTail;
+  const c625Before = st.priceStrike(62.5, true, nowMs + 1000).price;
+  const c75Before = st.priceStrike(75, true, nowMs + 1000).price;
+
+  // Informed 500-lot sweep lifts the Dec 75 calls at $0.20 (huge jump-gap vol residual)
+  const res = st.applyCleanTrade({
+    strike: 75,
+    type: 'CALL',
+    price: 0.20,
+    bid: 0.05,
+    ask: 0.15,
+    size: 500,
+    side: 'ABOVE_ASK',
+    isSweep: true,
+    spot
+  }, nowMs + 1000);
+
+  assert.ok(res !== null);
+  // 1. Primary repricing goes into decoupled upTail
+  assert.ok(res.updates.dUpTail > 0.03, `Expected meaningful upTail lift, got ${res.updates.dUpTail}`);
+  assert.ok(st.modelParams.upTail > upTailBefore + 0.03);
+  // 2. Base ATM vol is shielded (< 0.3 vol pts)
+  assert.ok(Math.abs(st.modelParams.atmVol - atmBefore) < 0.003, `Base ATM vol polluted by tail jump: dAtm=${st.modelParams.atmVol - atmBefore}`);
+  // 3. Core 62.5C barely nudges (< $0.05) while 75C moves up meaningfully
+  const c625After = st.priceStrike(62.5, true, nowMs + 1000).price;
+  const c75After = st.priceStrike(75, true, nowMs + 1000).price;
+  assert.ok(Math.abs(c625After - c625Before) < 0.05, `62.5C moved too much on 75C tail sweep: ${c625Before} -> ${c625After}`);
+  assert.ok(c75After > c75Before + 0.005, `75C should reprice higher on 500-lot @ 0.20 sweep: ${c75Before} -> ${c75After}`);
+});
+

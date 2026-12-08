@@ -722,10 +722,12 @@
                   <th title="Call Upslope (upSkew, PEC5)">upSkew</th>
                   <th title="Put Convexity (dnCurv, PEC6)">dnCurv</th>
                   <th title="Call Convexity (upCurv, PEC7)">upCurv</th>
-                  <th title="Put Wing Cutoff (σ)">dnCut</th>
-                  <th title="Call Wing Cutoff (σ)">upCut</th>
+                  <th title="Put Wing Cutoff (σ) — core/tail boundary">dnCut</th>
+                  <th title="Call Wing Cutoff (σ) — core/tail boundary">upCut</th>
                   <th title="Put Wing Cap (+vol pts)">dnCap</th>
                   <th title="Call Wing Cap (+vol pts)">upCap</th>
+                  <th title="Decoupled Put Jump-Tail Lift beyond dnCut (+vol pts, 0% core bleed)">dnTail</th>
+                  <th title="Decoupled Call Jump-Tail Lift beyond upCut (+vol pts, 0% core bleed)">upTail</th>
                   <th title="Spot-Vol Slide Beta (0=sticky-Δ, 1=sticky-K)">Beta</th>
                   <th title="Confidence Blend %">Conf</th>
                   <th title="HTB Borrow %">HTB</th>
@@ -1848,6 +1850,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=54"></script>
+  <script src="/app.js?v=55"></script>
 </body>
 </html>

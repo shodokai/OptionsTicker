@@ -10996,7 +10996,7 @@
     if (!force && els.prExpParamsTbody.contains(document.activeElement)) return;
 
     if (!prSymbol || loadedExps.length === 0) {
-      els.prExpParamsTbody.innerHTML = '<tr><td colspan="15" style="text-align:center;color:var(--text-muted);padding:6px;">Load a symbol to view &amp; edit expiration skew parameters.</td></tr>';
+      els.prExpParamsTbody.innerHTML = '<tr><td colspan="17" style="text-align:center;color:var(--text-muted);padding:6px;">Load a symbol to view &amp; edit expiration skew parameters.</td></tr>';
       return;
     }
 
@@ -11015,10 +11015,12 @@
           <td><input class="pr-param-inp" data-k="upSkew" type="number" step="0.005" value="${Number(p.upSkew || 0).toFixed(4)}" /></td>
           <td><input class="pr-param-inp" data-k="dnCurv" type="number" step="0.002" value="${Number(p.dnCurv || 0).toFixed(4)}" /></td>
           <td><input class="pr-param-inp" data-k="upCurv" type="number" step="0.002" value="${Number(p.upCurv || 0).toFixed(4)}" /></td>
-          <td><input class="pr-param-inp" data-k="dnCutoff" type="number" step="0.1" value="${Number(p.dnCutoff || -2).toFixed(2)}" /></td>
-          <td><input class="pr-param-inp" data-k="upCutoff" type="number" step="0.1" value="${Number(p.upCutoff || 2).toFixed(2)}" /></td>
-          <td><input class="pr-param-inp" data-k="dnCap" type="number" step="0.05" value="${Number(p.dnCap || 0.45).toFixed(2)}" /></td>
-          <td><input class="pr-param-inp" data-k="upCap" type="number" step="0.05" value="${Number(p.upCap || 0.40).toFixed(2)}" /></td>
+          <td><input class="pr-param-inp" data-k="dnCutoff" type="number" step="0.1" value="${Number(p.dnCutoff ?? -1.5).toFixed(2)}" /></td>
+          <td><input class="pr-param-inp" data-k="upCutoff" type="number" step="0.1" value="${Number(p.upCutoff ?? 1.5).toFixed(2)}" /></td>
+          <td><input class="pr-param-inp" data-k="dnCap" type="number" step="0.05" value="${Number(p.dnCap ?? 0.45).toFixed(2)}" /></td>
+          <td><input class="pr-param-inp" data-k="upCap" type="number" step="0.05" value="${Number(p.upCap ?? 0.40).toFixed(2)}" /></td>
+          <td><input class="pr-param-inp" data-k="dnTail" type="number" step="0.02" value="${Number(p.dnTail || 0).toFixed(3)}" /></td>
+          <td><input class="pr-param-inp" data-k="upTail" type="number" step="0.02" value="${Number(p.upTail || 0).toFixed(3)}" /></td>
           <td><input class="pr-param-inp" data-k="spotVolBeta" type="number" step="0.05" min="0" max="1" value="${Number(p.spotVolBeta ?? 0.5).toFixed(2)}" /></td>
           <td>${s.manualPinned ? 'PIN' : `${s.confidencePct ?? 0}%`}</td>
           <td>${s.isHtb ? `${Number(s.borrowRatePct || 0).toFixed(1)}%` : '—'}</td>
