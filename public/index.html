@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=33" />
+  <link rel="stylesheet" href="/styles.css?v=34" />
 </head>
 <body>
   <div class="app-shell">
@@ -41,6 +41,10 @@
         </button>
         <button id="tab-pricer" type="button" class="tab-item" title="Actant-style Real-Time Options Pricer, Skew Parameters &amp; Risk Matrix">
           <span>PRICER</span>
+        </button>
+        <button id="tab-opportunities" type="button" class="tab-item" title="Watchlist Resting Market Edge Scanner (flashing outside-BBO opportunities across all followed names)">
+          <span>OPPORTUNITIES</span>
+          <span id="tab-opp-count" class="tab-count mono">0</span>
         </button>
         <button id="tab-vol-chart" type="button" class="tab-item" title="Historical IV &amp; HV Volatility Chart">
           <span>Vol Chart</span>
@@ -751,6 +755,104 @@
 
         <!-- Bottom Watchlist Quick-Switch Ticker Strip -->
         <div id="pr-ticker-strip" class="pr-ticker-strip mono"></div>
+      </main>
+
+      <!-- Right Full-Bleed Resting Market Edge Opportunities Pane -->
+      <main id="opportunities-main" class="tape-pane opp-pane hidden" aria-label="Watchlist Trade Opportunities">
+        <div class="opp-toolbar">
+          <div class="opp-toolbar-left">
+            <span class="opp-title">RESTING EDGE OPPORTUNITIES</span>
+            <button id="btn-opp-scan-once" type="button" class="btn-xs btn-xs-blue" title="Run a low-priority pass across all tickers in your active watchlist">Scan Watchlist</button>
+            <button id="btn-opp-auto-loop" type="button" class="btn-xs" title="Continuously round-robin scan your active watchlist at low priority">Auto-Loop: OFF</button>
+            <button id="btn-opp-stop" type="button" class="btn-xs hidden" title="Stop active background watchlist scan">Stop</button>
+            <select id="opp-max-exp" class="tb-select" title="Number of front expirations to scan per ticker">
+              <option value="1">Front 1 Exp</option>
+              <option value="2" selected>Front 2 Exps</option>
+              <option value="3">Front 3 Exps</option>
+            </select>
+          </div>
+          <div class="opp-toolbar-right mono">
+            <span id="opp-scan-status" class="opp-status-pill">Idle — click Scan Watchlist or browse names in PRICER</span>
+            <span id="opp-feed-badge" class="opp-feed-badge" title="Prototype scans UW REST snapshots with quote-age &amp; spot-drift guards; feed-agnostic for future OPRA WebSocket upgrade">UW REST · Age-Guarded</span>
+          </div>
+        </div>
+
+        <div class="opp-filter-bar">
+          <div class="opp-filter-group" role="group" aria-label="Side Filter">
+            <button type="button" class="opp-pill active" data-opp-side="ALL">ALL</button>
+            <button type="button" class="opp-pill opp-pill-buy" data-opp-side="BUY">BUY (Theo &gt; Ask)</button>
+            <button type="button" class="opp-pill opp-pill-sell" data-opp-side="SELL">SELL (Theo &lt; Bid)</button>
+          </div>
+
+          <div class="opp-filter-group" role="group" aria-label="Category Filter">
+            <button type="button" class="opp-pill active" data-opp-cat="ALL">All Types</button>
+            <button type="button" class="opp-pill" data-opp-cat="CORE">Core</button>
+            <button type="button" class="opp-pill" data-opp-cat="PINNED">Pinned / Lean</button>
+            <button type="button" class="opp-pill" data-opp-cat="POST_FLOW">Post-Flow</button>
+            <button type="button" class="opp-pill" data-opp-cat="WING">Wing</button>
+          </div>
+
+          <label class="opp-num-lbl" title="Minimum executable dollar edge outside NBBO">
+            <span>Min Edge $</span>
+            <input id="opp-min-edge" type="number" step="0.005" min="0.01" value="0.01" class="opp-num-inp mono" />
+          </label>
+
+          <label class="opp-num-lbl" title="Minimum absolute option delta">
+            <span>Min |Δ|</span>
+            <input id="opp-min-delta" type="number" step="0.01" min="0" max="1" value="0.05" class="opp-num-inp mono" />
+          </label>
+
+          <label class="opp-check-lbl" title="Hide $0.05-bid far-OTM cabinet quotes (short-tail-risk floor quotes)">
+            <input id="opp-hide-cabinet" type="checkbox" checked />
+            <span>Hide Cabinet ($0.05)</span>
+          </label>
+
+          <label class="opp-check-lbl" title="Hide quotes older than 90s or where stock moved >0.75% since chain snapshot">
+            <input id="opp-hide-stale" type="checkbox" checked />
+            <span>Hide Stale</span>
+          </label>
+
+          <select id="opp-sort-select" class="tb-select" title="Sort opportunities">
+            <option value="edge_desc" selected>Sort: Edge $</option>
+            <option value="edge_pct_desc">Sort: Edge %</option>
+            <option value="vol_edge_desc">Sort: |Vol Edge|</option>
+            <option value="fresh_asc">Sort: Freshest</option>
+            <option value="symbol_asc">Sort: Symbol</option>
+          </select>
+
+          <span id="opp-summary-counts" class="opp-summary-counts mono">0 opportunities</span>
+        </div>
+
+        <div class="opp-table-wrap">
+          <table class="opp-table mono">
+            <thead>
+              <tr>
+                <th class="opp-left">Symbol</th>
+                <th class="opp-left">Contract</th>
+                <th>Side</th>
+                <th title="Executable dollar edge outside NBBO (half-cent rounded, matches flashing PRICER MID)">Edge $</th>
+                <th title="Edge as % of executable Bid/Ask">Edge %</th>
+                <th title="Approximate volatility edge in vol points (Edge / Vega)">Vol Edge</th>
+                <th>FBid × FAsk</th>
+                <th title="Model Theo + saved AbsA Lean (half-cent rounded)">AdjTh</th>
+                <th>Vol%</th>
+                <th>Delta</th>
+                <th>OI</th>
+                <th>Vol</th>
+                <th>Type</th>
+                <th title="Time elapsed &amp; underlying move since NBBO snapshot">Freshness</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="opp-tbody">
+              <tr>
+                <td colspan="15" class="opp-empty-cell">
+                  No resting outside-BBO opportunities yet. Click <b>Scan Watchlist</b> above (or open any symbol in <b>PRICER</b>) to evaluate live markets against your Theo surfaces.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </main>
 
       <!-- Right Full-Bleed LiveVol-Style Volatility Chart Pane -->
@@ -1850,6 +1952,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=55"></script>
+  <script src="/app.js?v=56"></script>
 </body>
 </html>

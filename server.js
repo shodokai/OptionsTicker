@@ -79,9 +79,39 @@ import {
   computeUnderlyingValPrice
 } from './lib/pricing.js';
 import { TheoSurfaceManager } from './lib/skewModel.js';
+import { OpportunityBook } from './lib/opportunityScanner.js';
 
 const theoEngine = new TheoSurfaceManager();
+const opportunityBook = new OpportunityBook();
 const pendingTheoDirty = new Set(); // symbols with updated skew surfaces awaiting throttled WS push
+
+const oppScannerState = {
+  running: false,
+  autoLoop: false,
+  maxExpiries: 2,
+  symbols: [],
+  currentIndex: 0,
+  currentSymbol: null,
+  scannedCount: 0,
+  totalSymbols: 0,
+  lastCycleAt: 0,
+  startedAt: 0,
+  runToken: 0,
+  lastError: null
+};
+
+function getOppScannerPublicState() {
+  return {
+    running: oppScannerState.running,
+    autoLoop: oppScannerState.autoLoop,
+    maxExpiries: oppScannerState.maxExpiries,
+    currentSymbol: oppScannerState.currentSymbol,
+    scannedCount: oppScannerState.scannedCount,
+    totalSymbols: oppScannerState.totalSymbols,
+    lastCycleAt: oppScannerState.lastCycleAt || null,
+    lastError: oppScannerState.lastError || null
+  };
+}
 
 function markTheoDirty(symbol) {
   const sym = sanitizeSymbol(symbol);
@@ -1946,6 +1976,15 @@ const server = http.createServer(async (req, res) => {
           });
           enrichedStrikes = theoEngine.enrichChainStrikes(sym, expiry, data.strikes, nowMs);
           theoSurface = theoEngine.getVisualizerPayload(sym, expiry, nowMs);
+          opportunityBook.updateFromChain({
+            symbol: sym,
+            expiry,
+            strikes: enrichedStrikes,
+            spot: spotVal,
+            snapshotAt: nowMs,
+            surface: theoSurface
+          });
+          broadcastOpportunitiesSnapshot(st);
         }
 
         return sendJson(res, 200, {
@@ -2072,6 +2111,66 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, symbol: sym, results }, req);
       } catch (err) {
         return sendJson(res, 400, { error: err.message || 'Failed to reprice strikes' });
+      }
+    }
+
+    if (pathname === '/api/opportunities' && req.method === 'GET') {
+      const maxAgeSec = Math.max(10, Math.min(600, Number(url.searchParams.get('maxAgeSec')) || 90));
+      const maxSpotDriftPct = Math.max(0.05, Math.min(10, Number(url.searchParams.get('maxSpotDriftPct')) || 0.75));
+      const symbolsParam = String(url.searchParams.get('symbols') || '').trim();
+      const filterSyms = symbolsParam
+        ? symbolsParam.split(',').map(s => sanitizeSymbol(s)).filter(Boolean)
+        : null;
+      const snap = opportunityBook.getSnapshot({
+        symbols: filterSyms,
+        livePrices: st.livePrices,
+        maxAgeSec,
+        maxSpotDriftPct,
+        nowMs: Date.now()
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        ...snap,
+        scanner: getOppScannerPublicState()
+      }, req);
+    }
+
+    if (pathname === '/api/opportunities/scan' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const action = String(body?.action || 'once').trim().toLowerCase();
+
+        if (action === 'stop') {
+          stopOpportunityScan(st);
+          return sendJson(res, 200, { ok: true, scanner: getOppScannerPublicState() }, req);
+        }
+
+        if (action === 'verify') {
+          const sym = sanitizeSymbol(body?.symbol);
+          const expiry = String(body?.expiry || '').trim();
+          if (!sym || !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
+            return sendJson(res, 400, { error: 'Valid symbol and expiry (YYYY-MM-DD) are required to verify' });
+          }
+          await scanSingleChainForOpportunities(sym, expiry, st, { priority: 'high', forceRefresh: true });
+          const snap = opportunityBook.getSnapshot({ livePrices: st.livePrices, nowMs: Date.now() });
+          broadcastOpportunitiesSnapshot(st);
+          return sendJson(res, 200, { ok: true, ...snap, scanner: getOppScannerPublicState() }, req);
+        }
+
+        const rawSyms = Array.isArray(body?.symbols) && body.symbols.length > 0
+          ? body.symbols
+          : (Array.isArray(st.symbols) ? st.symbols : []);
+        const symbols = Array.from(new Set(rawSyms.map(s => sanitizeSymbol(s)).filter(Boolean))).slice(0, 60);
+        if (symbols.length === 0) {
+          return sendJson(res, 400, { error: 'No watchlist symbols available to scan' });
+        }
+        const maxExpiries = Math.max(1, Math.min(3, Number(body?.maxExpiries) || 2));
+        const autoLoop = action === 'start';
+
+        startOpportunityScan(st, { symbols, maxExpiries, autoLoop });
+        return sendJson(res, 200, { ok: true, scanner: getOppScannerPublicState() }, req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to update opportunity scanner' });
       }
     }
 
@@ -2658,6 +2757,160 @@ function flushTheoUpdates() {
 }
 
 setInterval(flushTheoUpdates, 500);
+
+function broadcastOpportunitiesSnapshot(st) {
+  if (!wss || wss.clients.size === 0) return;
+  const snap = opportunityBook.getSnapshot({
+    livePrices: st?.livePrices || {},
+    maxAgeSec: 90,
+    maxSpotDriftPct: 0.75,
+    nowMs: Date.now()
+  });
+  broadcast({
+    type: 'opportunities-update',
+    ...snap,
+    scanner: getOppScannerPublicState()
+  });
+}
+
+async function scanSingleChainForOpportunities(sym, expiry, st, { priority = 'low', forceRefresh = true } = {}) {
+  const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
+  const data = useLive
+    ? await uwClient.getOptionChainExpiry(sym, expiry, { forceRefresh, priority })
+    : simulator.getOptionChainExpiry(sym, expiry);
+
+  const cachedSnap = uwClient.snapshotCache?.get(sym)?.data || null;
+  const liveLast = Number.isFinite(st?.livePrices?.[sym]) ? st.livePrices[sym] : null;
+  let spotVal = cachedSnap
+    ? computeUnderlyingValPrice({ ...cachedSnap, last: liveLast ?? cachedSnap.last })
+    : liveLast;
+  if (!spotVal && !useLive && simulator.quotes[sym]?.price) {
+    spotVal = simulator.quotes[sym].price;
+  }
+  if (!spotVal && Array.isArray(data?.strikes) && data.strikes.length > 0) {
+    let bestDiff = Infinity;
+    for (const row of data.strikes) {
+      if (row.call?.mid > 0 && row.put?.mid > 0) {
+        const d = Math.abs(row.call.mid - row.put.mid);
+        if (d < bestDiff) {
+          bestDiff = d;
+          spotVal = row.strike + (row.call.mid - row.put.mid);
+        }
+      }
+    }
+  }
+  if (cachedSnap) seedDividendsFromSnapshot(sym, cachedSnap);
+  if (!Number.isFinite(spotVal) || spotVal <= 0 || !Array.isArray(data?.strikes)) return [];
+
+  const nowMs = Date.now();
+  theoEngine.onChainSnapshot({
+    symbol: sym,
+    expiry,
+    strikes: data.strikes,
+    spot: spotVal,
+    nowMs
+  });
+  const enrichedStrikes = theoEngine.enrichChainStrikes(sym, expiry, data.strikes, nowMs);
+  const theoSurface = theoEngine.getVisualizerPayload(sym, expiry, nowMs);
+  return opportunityBook.updateFromChain({
+    symbol: sym,
+    expiry,
+    strikes: enrichedStrikes,
+    spot: spotVal,
+    snapshotAt: nowMs,
+    surface: theoSurface
+  });
+}
+
+function stopOpportunityScan(st) {
+  oppScannerState.runToken += 1;
+  oppScannerState.running = false;
+  oppScannerState.autoLoop = false;
+  oppScannerState.currentSymbol = null;
+  broadcastOpportunitiesSnapshot(st);
+}
+
+function startOpportunityScan(st, { symbols = [], maxExpiries = 2, autoLoop = false } = {}) {
+  const token = ++oppScannerState.runToken;
+  oppScannerState.running = true;
+  oppScannerState.autoLoop = Boolean(autoLoop);
+  oppScannerState.maxExpiries = maxExpiries;
+  oppScannerState.symbols = symbols;
+  oppScannerState.currentIndex = 0;
+  oppScannerState.scannedCount = 0;
+  oppScannerState.totalSymbols = symbols.length;
+  oppScannerState.currentSymbol = symbols[0] || null;
+  oppScannerState.startedAt = Date.now();
+  oppScannerState.lastError = null;
+  broadcastOpportunitiesSnapshot(st);
+  void runOpportunityScanLoop(st, token);
+}
+
+async function runOpportunityScanLoop(st, token) {
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
+
+  while (oppScannerState.runToken === token && oppScannerState.running) {
+    // Pause automatically if no browser tabs are connected (avoid burning REST quota idle)
+    if (!wss || wss.clients.size === 0) {
+      await sleep(2500);
+      continue;
+    }
+
+    const syms = oppScannerState.symbols;
+    if (!Array.isArray(syms) || syms.length === 0) break;
+
+    for (let i = 0; i < syms.length; i++) {
+      if (oppScannerState.runToken !== token || !oppScannerState.running) return;
+      const sym = syms[i];
+      oppScannerState.currentIndex = i;
+      oppScannerState.currentSymbol = sym;
+      broadcastOpportunitiesSnapshot(st);
+
+      try {
+        // 1. Resolve front N expirations via fast light=true low-priority call (cached 20s)
+        const expData = useLive
+          ? await uwClient.getOptionExpiries(sym, { light: true, priority: 'low' })
+          : simulator.getOptionExpiries(sym);
+        const expList = Array.isArray(expData?.expiries)
+          ? expData.expiries
+              .filter(e => e?.expiry && Number(e.dte) >= 0)
+              .slice(0, oppScannerState.maxExpiries)
+              .map(e => e.expiry)
+          : [];
+
+        // 2. Scan each expiry sequentially at low priority (interactive PRICER clicks jump ahead!)
+        for (const exp of expList) {
+          if (oppScannerState.runToken !== token || !oppScannerState.running) return;
+          await scanSingleChainForOpportunities(sym, exp, st, { priority: 'low', forceRefresh: true });
+          if (useLive) await sleep(350);
+        }
+      } catch (err) {
+        oppScannerState.lastError = `${sym}: ${err.message || 'scan error'}`;
+        opportunityBook.recordSymbolError(sym, err.message || 'scan error');
+      }
+
+      if (oppScannerState.runToken !== token || !oppScannerState.running) return;
+      oppScannerState.scannedCount = i + 1;
+      broadcastOpportunitiesSnapshot(st);
+
+      // Polite pacing between symbols to keep UW rate limits happy
+      await sleep(useLive ? 650 : 120);
+    }
+
+    oppScannerState.lastCycleAt = Date.now();
+    if (!oppScannerState.autoLoop) {
+      oppScannerState.running = false;
+      oppScannerState.currentSymbol = null;
+      broadcastOpportunitiesSnapshot(st);
+      return;
+    }
+    oppScannerState.scannedCount = 0;
+    broadcastOpportunitiesSnapshot(st);
+    await sleep(useLive ? 2500 : 800);
+  }
+}
+
 refreshDailyRateCurve();
 setInterval(refreshDailyRateCurve, 24 * 60 * 60 * 1000).unref?.();
 

@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  roundHalfCent,
+  evaluateChainOpportunities,
+  OpportunityBook
+} from '../lib/opportunityScanner.js';
+
+test('evaluateChainOpportunities detects >= $0.01 BUY/SELL outside-BBO edges with half-cent rounding and classifies cabinet/pinned/flow', () => {
+  const nowMs = Date.parse('2026-12-08T16:00:00Z');
+  const strikes = [
+    {
+      // BUY edge: AdjTh=1.44 vs Ask=1.35 => +0.090 BUY (CORE)
+      // Put inside BBO: Bid=1.10, Ask=1.30, Theo=1.20 => ignored
+      strike: 55,
+      call: { bid: 1.20, ask: 1.35, theo: 1.442, theoIv: 48.2, theoDelta: 0.45, theoVega: 0.04, openInterest: 300, volume: 40 },
+      put: { bid: 1.10, ask: 1.30, theo: 1.20, theoIv: 48.2, theoDelta: -0.55, theoVega: 0.04, openInterest: 200, volume: 20 }
+    },
+    {
+      // Sub-penny edge (< $0.01 outside BBO): Theo=0.806 vs Ask=0.80 => ignored
+      // SELL edge on put: Bid=2.50, Theo=2.42 => -0.080 SELL
+      strike: 57.5,
+      call: { bid: 0.65, ask: 0.80, theo: 0.806, theoIv: 48.0, theoDelta: 0.28, theoVega: 0.03, openInterest: 100, volume: 10 },
+      put: { bid: 2.50, ask: 2.80, theo: 2.418, theoIv: 48.0, theoDelta: -0.72, theoVega: 0.03, openInterest: 150, volume: 15 }
+    },
+    {
+      // Cabinet $0.05-bid far-OTM call: Bid=0.05, Ask=0.25, Theo=0.01 => SELL 0.040 flagged as CABINET
+      strike: 75,
+      call: { bid: 0.05, ask: 0.25, theo: 0.01, theoIv: 54.0, theoDelta: 0.02, theoVega: 0.005, openInterest: 64, volume: 1 },
+      put: { bid: 20.50, ask: 20.40, theo: 20.45, theoIv: 54.0, theoDelta: -0.98, theoVega: 0.005 } // crossed -> ignored
+    }
+  ];
+
+  const items = evaluateChainOpportunities({
+    symbol: 'CYTK',
+    expiry: '2026-12-18',
+    strikes,
+    spot: 54.35,
+    snapshotAt: nowMs,
+    surface: { manualPinned: false, confidencePct: 12, recentTrades: [] },
+    nowMs
+  });
+
+  assert.equal(items.length, 3);
+  const buy55 = items.find(i => i.strike === 55 && i.type === 'C');
+  assert.ok(buy55);
+  assert.equal(buy55.side, 'BUY');
+  assert.equal(buy55.edge, 0.09); // half-cent rounded (0.092 -> 0.090)
+  assert.equal(buy55.adjTh, 1.44);
+  assert.equal(buy55.isCabinet, false);
+  assert.equal(buy55.category, 'CORE');
+
+  const sell575 = items.find(i => i.strike === 57.5 && i.type === 'P');
+  assert.ok(sell575);
+  assert.equal(sell575.side, 'SELL');
+  assert.equal(sell575.edge, 0.08);
+  assert.equal(sell575.signedEdge, -0.08);
+  assert.equal(sell575.isCabinet, false);
+
+  const cab75 = items.find(i => i.strike === 75 && i.type === 'C');
+  assert.ok(cab75);
+  assert.equal(cab75.side, 'SELL');
+  assert.equal(cab75.isCabinet, true);
+  assert.equal(cab75.category, 'CABINET');
+
+  // Verify manual AbsA lean shifts AdjTh and tags as PINNED/LEAN
+  const withLean = evaluateChainOpportunities({
+    symbol: 'CYTK',
+    expiry: '2026-12-18',
+    strikes,
+    spot: 54.35,
+    snapshotAt: nowMs,
+    leans: { '2026-12-18:57.5:C': 0.05 }, // bumps 0.806 -> 0.856 vs Ask 0.80 => +0.055 BUY!
+    nowMs
+  });
+  const leaned575 = withLean.find(i => i.strike === 57.5 && i.type === 'C');
+  assert.ok(leaned575);
+  assert.equal(leaned575.side, 'BUY');
+  assert.equal(leaned575.edge, 0.055);
+  assert.equal(leaned575.category, 'PINNED');
+  assert.ok(leaned575.tags.includes('LEAN'));
+  assert.equal(roundHalfCent(1.233), 1.235);
+});
+
+test('OpportunityBook enforces quote-age and spot-drift staleness guardrails', () => {
+  const book = new OpportunityBook();
+  const t0 = Date.parse('2026-12-08T16:00:00Z');
+  const strikes = [
+    {
+      strike: 100,
+      call: { bid: 2.00, ask: 2.10, theo: 2.20, theoIv: 35.0, theoDelta: 0.50, theoVega: 0.12 }
+    }
+  ];
+
+  book.updateFromChain({ symbol: 'NVDA', expiry: '2026-12-18', strikes, spot: 100.0, snapshotAt: t0 });
+
+  // 1. Fresh (5s later, spot moved 0.1%) -> not stale
+  const snapFresh = book.getSnapshot({
+    livePrices: { NVDA: 100.10 },
+    maxAgeSec: 60,
+    maxSpotDriftPct: 0.5,
+    nowMs: t0 + 5000
+  });
+  assert.equal(snapFresh.items.length, 1);
+  assert.equal(snapFresh.items[0].isStale, false);
+  assert.equal(snapFresh.freshCount, 1);
+
+  // 2. Spot jumped +1.2% -> flagged stale by spot-drift guardrail even though quote is only 10s old!
+  const snapDrifted = book.getSnapshot({
+    livePrices: { NVDA: 101.20 },
+    maxAgeSec: 60,
+    maxSpotDriftPct: 0.5,
+    nowMs: t0 + 10000
+  });
+  assert.equal(snapDrifted.items[0].isStale, true);
+  assert.match(snapDrifted.items[0].staleReason, /spot moved/);
+  assert.equal(snapDrifted.freshCount, 0);
+
+  // 3. Age > 60s -> flagged stale by age guardrail
+  const snapAged = book.getSnapshot({
+    livePrices: { NVDA: 100.00 },
+    maxAgeSec: 60,
+    maxSpotDriftPct: 0.5,
+    nowMs: t0 + 75000
+  });
+  assert.equal(snapAged.items[0].isStale, true);
+  assert.match(snapAged.items[0].staleReason, /age>60s/);
+});

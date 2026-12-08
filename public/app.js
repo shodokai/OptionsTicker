@@ -954,11 +954,27 @@
     tabRhCount: $('tab-rh-count'),
     tabOptions: $('tab-options'),
     tabPricer: $('tab-pricer'),
+    tabOpportunities: $('tab-opportunities'),
+    tabOppCount: $('tab-opp-count'),
     tabVolChart: $('tab-vol-chart'),
     tabScanner: $('tab-scanner'),
     tabNews: $('tab-news'),
     tabNewsCount: $('tab-news-count'),
     tabFundamentals: $('tab-fundamentals'),
+
+    oppMain: $('opportunities-main'),
+    btnOppScanOnce: $('btn-opp-scan-once'),
+    btnOppAutoLoop: $('btn-opp-auto-loop'),
+    btnOppStop: $('btn-opp-stop'),
+    oppMaxExp: $('opp-max-exp'),
+    oppScanStatus: $('opp-scan-status'),
+    oppMinEdge: $('opp-min-edge'),
+    oppMinDelta: $('opp-min-delta'),
+    oppHideCabinet: $('opp-hide-cabinet'),
+    oppHideStale: $('opp-hide-stale'),
+    oppSortSelect: $('opp-sort-select'),
+    oppSummaryCounts: $('opp-summary-counts'),
+    oppTbody: $('opp-tbody'),
 
     pricerMain: $('pricer-main'),
     prSymForm: $('pr-sym-form'),
@@ -1435,6 +1451,7 @@
     if (els.tabRh) els.tabRh.classList.toggle('active', activeView === 'rh');
     if (els.tabOptions) els.tabOptions.classList.toggle('active', activeView === 'options');
     if (els.tabPricer) els.tabPricer.classList.toggle('active', activeView === 'pricer');
+    if (els.tabOpportunities) els.tabOpportunities.classList.toggle('active', activeView === 'opportunities');
     if (els.tabVolChart) els.tabVolChart.classList.toggle('active', activeView === 'vol-chart');
     if (els.tabScanner) els.tabScanner.classList.toggle('active', activeView === 'scanner');
     if (els.tabTs) els.tabTs.classList.toggle('active', activeView === 'ts');
@@ -2991,6 +3008,7 @@
     els.tabRh.classList.toggle('active', view === 'rh');
     if (els.tabOptions) els.tabOptions.classList.toggle('active', view === 'options');
     if (els.tabPricer) els.tabPricer.classList.toggle('active', view === 'pricer');
+    if (els.tabOpportunities) els.tabOpportunities.classList.toggle('active', view === 'opportunities');
     if (els.tabVolChart) els.tabVolChart.classList.toggle('active', view === 'vol-chart');
     if (els.tabScanner) els.tabScanner.classList.toggle('active', view === 'scanner');
     if (els.tabNews) els.tabNews.classList.toggle('active', view === 'news');
@@ -3001,12 +3019,13 @@
     els.rhMain.classList.toggle('hidden', view !== 'rh');
     if (els.optionsMain) els.optionsMain.classList.toggle('hidden', view !== 'options');
     if (els.pricerMain) els.pricerMain.classList.toggle('hidden', view !== 'pricer');
+    if (els.oppMain) els.oppMain.classList.toggle('hidden', view !== 'opportunities');
     if (els.volChartMain) els.volChartMain.classList.toggle('hidden', view !== 'vol-chart');
     if (els.scannerMain) els.scannerMain.classList.toggle('hidden', view !== 'scanner');
     if (els.newsMain) els.newsMain.classList.toggle('hidden', view !== 'news');
     if (els.fundMain) els.fundMain.classList.toggle('hidden', view !== 'fundamentals');
     if (els.tsMain) els.tsMain.classList.toggle('hidden', view !== 'ts');
-    if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'pricer' || view === 'vol-chart' || view === 'scanner' || view === 'ts' || view === 'news' || view === 'fundamentals');
+    if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'pricer' || view === 'opportunities' || view === 'vol-chart' || view === 'scanner' || view === 'ts' || view === 'news' || view === 'fundamentals');
 
     if (view === 'tape') {
       if (tapeDirty) {
@@ -3045,6 +3064,9 @@
       } else {
         renderPricerAll();
       }
+    } else if (view === 'opportunities') {
+      fetchOpportunitiesSnapshot();
+      renderOpportunitiesView();
     } else if (view === 'vol-chart') {
       if (els.vcRangeSelect) els.vcRangeSelect.value = prefs.vcRange || '2Y';
       renderVcStudiesModal();
@@ -5049,6 +5071,8 @@
               }
             }
           }
+        } else if (msg.type === 'opportunities-update') {
+          applyOpportunitiesPayload(msg);
         } else if (msg.type === 'clear') {
           rawPrints = [];
           seenClientIds.clear();
@@ -5082,6 +5106,7 @@
   els.tabRh.addEventListener('click', () => switchView('rh'));
   if (els.tabOptions) els.tabOptions.addEventListener('click', () => switchView('options'));
   if (els.tabPricer) els.tabPricer.addEventListener('click', () => switchView('pricer'));
+  if (els.tabOpportunities) els.tabOpportunities.addEventListener('click', () => switchView('opportunities'));
   if (els.tabVolChart) els.tabVolChart.addEventListener('click', () => switchView('vol-chart'));
   if (els.tabScanner) els.tabScanner.addEventListener('click', () => switchView('scanner'));
   if (els.tabNews) els.tabNews.addEventListener('click', () => switchView('news'));
@@ -11427,6 +11452,387 @@
   }
   if (els.btnPrDivSave) els.btnPrDivSave.addEventListener('click', savePrDividends);
 
+  // ============================================================================
+  // OPPORTUNITIES TAB — Watchlist Resting Market Edge Scanner
+  // ============================================================================
+  let oppRawItems = [];
+  let oppScannerState = {
+    running: false,
+    autoLoop: false,
+    maxExpiries: 2,
+    currentSymbol: null,
+    scannedCount: 0,
+    totalSymbols: 0,
+    lastCycleAt: null,
+    lastError: null
+  };
+  let oppFilters = {
+    side: 'ALL',        // 'ALL' | 'BUY' | 'SELL'
+    category: 'ALL',    // 'ALL' | 'CORE' | 'PINNED' | 'POST_FLOW' | 'WING'
+    minEdge: 0.01,
+    minDelta: 0.05,
+    hideCabinet: true,
+    hideStale: true,
+    sort: 'edge_desc'
+  };
+
+  function getActiveWatchlistSymbolsForOpp() {
+    const port = Array.isArray(serverConfig?.portfolio) ? serverConfig.portfolio : [];
+    const syms = port.map(p => sanitizeSymbol(p?.symbol)).filter(Boolean);
+    if (syms.length > 0) return Array.from(new Set(syms));
+    if (prSymbol) return [prSymbol];
+    return [];
+  }
+
+  function applyOpportunitiesPayload(payload) {
+    if (!payload || typeof payload !== 'object') return;
+    if (Array.isArray(payload.items)) {
+      oppRawItems = payload.items;
+    }
+    if (payload.scanner && typeof payload.scanner === 'object') {
+      oppScannerState = { ...oppScannerState, ...payload.scanner };
+    }
+    updateOppTabBadge();
+    if (activeView === 'opportunities') {
+      renderOpportunitiesView();
+    }
+  }
+
+  function enrichOppItemsLive(items) {
+    const nowMs = Date.now();
+    const out = [];
+    for (const raw of items) {
+      const sym = raw.symbol;
+      const exp = raw.expiry;
+      const key = `${exp}:${raw.strike}:${raw.type}`;
+      // Overlay any locally saved PRICER AbsA lean for this symbol
+      let lean = Number(raw.lean) || 0;
+      try {
+        const localLeans = loadPrLocalMap('leans', sym);
+        if (localLeans && Number.isFinite(Number(localLeans[key]))) {
+          lean = Number(localLeans[key]);
+        }
+      } catch { /* ignore */ }
+
+      const theoBase = Number(raw.theo);
+      const adjThRaw = Math.max(0, (Number.isFinite(theoBase) ? theoBase : Number(raw.adjTh || 0)) + lean);
+      const adjTh = roundHalfCent(adjThRaw);
+      let side = raw.side;
+      let edge = raw.edge;
+      if (Math.abs(lean - (Number(raw.lean) || 0)) > 1e-6) {
+        if (raw.ask > 0 && (adjThRaw - raw.ask) >= 0.01 - 1e-9) {
+          side = 'BUY';
+          edge = roundHalfCent(adjThRaw - raw.ask);
+        } else if (raw.bid > 0 && (raw.bid - adjThRaw) >= 0.01 - 1e-9) {
+          side = 'SELL';
+          edge = roundHalfCent(raw.bid - adjThRaw);
+        } else {
+          continue; // Local lean pulled it back inside BBO
+        }
+      }
+
+      const quoteAgeSec = raw.snapshotAt ? Math.max(0, Math.round((nowMs - raw.snapshotAt) / 1000)) : (raw.quoteAgeSec || 0);
+      const liveSpot = Number.isFinite(Number(livePrices[sym])) ? Number(livePrices[sym]) : raw.liveSpot;
+      const snapSpot = Number(raw.spotAtSnapshot);
+      const spotDriftPct = (Number.isFinite(liveSpot) && Number.isFinite(snapSpot) && snapSpot > 0)
+        ? Number(((Math.abs(liveSpot - snapSpot) / snapSpot) * 100).toFixed(2))
+        : (raw.spotDriftPct || 0);
+      const isStale = quoteAgeSec > 90 || spotDriftPct > 0.75;
+      const staleReason = quoteAgeSec > 90
+        ? `age ${quoteAgeSec}s`
+        : (spotDriftPct > 0.75 ? `spot ${spotDriftPct.toFixed(2)}%` : null);
+
+      const hasLocalLean = Math.abs(lean) >= 0.001;
+      const category = (raw.isManualPin || hasLocalLean) ? 'PINNED' : raw.category;
+      const tags = Array.isArray(raw.tags) ? [...raw.tags] : [];
+      if (hasLocalLean && !tags.includes('LEAN')) tags.push('LEAN');
+
+      const refPx = side === 'BUY' ? (raw.ask || 0) : (raw.bid || 0);
+      const edgePct = refPx > 0 ? Number(((edge / Math.max(0.05, refPx)) * 100).toFixed(1)) : (raw.edgePct || 0);
+
+      out.push({
+        ...raw,
+        side,
+        edge,
+        signedEdge: side === 'BUY' ? edge : -edge,
+        edgePct,
+        adjTh,
+        lean,
+        category,
+        tags,
+        quoteAgeSec,
+        spotDriftPct,
+        isStale,
+        staleReason
+      });
+    }
+    return out;
+  }
+
+  function getFilteredOppItems() {
+    const liveItems = enrichOppItemsLive(oppRawItems);
+    const filtered = liveItems.filter(it => {
+      if (oppFilters.side !== 'ALL' && it.side !== oppFilters.side) return false;
+      if (oppFilters.category !== 'ALL' && it.category !== oppFilters.category) return false;
+      if (it.edge < oppFilters.minEdge - 1e-9) return false;
+      if (oppFilters.minDelta > 0 && it.absDelta !== null && it.absDelta < oppFilters.minDelta - 1e-9) return false;
+      if (oppFilters.hideCabinet && it.isCabinet) return false;
+      if (oppFilters.hideStale && it.isStale) return false;
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      if (a.isStale !== b.isStale) return a.isStale ? 1 : -1;
+      switch (oppFilters.sort) {
+        case 'edge_pct_desc':
+          return (b.edgePct || 0) - (a.edgePct || 0);
+        case 'vol_edge_desc':
+          return Math.abs(b.volEdge || 0) - Math.abs(a.volEdge || 0);
+        case 'fresh_asc':
+          return (a.quoteAgeSec || 0) - (b.quoteAgeSec || 0);
+        case 'symbol_asc':
+          return a.symbol.localeCompare(b.symbol) || a.expiry.localeCompare(b.expiry) || (a.strike - b.strike);
+        case 'edge_desc':
+        default:
+          return (b.edge || 0) - (a.edge || 0) || (a.quoteAgeSec || 0) - (b.quoteAgeSec || 0);
+      }
+    });
+    return { filtered, totalLive: liveItems.length };
+  }
+
+  function updateOppTabBadge() {
+    if (!els.tabOppCount) return;
+    const { filtered } = getFilteredOppItems();
+    const freshFiltered = filtered.filter(i => !i.isStale).length;
+    els.tabOppCount.textContent = String(freshFiltered);
+  }
+
+  function renderOpportunitiesStatusBar() {
+    const sc = oppScannerState;
+    if (els.oppScanStatus) {
+      els.oppScanStatus.classList.toggle('scanning', Boolean(sc.running));
+      if (sc.running) {
+        const modeTxt = sc.autoLoop ? 'Auto-Loop' : 'Scanning';
+        const curTxt = sc.currentSymbol ? ` · ${sc.currentSymbol}` : '';
+        els.oppScanStatus.textContent = `${modeTxt} ${sc.scannedCount}/${sc.totalSymbols}${curTxt} (Front ${sc.maxExpiries} Exps)`;
+      } else if (sc.lastCycleAt) {
+        const ago = Math.max(0, Math.round((Date.now() - sc.lastCycleAt) / 1000));
+        els.oppScanStatus.textContent = `Last full sweep ${ago}s ago (${sc.totalSymbols} names)${sc.lastError ? ` · ${sc.lastError}` : ''}`;
+      } else {
+        const nSyms = getActiveWatchlistSymbolsForOpp().length;
+        els.oppScanStatus.textContent = `Idle (${nSyms} watchlist names) — click Scan Watchlist or browse PRICER`;
+      }
+    }
+    if (els.btnOppAutoLoop) {
+      els.btnOppAutoLoop.textContent = sc.autoLoop && sc.running ? 'Auto-Loop: ON' : 'Auto-Loop: OFF';
+      els.btnOppAutoLoop.classList.toggle('btn-xs-blue', Boolean(sc.autoLoop && sc.running));
+    }
+    if (els.btnOppStop) {
+      els.btnOppStop.classList.toggle('hidden', !sc.running);
+    }
+  }
+
+  function renderOpportunitiesView() {
+    renderOpportunitiesStatusBar();
+    updateOppTabBadge();
+    if (!els.oppTbody) return;
+
+    const { filtered, totalLive } = getFilteredOppItems();
+    const buyCnt = filtered.filter(i => i.side === 'BUY').length;
+    const sellCnt = filtered.filter(i => i.side === 'SELL').length;
+    if (els.oppSummaryCounts) {
+      els.oppSummaryCounts.textContent = `${filtered.length} shown (${buyCnt} BUY · ${sellCnt} SELL)${totalLive > filtered.length ? ` · ${totalLive - filtered.length} filtered` : ''}`;
+    }
+
+    if (filtered.length === 0) {
+      const hint = totalLive > 0
+        ? `All ${totalLive} detected edges are hidden by current filters (try unchecking <b>Hide Cabinet</b> or <b>Hide Stale</b>, or click <b>Scan Watchlist</b> for fresh quotes).`
+        : 'No resting outside-BBO opportunities yet. Click <b>Scan Watchlist</b> above (or open any symbol in <b>PRICER</b>) to evaluate live markets against your Theo surfaces.';
+      els.oppTbody.innerHTML = `<tr><td colspan="15" class="opp-empty-cell">${hint}</td></tr>`;
+      return;
+    }
+
+    els.oppTbody.innerHTML = filtered.map(it => {
+      const expCode = fmtActantExpCode(it.expiry);
+      const isBuy = it.side === 'BUY';
+      const edgeCls = isBuy ? 'opp-edge-buy' : 'opp-edge-sell';
+      const edgeTxt = isBuy ? `+${it.edge.toFixed(3)}` : `-${it.edge.toFixed(3)}`;
+      const sideBadge = isBuy
+        ? '<span class="opp-side-pill opp-side-buy">BUY</span>'
+        : '<span class="opp-side-pill opp-side-sell">SELL</span>';
+      const bidTxt = it.bid !== null ? it.bid.toFixed(2) : '0.00';
+      const askTxt = it.ask !== null ? it.ask.toFixed(2) : '—';
+      const szTxt = (it.bidSize || it.askSize) ? ` <span style="color:var(--text-muted);font-size:10px;">(${it.bidSize ?? '—'}×${it.askSize ?? '—'})</span>` : '';
+      const volEdgeTxt = it.volEdge !== null ? `${it.volEdge > 0 ? '+' : ''}${it.volEdge.toFixed(1)}v` : '—';
+      const leanStar = Math.abs(it.lean) >= 0.001 ? ` <span title="Includes AbsA lean ${it.lean > 0 ? '+' : ''}${it.lean.toFixed(2)}" style="color:#fbbf24;">*</span>` : '';
+      const catLabel = it.category === 'POST_FLOW' ? 'FLOW' : it.category;
+      const freshCls = it.isStale ? 'opp-fresh-stale' : (it.quoteAgeSec > 35 ? 'opp-fresh-warn' : 'opp-fresh-ok');
+      const driftTxt = it.spotDriftPct >= 0.15 ? ` · ΔS ${it.spotDriftPct.toFixed(2)}%` : '';
+      const freshTxt = it.isStale ? `STALE (${it.staleReason || `${it.quoteAgeSec}s`})` : `${it.quoteAgeSec}s${driftTxt}`;
+
+      return `
+        <tr class="${it.isStale ? 'opp-row-stale' : ''}" data-opp-sym="${escHtml(it.symbol)}" data-opp-exp="${escHtml(it.expiry)}" data-opp-strike="${it.strike}">
+          <td class="opp-left"><button type="button" class="opp-sym-btn" data-opp-open="${escHtml(it.symbol)}" data-opp-exp="${escHtml(it.expiry)}" title="Open ${escHtml(it.symbol)} in PRICER">${escHtml(it.symbol)}</button></td>
+          <td class="opp-left"><b>${escHtml(expCode)} ${it.strike} ${it.type}</b> <span style="color:var(--text-muted);font-size:10px;">${it.dte ?? '—'}d</span></td>
+          <td>${sideBadge}</td>
+          <td class="opp-edge-cell ${edgeCls}">${edgeTxt}</td>
+          <td>${it.edgePct.toFixed(1)}%</td>
+          <td>${volEdgeTxt}</td>
+          <td>${bidTxt} × ${askTxt}${szTxt}</td>
+          <td><b>${Number(it.adjTh || 0).toFixed(3)}</b>${leanStar}</td>
+          <td>${it.modelIv !== null ? it.modelIv.toFixed(1) : '—'}</td>
+          <td>${it.delta !== null ? it.delta.toFixed(2) : '—'}</td>
+          <td>${it.oi ? it.oi.toLocaleString() : '—'}</td>
+          <td>${it.volume ? it.volume.toLocaleString() : '—'}</td>
+          <td><span class="opp-cat-badge opp-cat-${escHtml(it.category)}">${escHtml(catLabel)}</span></td>
+          <td class="${freshCls}">${escHtml(freshTxt)}</td>
+          <td>
+            <span class="opp-act-wrap">
+              <button type="button" class="opp-mini-btn" data-opp-verify="${escHtml(it.symbol)}" data-opp-exp="${escHtml(it.expiry)}" title="Re-fetch fresh NBBO &amp; verify this expiry now">↻</button>
+              <button type="button" class="opp-mini-btn opp-mini-btn-go" data-opp-open="${escHtml(it.symbol)}" data-opp-exp="${escHtml(it.expiry)}" title="Open ${escHtml(it.symbol)} ${escHtml(expCode)} in PRICER">PRICER →</button>
+            </span>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  async function fetchOpportunitiesSnapshot() {
+    try {
+      const res = await fetch('/api/opportunities');
+      const data = await fetchJsonSafe(res, 'Failed to fetch opportunities');
+      applyOpportunitiesPayload(data);
+    } catch { /* silent */ }
+  }
+
+  async function triggerOpportunityScan(action) {
+    try {
+      const symbols = getActiveWatchlistSymbolsForOpp();
+      const maxExpiries = Math.max(1, Math.min(3, Number(els.oppMaxExp?.value) || 2));
+      const res = await fetch('/api/opportunities/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, symbols, maxExpiries })
+      });
+      const data = await fetchJsonSafe(res, 'Could not start scan');
+      applyOpportunitiesPayload(data);
+      if (action === 'stop') showToast('Stopped watchlist opportunity scan');
+      else if (action === 'start') showToast(`Auto-looping ${symbols.length} watchlist symbols (Front ${maxExpiries} Exps)`);
+      else showToast(`Scanning ${symbols.length} watchlist symbols (Front ${maxExpiries} Exps)...`);
+    } catch (err) {
+      showToast(err.message || 'Opportunity scan failed');
+    }
+  }
+
+  async function verifySingleOpportunityChain(sym, exp) {
+    try {
+      showToast(`Verifying ${sym} ${fmtActantExpCode(exp)}...`);
+      const res = await fetch('/api/opportunities/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify', symbol: sym, expiry: exp })
+      });
+      const data = await fetchJsonSafe(res, `Failed to verify ${sym}`);
+      applyOpportunitiesPayload(data);
+    } catch (err) {
+      showToast(err.message || `Verify failed for ${sym}`);
+    }
+  }
+
+  async function openOpportunityInPricer(sym, exp) {
+    switchView('pricer');
+    if (sym && (sym !== prSymbol || prExpiries.length === 0)) {
+      await loadPricerSymbol(sym);
+    }
+    if (exp && prExpiries.some(e => e.expiry === exp)) {
+      prActiveExp = exp;
+      if (!prChains.has(exp)) {
+        await loadPricerExpiry(sym, exp, false);
+      }
+      renderPricerAll();
+      const anchor = els.prTbody?.querySelector(`tr[data-pr-exp-anchor="${CSS.escape(exp)}"]`);
+      if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  if (els.btnOppScanOnce) els.btnOppScanOnce.addEventListener('click', () => triggerOpportunityScan('once'));
+  if (els.btnOppAutoLoop) {
+    els.btnOppAutoLoop.addEventListener('click', () => {
+      triggerOpportunityScan(oppScannerState.autoLoop && oppScannerState.running ? 'stop' : 'start');
+    });
+  }
+  if (els.btnOppStop) els.btnOppStop.addEventListener('click', () => triggerOpportunityScan('stop'));
+
+  if (els.oppMain) {
+    els.oppMain.addEventListener('click', (e) => {
+      const sideBtn = e.target.closest('button[data-opp-side]');
+      if (sideBtn) {
+        oppFilters.side = sideBtn.dataset.oppSide || 'ALL';
+        els.oppMain.querySelectorAll('button[data-opp-side]').forEach(b => b.classList.toggle('active', b === sideBtn));
+        renderOpportunitiesView();
+        return;
+      }
+      const catBtn = e.target.closest('button[data-opp-cat]');
+      if (catBtn) {
+        oppFilters.category = catBtn.dataset.oppCat || 'ALL';
+        els.oppMain.querySelectorAll('button[data-opp-cat]').forEach(b => b.classList.toggle('active', b === catBtn));
+        renderOpportunitiesView();
+        return;
+      }
+      const verBtn = e.target.closest('button[data-opp-verify]');
+      if (verBtn) {
+        verifySingleOpportunityChain(verBtn.dataset.oppVerify, verBtn.dataset.oppExp);
+        return;
+      }
+      const openBtn = e.target.closest('button[data-opp-open]');
+      if (openBtn) {
+        openOpportunityInPricer(openBtn.dataset.oppOpen, openBtn.dataset.oppExp);
+      }
+    });
+  }
+
+  if (els.oppMinEdge) {
+    els.oppMinEdge.addEventListener('input', () => {
+      const v = Number(els.oppMinEdge.value);
+      oppFilters.minEdge = Number.isFinite(v) && v >= 0.005 ? v : 0.01;
+      renderOpportunitiesView();
+    });
+  }
+  if (els.oppMinDelta) {
+    els.oppMinDelta.addEventListener('input', () => {
+      const v = Number(els.oppMinDelta.value);
+      oppFilters.minDelta = Number.isFinite(v) && v >= 0 ? v : 0;
+      renderOpportunitiesView();
+    });
+  }
+  if (els.oppHideCabinet) {
+    els.oppHideCabinet.addEventListener('change', () => {
+      oppFilters.hideCabinet = Boolean(els.oppHideCabinet.checked);
+      renderOpportunitiesView();
+    });
+  }
+  if (els.oppHideStale) {
+    els.oppHideStale.addEventListener('change', () => {
+      oppFilters.hideStale = Boolean(els.oppHideStale.checked);
+      renderOpportunitiesView();
+    });
+  }
+  if (els.oppSortSelect) {
+    els.oppSortSelect.addEventListener('change', () => {
+      oppFilters.sort = els.oppSortSelect.value || 'edge_desc';
+      renderOpportunitiesView();
+    });
+  }
+
+  // Smoothly update quote age & spot-drift badges every 2s while OPPORTUNITIES is open
+  setInterval(() => {
+    if (activeView === 'opportunities' && oppRawItems.length > 0) {
+      renderOpportunitiesView();
+    } else if (oppRawItems.length > 0) {
+      updateOppTabBadge();
+    }
+  }, 2000);
+
   // Boot
   const isMobileViewport = window.innerWidth <= 768;
   setDockOpen(isMobileViewport ? false : prefs.dockOpen);
@@ -11439,6 +11845,7 @@
   renderScanSidebar();
   renderToolbar();
   connectStream();
+  setTimeout(fetchOpportunitiesSnapshot, 1200);
   setTimeout(() => {
     if (!wsInitReceived) loadInitialStateFromHttp();
   }, 1500);
