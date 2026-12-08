@@ -11560,9 +11560,8 @@
     for (const raw of items) {
       const sym = raw.symbol;
       const exp = raw.expiry;
-      // Overlay live PRICER AbsA lean for this exact contract
-      const localLean = getPrLean(sym, exp, raw.type, raw.strike);
-      const lean = Math.abs(localLean) >= 1e-6 ? localLean : (Number(raw.lean) || 0);
+      // Always trust live PRICER AbsA lean (including 0 when user cleared a previous lean)
+      const lean = getPrLean(sym, exp, raw.type, raw.strike);
 
       const theoBase = Number(raw.theo);
       const adjThRaw = Math.max(0, (Number.isFinite(theoBase) ? theoBase : Number(raw.adjTh || 0)) + lean);

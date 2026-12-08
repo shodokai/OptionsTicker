@@ -2141,9 +2141,19 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await readJsonBody(req);
         if (body?.leansBySymbol && typeof body.leansBySymbol === 'object') {
+          const nextBySym = new Map();
           for (const [rawSym, leansObj] of Object.entries(body.leansBySymbol)) {
             const s = sanitizeSymbol(rawSym);
-            if (s) opportunityBook.setLeans(s, leansObj || {});
+            if (s) nextBySym.set(s, leansObj || {});
+          }
+          // Full replace: clear any previously leaned symbols omitted from the full sync
+          for (const existingSym of Array.from(opportunityBook.leansBySymbol.keys())) {
+            if (!nextBySym.has(existingSym)) {
+              opportunityBook.setLeans(existingSym, {});
+            }
+          }
+          for (const [s, leansObj] of nextBySym.entries()) {
+            opportunityBook.setLeans(s, leansObj);
           }
         } else if (body?.symbol) {
           const s = sanitizeSymbol(body.symbol);
