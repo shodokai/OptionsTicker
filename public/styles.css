@@ -12,25 +12,25 @@
   --border-subtle: #1f2329;
   --border-strong: #3a404b;
 
-  --text: #dce0e6;
-  --text-bright: #f1f4f8;
-  --text-muted: #8b93a0;
-  --text-dim: #5d6470;
+  --text: #f3f6fa;
+  --text-bright: #ffffff;
+  --text-muted: #adb6c4;
+  --text-dim: #7e8796;
 
-  --amber: #dba03b;
-  --amber-bright: #edb34c;
-  --amber-bg: rgba(219, 160, 59, 0.16);
+  --amber: #f2b94e;
+  --amber-bright: #ffca66;
+  --amber-bg: rgba(242, 185, 78, 0.18);
 
-  --blue: #1a8fe3;
-  --blue-hover: #249cf2;
-  --blue-soft: rgba(26, 143, 227, 0.16);
+  --blue: #38a6f7;
+  --blue-hover: #54b5ff;
+  --blue-soft: rgba(56, 166, 247, 0.18);
 
-  --green: #22a544;
-  --green-tape: #39c958;
-  --green-soft: rgba(57, 201, 88, 0.14);
+  --green: #2ec456;
+  --green-tape: #52e572;
+  --green-soft: rgba(82, 229, 114, 0.16);
 
-  --red-tape: #e25353;
-  --red-soft: rgba(226, 83, 83, 0.16);
+  --red-tape: #ff6b6b;
+  --red-soft: rgba(255, 107, 107, 0.18);
 
   --font-sans: "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   --font-mono: "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;

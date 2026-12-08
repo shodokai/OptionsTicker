@@ -2,9 +2,10 @@
 
 All notable changes to **OptionsTicker** are documented in this file.
 
-## [2026-12-08] — Streamlined Desktop Alerts (20s Watchlist Dock Flash)
+## [2026-12-08] — Streamlined Desktop Alerts (20s Watchlist Dock Flash) & Brighter Fonts
 
 ### Changed
+- **Brighter Program-Wide Fonts (~20% Lift):** Brightened primary, bright, muted, dim, amber, blue, green, and red foreground text variables across `public/styles.css` and `public/login.html` for crisper readability across all tabs while preserving high-contrast dark ink on white Repeated Hits highlight rows.
 - **Desktop Move Alerts:** Removed the front-and-center popup modal; triggered alerts now pin the ticker to the top of the Watchlist dock, flash green/red for **20 seconds** with the short telephone ring, and then automatically clear and reset the 10m baseline.
 
 ---
