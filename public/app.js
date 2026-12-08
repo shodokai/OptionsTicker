@@ -10300,30 +10300,34 @@
       return '<td class="pr-mid-cell pr-mid-na">na</td>';
     }
     const mid = 0.5 * (bid + ask);
-    // Positive when Theo > NBBO Mid (green), negative when Theo < NBBO Mid (red)
-    const diff = adjTh - mid;
-    const isOutsideAsk = adjTh > ask + 1e-6;
-    const isOutsideBid = adjTh < bid - 1e-6;
+    const diffMid = adjTh - mid;
+    const edgeAboveAsk = adjTh - ask; // > 0 when Theo > Ask (buy edge)
+    const edgeBelowBid = bid - adjTh; // > 0 when Theo < Bid (sell edge)
 
+    // Strictly outside BBO by >= $0.01: show executable edge outside BBO with dark flashing highlight
+    if (edgeAboveAsk >= 0.01 - 1e-6) {
+      const txt = `+${edgeAboveAsk.toFixed(2)}`;
+      return `<td class="pr-mid-cell pr-mid-pos-outside" title="EDGE TO BUY: AdjTh (${adjTh.toFixed(2)}) − Ask (${ask.toFixed(2)}) = ${txt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(2)}">${txt}</td>`;
+    }
+    if (edgeBelowBid >= 0.01 - 1e-6) {
+      const txt = `-${edgeBelowBid.toFixed(2)}`;
+      return `<td class="pr-mid-cell pr-mid-neg-outside" title="EDGE TO SELL: AdjTh (${adjTh.toFixed(2)}) − Bid (${bid.toFixed(2)}) = ${txt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(2)}">${txt}</td>`;
+    }
+
+    // Standard calculation & steady light colors (inside/equal BBO or < $0.01 outside BBO)
     let cls = 'pr-mid-flat';
     let zoneTxt = 'at mid';
-    if (isOutsideAsk) {
-      cls = 'pr-mid-pos-outside';
-      zoneTxt = 'OUTSIDE BBO (Theo > Ask)';
-    } else if (isOutsideBid) {
-      cls = 'pr-mid-neg-outside';
-      zoneTxt = 'OUTSIDE BBO (Theo < Bid)';
-    } else if (diff >= 0.005) {
+    if (diffMid >= 0.005) {
       cls = 'pr-mid-pos-inside';
       zoneTxt = 'inside/at BBO (Theo > Mid)';
-    } else if (diff <= -0.005) {
+    } else if (diffMid <= -0.005) {
       cls = 'pr-mid-neg-inside';
       zoneTxt = 'inside/at BBO (Theo < Mid)';
     }
 
-    const txt = Math.abs(diff) < 0.005
+    const txt = Math.abs(diffMid) < 0.005
       ? '0.00'
-      : `${diff > 0 ? '+' : ''}${diff.toFixed(2)}`;
+      : `${diffMid > 0 ? '+' : ''}${diffMid.toFixed(2)}`;
     return `<td class="pr-mid-cell ${cls}" title="AdjTh (${adjTh.toFixed(2)}) − NBBO Mid (${mid.toFixed(2)}) = ${txt} · ${zoneTxt}">${txt}</td>`;
   }
 
