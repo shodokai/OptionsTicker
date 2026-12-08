@@ -1003,13 +1003,14 @@
     btnPrIr: $('btn-pr-ir'),
     btnPrDiv: $('btn-pr-div'),
     prTickerStrip: $('pr-ticker-strip'),
-    modalPrExp: $('modal-pr-exp'),
-    prExpModalTitle: $('pr-exp-modal-title'),
-    prExpModalSub: $('pr-exp-modal-sub'),
+    prExpPanel: $('pr-exp-panel'),
+    prExpHead: $('pr-exp-head'),
+    prExpChevron: $('pr-exp-chevron'),
+    prExpSummary: $('pr-exp-summary'),
+    prExpBody: $('pr-exp-body'),
     prExpParamsTbody: $('pr-exp-params-tbody'),
     btnPrExpReset: $('btn-pr-exp-reset'),
     btnPrExpApply: $('btn-pr-exp-apply'),
-    btnPrExpOk: $('btn-pr-exp-ok'),
     modalPrIr: $('modal-pr-ir'),
     prIrMeta: $('pr-ir-meta'),
     prIrTbody: $('pr-ir-tbody'),
@@ -10054,6 +10055,7 @@
   let prActiveExp = 'ALL';      // 'ALL' or YYYY-MM-DD (highlighted jump target)
   let prValPriceOverride = null;
   let prRiskCollapsed = false;
+  let prExpCollapsed = true;
   let prSkewOpen = false;
   let prSkewExp = '';
   let prReqSeq = 0;
@@ -10804,6 +10806,7 @@
     renderPricerUnderlyingBar();
     renderPricerTable();
     renderPricerRiskMatrix();
+    renderPricerExpParamsPanel();
     renderPricerBottomBar();
     renderPricerTickerStrip();
     if (prSkewOpen) renderPricerSkewDrawer();
@@ -10965,17 +10968,38 @@
     }, 350);
   }
 
-  // --- Expiration Parameters Modal (Actant Exp) ---
-  function openPrExpModal() {
-    if (!prSymbol || prSurfaces.size === 0) {
-      showToast('Load a symbol in PRICER first to inspect Expiration Parameters');
+  // --- Docked Collapsible Expiration Parameters Panel (Actant Exp) ---
+  function setPrExpCollapsed(collapsed) {
+    prExpCollapsed = Boolean(collapsed);
+    els.prExpPanel?.classList.toggle('collapsed', prExpCollapsed);
+    if (els.prExpChevron) els.prExpChevron.textContent = prExpCollapsed ? '▶' : '▼';
+    els.btnPrExpParams?.classList.toggle('active', !prExpCollapsed);
+    if (!prExpCollapsed) renderPricerExpParamsPanel(true);
+  }
+
+  function renderPricerExpParamsPanel(force = false) {
+    if (!els.prExpParamsTbody) return;
+    const loadedExps = prExpiries.map(e => e.expiry).filter(exp => prSurfaces.has(exp));
+    const pinnedCnt = loadedExps.filter(exp => prSurfaces.get(exp)?.manualPinned).length;
+
+    if (els.prExpSummary) {
+      if (!prSymbol || loadedExps.length === 0) {
+        els.prExpSummary.textContent = 'No expirations loaded';
+      } else {
+        const valPr = getPrValPrice();
+        const pinTxt = pinnedCnt > 0 ? ` · ${pinnedCnt} MANUAL PINNED` : ' · Live Auto-Blend';
+        els.prExpSummary.textContent = `${loadedExps.length} loaded${valPr ? ` · ValPr ${valPr.toFixed(3)}` : ''}${pinTxt}`;
+      }
+    }
+
+    // Don't clobber an input the user is currently typing in unless forced (e.g. after Apply/Reset)
+    if (!force && els.prExpParamsTbody.contains(document.activeElement)) return;
+
+    if (!prSymbol || loadedExps.length === 0) {
+      els.prExpParamsTbody.innerHTML = '<tr><td colspan="15" style="text-align:center;color:var(--text-muted);padding:6px;">Load a symbol to view &amp; edit expiration skew parameters.</td></tr>';
       return;
     }
-    if (els.prExpModalTitle) els.prExpModalTitle.textContent = `Expiration Parameters — ${prSymbol}`;
-    const valPr = getPrValPrice();
-    if (els.prExpModalSub) els.prExpModalSub.textContent = valPr ? `ValPr ${valPr.toFixed(2)}` : '';
 
-    const loadedExps = prExpiries.map(e => e.expiry).filter(exp => prSurfaces.has(exp));
     els.prExpParamsTbody.innerHTML = loadedExps.map(exp => {
       const s = prSurfaces.get(exp);
       const p = s.modelParams || {};
@@ -11001,12 +11025,12 @@
         </tr>
       `;
     }).join('');
-    els.modalPrExp?.classList.remove('hidden');
   }
 
-  async function applyPrExpParams(closeAfter = false) {
+  async function applyPrExpParams() {
     if (!prSymbol || !els.prExpParamsTbody) return;
     const rows = Array.from(els.prExpParamsTbody.querySelectorAll('tr[data-pr-param-exp]'));
+    if (rows.length === 0) return;
     const expiries = [];
     for (const tr of rows) {
       const exp = tr.dataset.prParamExp;
@@ -11029,9 +11053,8 @@
         prSurfaces.set(exp, surf);
       }
       await repricePricerFromServer();
+      renderPricerExpParamsPanel(true);
       showToast(`Applied skew parameters for ${prSymbol}`);
-      if (closeAfter) els.modalPrExp?.classList.add('hidden');
-      else openPrExpModal();
     } catch (err) {
       showToast(err.message || 'Could not apply parameters');
     }
@@ -11051,7 +11074,7 @@
           prSurfaces.set(exp, surf);
         }
         await repricePricerFromServer();
-        openPrExpModal();
+        renderPricerExpParamsPanel(true);
         showToast(`Reset ${prSymbol} parameters to live Market+Model blend`);
       }
     } catch {
@@ -11364,11 +11387,26 @@
     });
   }
 
-  // Exp / IR / DIV Modal Triggers & Actions
-  if (els.btnPrExpParams) els.btnPrExpParams.addEventListener('click', openPrExpModal);
-  if (els.btnPrExpApply) els.btnPrExpApply.addEventListener('click', () => applyPrExpParams(false));
-  if (els.btnPrExpOk) els.btnPrExpOk.addEventListener('click', () => applyPrExpParams(true));
+  // Collapsible Expiration Parameters Panel & IR/DIV Modal Actions
+  if (els.prExpHead) {
+    els.prExpHead.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      setPrExpCollapsed(!prExpCollapsed);
+    });
+  }
+  if (els.btnPrExpParams) {
+    els.btnPrExpParams.addEventListener('click', () => setPrExpCollapsed(!prExpCollapsed));
+  }
+  if (els.btnPrExpApply) els.btnPrExpApply.addEventListener('click', () => applyPrExpParams());
   if (els.btnPrExpReset) els.btnPrExpReset.addEventListener('click', resetPrExpParams);
+  if (els.prExpParamsTbody) {
+    els.prExpParamsTbody.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('input.pr-param-inp')) {
+        e.preventDefault();
+        applyPrExpParams();
+      }
+    });
+  }
 
   if (els.btnPrIr) els.btnPrIr.addEventListener('click', openPrIrModal);
   if (els.btnPrIrSave) els.btnPrIrSave.addEventListener('click', savePrIrRates);

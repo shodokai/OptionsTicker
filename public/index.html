@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=32" />
+  <link rel="stylesheet" href="/styles.css?v=33" />
 </head>
 <body>
   <div class="app-shell">
@@ -697,12 +697,51 @@
           </div>
         </section>
 
+        <!-- Collapsible Expiration Parameters Panel (docked below Risk Matrix) -->
+        <section id="pr-exp-panel" class="pr-risk-panel pr-exp-panel collapsed" aria-label="Expiration Skew Parameters">
+          <div id="pr-exp-head" class="pr-risk-head">
+            <div class="pr-risk-head-left">
+              <span id="pr-exp-chevron" class="pr-risk-chevron">▶</span>
+              <span class="pr-risk-title">EXPIRATION PARAMETERS</span>
+              <span id="pr-exp-summary" class="pr-risk-summary mono">Click to expand &amp; edit ATM Vol, slopes, curvature, cutoffs, caps, beta</span>
+            </div>
+            <div class="pr-risk-head-right">
+              <button id="btn-pr-exp-reset" type="button" class="btn-xs" title="Clear manual pins and revert to live Market+Model blend">Reset to Live</button>
+              <button id="btn-pr-exp-apply" type="button" class="btn-xs btn-xs-blue" title="Apply parameter edits &amp; reprice immediately (or press Enter in any cell)">Apply</button>
+            </div>
+          </div>
+          <div id="pr-exp-body" class="pr-risk-body pr-exp-body">
+            <table class="pr-exp-table mono">
+              <thead>
+                <tr>
+                  <th class="pr-rk-left">Expiry</th>
+                  <th title="Effective variance days to expiry">T<sub>eff</sub></th>
+                  <th title="ATM Volatility % (PEC2)">ATM Vol%</th>
+                  <th title="Effective Forward F_eff">F<sub>eff</sub></th>
+                  <th title="Put Downslope (dnSkew, PEC4)">dnSkew</th>
+                  <th title="Call Upslope (upSkew, PEC5)">upSkew</th>
+                  <th title="Put Convexity (dnCurv, PEC6)">dnCurv</th>
+                  <th title="Call Convexity (upCurv, PEC7)">upCurv</th>
+                  <th title="Put Wing Cutoff (σ)">dnCut</th>
+                  <th title="Call Wing Cutoff (σ)">upCut</th>
+                  <th title="Put Wing Cap (+vol pts)">dnCap</th>
+                  <th title="Call Wing Cap (+vol pts)">upCap</th>
+                  <th title="Spot-Vol Slide Beta (0=sticky-Δ, 1=sticky-K)">Beta</th>
+                  <th title="Confidence Blend %">Conf</th>
+                  <th title="HTB Borrow %">HTB</th>
+                </tr>
+              </thead>
+              <tbody id="pr-exp-params-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
         <!-- Bottom Expiration Jump & Parameter Action Bar -->
         <div class="pr-bottom-bar">
           <div id="pr-exp-buttons" class="pr-exp-buttons mono"></div>
           <div class="pr-action-buttons">
             <button id="btn-pr-risk-toggle" type="button" class="pr-act-btn active" title="Show/Hide Risk Matrix">Risk</button>
-            <button id="btn-pr-exp-params" type="button" class="pr-act-btn pr-act-primary" title="Open Expiration Skew Parameters window (ATM Vol, Slopes, Curvature, Cutoffs, Caps, Beta)">Exp</button>
+            <button id="btn-pr-exp-params" type="button" class="pr-act-btn" title="Show/Hide Expiration Skew Parameters panel">Exp</button>
             <button id="btn-pr-ir" type="button" class="pr-act-btn" title="Edit Interest Rate Curve r(T)">IR</button>
             <button id="btn-pr-div" type="button" class="pr-act-btn" title="Edit Discrete Dividend Schedule for active symbol">DIV</button>
           </div>
@@ -1730,58 +1769,6 @@
     </div>
   </div>
 
-  <!-- Actant-Style Expiration Parameters Modal (Exp) -->
-  <div id="modal-pr-exp" class="modal-backdrop hidden" style="z-index: 2550;">
-    <div class="modal pr-exp-modal-card">
-      <div class="modal-head">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <h3 id="pr-exp-modal-title" style="margin:0;">Expiration Parameters</h3>
-          <span id="pr-exp-modal-sub" class="mono" style="font-size:11px; color:var(--text-muted);"></span>
-        </div>
-        <button type="button" class="modal-close" data-close="modal-pr-exp" aria-label="Close">✕</button>
-      </div>
-      <div class="modal-body pr-exp-modal-body">
-        <div class="pr-exp-modal-hint">
-          Edit per-expiration surface parameters (mirrors Actant PEC2–PEC10: ATM Vol %, ValPr, Put/Call Slopes &amp; Curvatures, Cutoffs, Caps, and Spot-Vol Beta). Click <b>Apply</b> to reprice immediately or <b>Reset to Live</b> to resume automatic Market+Flow blending.
-        </div>
-        <div class="pr-exp-table-wrap">
-          <table class="pr-exp-table mono">
-            <thead>
-              <tr>
-                <th class="pr-rk-left">Expiry</th>
-                <th title="Effective variance days to expiry">T<sub>eff</sub></th>
-                <th title="ATM Volatility % (PEC2)">ATM Vol%</th>
-                <th title="Effective Forward F_eff">F<sub>eff</sub></th>
-                <th title="Put Downslope (dnSkew × 100, PEC4)">dnSkew</th>
-                <th title="Call Upslope (upSkew × 100, PEC5)">upSkew</th>
-                <th title="Put Convexity (dnCurv × 100, PEC6)">dnCurv</th>
-                <th title="Call Convexity (upCurv × 100, PEC7)">upCurv</th>
-                <th title="Put Wing Cutoff (σ)">dnCut</th>
-                <th title="Call Wing Cutoff (σ)">upCut</th>
-                <th title="Put Wing Cap (+vol pts)">dnCap</th>
-                <th title="Call Wing Cap (+vol pts)">upCap</th>
-                <th title="Spot-Vol Slide Beta (0=sticky-Δ, 1=sticky-K)">Beta</th>
-                <th title="Confidence Blend %">Conf</th>
-                <th title="HTB Borrow %">HTB</th>
-              </tr>
-            </thead>
-            <tbody id="pr-exp-params-tbody"></tbody>
-          </table>
-        </div>
-        <div class="pr-modal-foot">
-          <div class="pr-modal-foot-left">
-            <button id="btn-pr-exp-reset" type="button" class="btn-xs" title="Clear manual pins and revert to live Market+Model blend">Reset to Live</button>
-          </div>
-          <div class="pr-modal-foot-right">
-            <button type="button" class="btn-xs" data-close="modal-pr-exp">Cancel</button>
-            <button id="btn-pr-exp-apply" type="button" class="btn-xs btn-xs-blue">Apply</button>
-            <button id="btn-pr-exp-ok" type="button" class="btn-xs btn-xs-blue">OK</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- Interest Rate Curve Modal (IR) -->
   <div id="modal-pr-ir" class="modal-backdrop hidden" style="z-index: 2550;">
     <div class="modal pr-small-modal-card">
@@ -1861,6 +1848,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=53"></script>
+  <script src="/app.js?v=54"></script>
 </body>
 </html>

@@ -5503,6 +5503,23 @@ body.opt-resizing * {
 .pr-risk-panel.collapsed .pr-risk-body {
   display: none;
 }
+.pr-exp-panel .pr-exp-body {
+  max-height: 175px;
+}
+.pr-exp-panel .pr-param-inp {
+  width: 54px;
+  height: 19px;
+  font-size: 10.5px;
+  padding: 0 4px;
+}
+.pr-exp-panel .pr-exp-table th {
+  padding: 3px 5px;
+  font-size: 9.5px;
+}
+.pr-exp-panel .pr-exp-table td {
+  padding: 2px 4px;
+  font-size: 10.5px;
+}
 .pr-risk-table {
   width: 100%;
   border-collapse: collapse;
