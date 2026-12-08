@@ -10109,6 +10109,58 @@
     const v = Number(prLeansStore[prLeanKey(sym, exp, side, strike)]);
     return Number.isFinite(v) ? v : 0;
   }
+  function buildServerLeansForSymbol(targetSym) {
+    const sym = sanitizeSymbol(targetSym);
+    const out = {};
+    if (!sym) return out;
+    const pfx = `${sym}:`;
+    for (const [k, rawVal] of Object.entries(prLeansStore || {})) {
+      if (!k.startsWith(pfx)) continue;
+      const parts = k.split(':');
+      if (parts.length < 4) continue;
+      const exp = parts[1];
+      const side = String(parts[2] || '').toUpperCase().startsWith('C') ? 'C' : 'P';
+      const strikeNum = Number(parts[3]);
+      const val = Number(rawVal);
+      if (!exp || !Number.isFinite(strikeNum) || !Number.isFinite(val) || Math.abs(val) < 1e-6) continue;
+      out[`${exp}:${strikeNum}:${side}`] = val;
+    }
+    return out;
+  }
+
+  function buildAllServerLeansBySymbol() {
+    const map = {};
+    for (const [k, rawVal] of Object.entries(prLeansStore || {})) {
+      const parts = k.split(':');
+      if (parts.length < 4) continue;
+      const sym = sanitizeSymbol(parts[0]);
+      const exp = parts[1];
+      const side = String(parts[2] || '').toUpperCase().startsWith('C') ? 'C' : 'P';
+      const strikeNum = Number(parts[3]);
+      const val = Number(rawVal);
+      if (!sym || !exp || !Number.isFinite(strikeNum) || !Number.isFinite(val) || Math.abs(val) < 1e-6) continue;
+      if (!map[sym]) map[sym] = {};
+      map[sym][`${exp}:${strikeNum}:${side}`] = val;
+    }
+    return map;
+  }
+
+  async function syncPrLeansToServer(sym = null) {
+    try {
+      const payload = sym
+        ? { symbol: sanitizeSymbol(sym), leans: buildServerLeansForSymbol(sym) }
+        : { leansBySymbol: buildAllServerLeansBySymbol() };
+      const data = await fetchJsonSafe('/api/opportunities/leans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (typeof applyOpportunitiesPayload === 'function') {
+        applyOpportunitiesPayload(data);
+      }
+    } catch { /* silent */ }
+  }
+
   function setPrLean(sym, exp, side, strike, val) {
     const k = prLeanKey(sym, exp, side, strike);
     const num = Number(val);
@@ -10118,6 +10170,7 @@
       prLeansStore[k] = Number(num.toFixed(4));
     }
     saveJsonStore(PR_LEANS_STORAGE_KEY, prLeansStore);
+    void syncPrLeansToServer(sym);
   }
 
   function ensureSymPosObj(sym) {
@@ -11378,6 +11431,7 @@
         if (k.startsWith(pfx)) delete prLeansStore[k];
       }
       saveJsonStore(PR_LEANS_STORAGE_KEY, prLeansStore);
+      void syncPrLeansToServer(prSymbol);
       renderPricerAll();
       showToast(`Cleared $/¢ leans for ${prSymbol}`);
     });
@@ -11506,15 +11560,9 @@
     for (const raw of items) {
       const sym = raw.symbol;
       const exp = raw.expiry;
-      const key = `${exp}:${raw.strike}:${raw.type}`;
-      // Overlay any locally saved PRICER AbsA lean for this symbol
-      let lean = Number(raw.lean) || 0;
-      try {
-        const localLeans = loadPrLocalMap('leans', sym);
-        if (localLeans && Number.isFinite(Number(localLeans[key]))) {
-          lean = Number(localLeans[key]);
-        }
-      } catch { /* ignore */ }
+      // Overlay live PRICER AbsA lean for this exact contract
+      const localLean = getPrLean(sym, exp, raw.type, raw.strike);
+      const lean = Math.abs(localLean) >= 1e-6 ? localLean : (Number(raw.lean) || 0);
 
       const theoBase = Number(raw.theo);
       const adjThRaw = Math.max(0, (Number.isFinite(theoBase) ? theoBase : Number(raw.adjTh || 0)) + lean);
@@ -11545,7 +11593,9 @@
         : (spotDriftPct > 0.75 ? `spot ${spotDriftPct.toFixed(2)}%` : null);
 
       const hasLocalLean = Math.abs(lean) >= 0.001;
-      const category = (raw.isManualPin || hasLocalLean) ? 'PINNED' : raw.category;
+      const isManualPin = Boolean(raw.isManualPin || hasLocalLean);
+      const isCabinet = Boolean(raw.isCabinet) && !isManualPin;
+      const category = isManualPin ? 'PINNED' : raw.category;
       const tags = Array.isArray(raw.tags) ? [...raw.tags] : [];
       if (hasLocalLean && !tags.includes('LEAN')) tags.push('LEAN');
 
@@ -11560,6 +11610,8 @@
         edgePct,
         adjTh,
         lean,
+        isManualPin,
+        isCabinet,
         category,
         tags,
         quoteAgeSec,
@@ -11849,7 +11901,10 @@
   renderScanSidebar();
   renderToolbar();
   connectStream();
-  setTimeout(fetchOpportunitiesSnapshot, 1200);
+  setTimeout(() => {
+    void syncPrLeansToServer();
+    fetchOpportunitiesSnapshot();
+  }, 1000);
   setTimeout(() => {
     if (!wsInitReceived) loadInitialStateFromHttp();
   }, 1500);

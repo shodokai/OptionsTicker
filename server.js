@@ -2070,6 +2070,7 @@ const server = http.createServer(async (req, res) => {
           if (surf) surfaces[exp] = surf;
         }
         markTheoDirty(sym);
+        reEvaluateCachedOpportunitiesForSymbol(sym, st);
         return sendJson(res, 200, { ok: true, symbol: sym, surfaces }, req);
       } catch (err) {
         return sendJson(res, 400, { error: err.message || 'Invalid params payload' });
@@ -2084,6 +2085,7 @@ const server = http.createServer(async (req, res) => {
         const expiry = body?.expiry ? String(body.expiry).trim() : null;
         const surfaces = theoEngine.resetExpiryParams(sym, expiry, Date.now());
         markTheoDirty(sym);
+        reEvaluateCachedOpportunitiesForSymbol(sym, st);
         return sendJson(res, 200, { ok: true, symbol: sym, surfaces }, req);
       } catch (err) {
         return sendJson(res, 400, { error: err.message || 'Failed to reset parameters' });
@@ -2133,6 +2135,35 @@ const server = http.createServer(async (req, res) => {
         ...snap,
         scanner: getOppScannerPublicState()
       }, req);
+    }
+
+    if (pathname === '/api/opportunities/leans' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        if (body?.leansBySymbol && typeof body.leansBySymbol === 'object') {
+          for (const [rawSym, leansObj] of Object.entries(body.leansBySymbol)) {
+            const s = sanitizeSymbol(rawSym);
+            if (s) opportunityBook.setLeans(s, leansObj || {});
+          }
+        } else if (body?.symbol) {
+          const s = sanitizeSymbol(body.symbol);
+          if (s) opportunityBook.setLeans(s, body.leans || {});
+        }
+        const snap = opportunityBook.getSnapshot({
+          livePrices: st.livePrices,
+          maxAgeSec: 90,
+          maxSpotDriftPct: 0.75,
+          nowMs: Date.now()
+        });
+        broadcastOpportunitiesSnapshot(st);
+        return sendJson(res, 200, {
+          ok: true,
+          ...snap,
+          scanner: getOppScannerPublicState()
+        }, req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to sync leans' });
+      }
     }
 
     if (pathname === '/api/opportunities/scan' && req.method === 'POST') {
@@ -2787,6 +2818,28 @@ function flushTheoUpdates() {
 }
 
 setInterval(flushTheoUpdates, 500);
+
+function reEvaluateCachedOpportunitiesForSymbol(sym, st) {
+  const s = sanitizeSymbol(sym);
+  if (!s) return;
+  const nowMs = Date.now();
+  let touched = false;
+  for (const entry of opportunityBook.byChain.values()) {
+    if (entry.symbol !== s || !Array.isArray(entry.strikes)) continue;
+    const enriched = theoEngine.enrichChainStrikes(s, entry.expiry, entry.strikes, nowMs);
+    const surf = theoEngine.getVisualizerPayload(s, entry.expiry, nowMs);
+    opportunityBook.updateFromChain({
+      symbol: s,
+      expiry: entry.expiry,
+      strikes: enriched,
+      spot: entry.spotAtSnapshot,
+      snapshotAt: entry.snapshotAt,
+      surface: surf
+    });
+    touched = true;
+  }
+  if (touched) broadcastOpportunitiesSnapshot(st);
+}
 
 function broadcastOpportunitiesSnapshot(st) {
   if (!wss || wss.clients.size === 0) return;

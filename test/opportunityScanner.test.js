@@ -148,4 +148,20 @@ test('OpportunityBook enforces quote-age, spot-drift guardrails, and auto-reveri
   });
   assert.equal(snapAged.items[0].isStale, true);
   assert.match(snapAged.items[0].staleReason, /age>60s/);
+
+  // 5. setLeans immediately surfaces manually leaned $0.05-bid strike (CYTK DEC26 60C +0.50 lean) as PINNED (never hidden as cabinet)
+  const cytkStrikes = [
+    { strike: 60, call: { bid: 0.05, ask: 0.35, theo: 0.205, theoIv: 47.7, theoDelta: 0.10, theoVega: 0.02 } }
+  ];
+  book.updateFromChain({ symbol: 'CYTK', expiry: '2026-12-18', strikes: cytkStrikes, spot: 53.34, snapshotAt: t0 + 12000 });
+  assert.equal(book.getSnapshot({ symbols: ['CYTK'], nowMs: t0 + 12000 }).items.length, 0);
+
+  book.setLeans('CYTK', { '2026-12-18:60:C': 0.50 });
+  const cytkSnap = book.getSnapshot({ symbols: ['CYTK'], livePrices: { CYTK: 53.34 }, nowMs: t0 + 12500 });
+  assert.equal(cytkSnap.items.length, 1);
+  assert.equal(cytkSnap.items[0].side, 'BUY');
+  assert.equal(cytkSnap.items[0].edge, 0.355);
+  assert.equal(cytkSnap.items[0].category, 'PINNED');
+  assert.equal(cytkSnap.items[0].isCabinet, false);
+  assert.equal(cytkSnap.freshCount, 1);
 });
