@@ -10702,8 +10702,9 @@
 
   function renderPricerTickerStrip() {
     if (!els.prTickerStrip) return;
-    const syms = (serverConfig.portfolio || []).map(p => sanitizeSymbol(p.symbol)).filter(Boolean);
-    if (prSymbol && !syms.includes(prSymbol)) syms.unshift(prSymbol);
+    const symSet = new Set((serverConfig.portfolio || []).map(p => sanitizeSymbol(p.symbol)).filter(Boolean));
+    if (prSymbol) symSet.add(prSymbol);
+    const syms = Array.from(symSet).sort((a, b) => a.localeCompare(b));
     if (syms.length === 0) {
       els.prTickerStrip.innerHTML = '';
       return;
