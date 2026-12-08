@@ -75,7 +75,8 @@ import {
 } from './lib/normalizer.js';
 import {
   fetchDailyTreasuryCurve,
-  projectDividendSchedule
+  projectDividendSchedule,
+  computeUnderlyingValPrice
 } from './lib/pricing.js';
 import { TheoSurfaceManager } from './lib/skewModel.js';
 
@@ -1833,7 +1834,8 @@ const server = http.createServer(async (req, res) => {
           st.livePrices[sym] = snapshot.last;
           st.pendingPrices[sym] = snapshot.last;
           simulator.setLivePrices(st.livePrices);
-          if (theoEngine.onSpotTick(sym, snapshot.last, Date.now())) {
+          const valPr = computeUnderlyingValPrice(snapshot) || snapshot.last;
+          if (theoEngine.onSpotTick(sym, valPr, Date.now())) {
             markTheoDirty(sym);
           }
         }
@@ -1905,13 +1907,14 @@ const server = http.createServer(async (req, res) => {
           ? await uwClient.getOptionChainExpiry(sym, expiry, { forceRefresh })
           : simulator.getOptionChainExpiry(sym, expiry);
 
-        // Resolve best spot price for anchoring the live skew surface
-        let spotVal = Number.isFinite(st.livePrices[sym]) ? st.livePrices[sym] : null;
+        // Resolve best valuation price (50% NBBO Mid + 50% Micro-Price when BBO available)
+        const cachedSnap = uwClient.snapshotCache?.get(sym)?.data || null;
+        const liveLast = Number.isFinite(st.livePrices[sym]) ? st.livePrices[sym] : null;
+        let spotVal = cachedSnap
+          ? computeUnderlyingValPrice({ ...cachedSnap, last: liveLast ?? cachedSnap.last })
+          : liveLast;
         if (!spotVal && !useLive && simulator.quotes[sym]?.price) {
           spotVal = simulator.quotes[sym].price;
-        }
-        if (!spotVal && uwClient.snapshotCache?.get(sym)?.data?.last) {
-          spotVal = Number(uwClient.snapshotCache.get(sym).data.last);
         }
         // Fallback: infer approximate spot from ATM call/put parity if no stock quote cached yet
         if (!spotVal && Array.isArray(data.strikes) && data.strikes.length > 0) {
@@ -1928,7 +1931,6 @@ const server = http.createServer(async (req, res) => {
         }
 
         // Seed dividends from cached UW snapshot if present (0 extra API calls)
-        const cachedSnap = uwClient.snapshotCache?.get(sym)?.data;
         if (cachedSnap) seedDividendsFromSnapshot(sym, cachedSnap);
 
         let enrichedStrikes = data.strikes;

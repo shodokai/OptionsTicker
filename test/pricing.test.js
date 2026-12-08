@@ -10,6 +10,7 @@ import {
   interpolateRate,
   normalizeDividendSchedule,
   projectDividendSchedule,
+  computeUnderlyingValPrice,
   computeStructuralForward,
   detectImpliedForwardAndBorrow,
   bsPrice,
@@ -244,4 +245,18 @@ test('Performance: pricing 100 American strikes completes well under 5 ms', () =
   }
   const elapsed = performance.now() - t0;
   assert.ok(elapsed < 25, `100 American strikes took ${elapsed.toFixed(2)}ms (too slow)`);
+});
+
+test('computeUnderlyingValPrice blends 50% NBBO Mid + 50% Size-Weighted Micro-Price with safe fallbacks', () => {
+  // 10.00 x 10.20, size 80 x 20 -> Mid = 10.10, Micro = (10*20 + 10.20*80)/100 = 10.16 -> 50/50 = 10.13
+  const v = computeUnderlyingValPrice({ bid: 10.00, ask: 10.20, bidSize: 80, askSize: 20, last: 10.10 });
+  assert.ok(Math.abs(v - 10.13) < 1e-6, `Expected 10.13, got ${v}`);
+
+  // Missing sizes -> falls back to NBBO Mid
+  const vMid = computeUnderlyingValPrice({ bid: 10.00, ask: 10.20, last: 10.05 });
+  assert.ok(Math.abs(vMid - 10.10) < 1e-6);
+
+  // Stale NBBO when live last broke > 1% outside -> trusts live last
+  const vStale = computeUnderlyingValPrice({ bid: 10.00, ask: 10.20, bidSize: 80, askSize: 20, last: 10.50 });
+  assert.equal(vStale, 10.50);
 });

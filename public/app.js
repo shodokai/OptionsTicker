@@ -10142,18 +10142,54 @@
     saveJsonStore(PR_POS_STORAGE_KEY, prPosStore);
   }
 
-  function getPrValPrice() {
-    if (Number.isFinite(prValPriceOverride) && prValPriceOverride > 0) return prValPriceOverride;
-    if (prSymbol && Number.isFinite(Number(livePrices[prSymbol])) && Number(livePrices[prSymbol]) > 0) {
-      return Number(livePrices[prSymbol]);
+  function computePrValPriceInfo() {
+    if (Number.isFinite(prValPriceOverride) && prValPriceOverride > 0) {
+      return { price: prValPriceOverride, mode: 'override', note: `Manual override: ${prValPriceOverride.toFixed(3)}` };
     }
-    if (prQuote && prQuote.symbol === prSymbol && Number.isFinite(Number(prQuote.last)) && Number(prQuote.last) > 0) {
-      return Number(prQuote.last);
+    const q = (prQuote && prQuote.symbol === prSymbol) ? prQuote : ((quoteBoxData && quoteBoxData.symbol === prSymbol) ? quoteBoxData : null);
+    const liveLast = (prSymbol && Number.isFinite(Number(livePrices[prSymbol])) && Number(livePrices[prSymbol]) > 0)
+      ? Number(livePrices[prSymbol])
+      : (Number.isFinite(Number(q?.last)) && Number(q.last) > 0 ? Number(q.last) : null);
+
+    const b = Number(q?.bid);
+    const a = Number(q?.ask);
+    const qB = Number(q?.bidSize);
+    const qA = Number(q?.askSize);
+    const hasBbo = Number.isFinite(b) && Number.isFinite(a) && b > 0 && a > b;
+
+    if (hasBbo) {
+      // If live WS last has moved > 1% outside stale REST NBBO, use liveLast
+      if (liveLast !== null && (liveLast > a * 1.01 || liveLast < b * 0.99)) {
+        return { price: liveLast, mode: 'last', note: `Live Last (${liveLast.toFixed(3)}) — NBBO stale` };
+      }
+      const mid = 0.5 * (b + a);
+      if (Number.isFinite(qB) && Number.isFinite(qA) && qB > 0 && qA > 0) {
+        const micro = (b * qA + a * qB) / (qB + qA);
+        const val = 0.5 * mid + 0.5 * micro;
+        return {
+          price: val,
+          mode: 'blend50',
+          mid,
+          micro,
+          note: `50% NBBO Mid (${mid.toFixed(3)}) + 50% Size-Weighted Micro (${micro.toFixed(3)}) = ${val.toFixed(3)}`
+        };
+      }
+      return { price: mid, mode: 'mid', mid, note: `NBBO Mid (${mid.toFixed(3)}) — sizes unavailable` };
+    }
+
+    if (liveLast !== null) {
+      return { price: liveLast, mode: 'last', note: `Last (${liveLast.toFixed(3)})` };
     }
     for (const s of prSurfaces.values()) {
-      if (Number.isFinite(Number(s?.spot)) && Number(s.spot) > 0) return Number(s.spot);
+      if (Number.isFinite(Number(s?.spot)) && Number(s.spot) > 0) {
+        return { price: Number(s.spot), mode: 'surface', note: `Surface spot (${Number(s.spot).toFixed(3)})` };
+      }
     }
-    return null;
+    return { price: null, mode: 'none', note: '' };
+  }
+
+  function getPrValPrice() {
+    return computePrValPriceInfo().price;
   }
 
   function fmtActantExpCode(iso, allExps = prExpiries) {
@@ -10208,7 +10244,8 @@
     els.prUlSym.textContent = prSymbol;
     const q = (prQuote && prQuote.symbol === prSymbol) ? prQuote : ((quoteBoxData && quoteBoxData.symbol === prSymbol) ? quoteBoxData : null);
     const liveSpot = Number.isFinite(Number(livePrices[prSymbol])) ? Number(livePrices[prSymbol]) : (Number.isFinite(Number(q?.last)) ? Number(q.last) : null);
-    const valPr = getPrValPrice();
+    const valInfo = computePrValPriceInfo();
+    const valPr = valInfo.price;
 
     let chg = null;
     if (liveSpot !== null && Number.isFinite(Number(q?.prevClose)) && Number(q.prevClose) > 0) {
@@ -10235,11 +10272,15 @@
     els.prUlLast.textContent = liveSpot !== null ? liveSpot.toFixed(2) : '—';
     els.prUlHigh.textContent = Number.isFinite(Number(q?.high)) && Number(q.high) > 0 ? Number(q.high).toFixed(2) : '—';
     els.prUlLow.textContent = Number.isFinite(Number(q?.low)) && Number(q.low) > 0 ? Number(q.low).toFixed(2) : '—';
-    els.prUlVol.textContent = Number.isFinite(Number(q?.volume)) && Number(q.volume) > 0 ? Number(q.volume).toLocaleString() : '—';
+    const dayVolVal = Number(q?.dayVol ?? q?.volume);
+    els.prUlVol.textContent = Number.isFinite(dayVolVal) && dayVolVal > 0 ? dayVolVal.toLocaleString() : '—';
 
     if (els.prUlValpr && document.activeElement !== els.prUlValpr) {
       els.prUlValpr.value = valPr !== null ? valPr.toFixed(3) : '';
       els.prUlValpr.classList.toggle('is-overridden', Number.isFinite(prValPriceOverride) && prValPriceOverride > 0);
+      if (valInfo.note) {
+        els.prUlValpr.title = `${valInfo.note}\nClick to override; clear & Enter to resume live.`;
+      }
     }
     if (els.prUlPos && document.activeElement !== els.prUlPos) {
       els.prUlPos.value = String(getPrUlPos(prSymbol));
@@ -10859,6 +10900,9 @@
           if (Number.isFinite(Number(qRes.quote.last))) livePrices[sym] = Number(qRes.quote.last);
           if (Number.isFinite(Number(qRes.quote.prevClose))) prevCloses[sym] = Number(qRes.quote.prevClose);
           renderPricerUnderlyingBar();
+          if (prChains.size > 0 && prValPriceOverride === null) {
+            repricePricerFromServer({ valPrice: getPrValPrice() });
+          }
         }).catch(() => {});
       }
     } catch (err) {
