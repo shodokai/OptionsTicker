@@ -10300,14 +10300,31 @@
       return '<td class="pr-mid-cell pr-mid-na">na</td>';
     }
     const mid = 0.5 * (bid + ask);
-    const diff = mid - adjTh;
+    // Positive when Theo > NBBO Mid (green), negative when Theo < NBBO Mid (red)
+    const diff = adjTh - mid;
+    const isOutsideAsk = adjTh > ask + 1e-6;
+    const isOutsideBid = adjTh < bid - 1e-6;
+
     let cls = 'pr-mid-flat';
-    if (diff >= 0.15) cls = 'pr-mid-rich-strong';
-    else if (diff >= 0.02) cls = 'pr-mid-rich';
-    else if (diff <= -0.15) cls = 'pr-mid-cheap-strong';
-    else if (diff <= -0.02) cls = 'pr-mid-cheap';
-    const txt = `${diff >= 0 ? '+' : ''}${diff.toFixed(2)}`;
-    return `<td class="pr-mid-cell ${cls}" title="NBBO Mid (${mid.toFixed(2)}) − AdjTh (${adjTh.toFixed(2)}) = ${txt}">${txt}</td>`;
+    let zoneTxt = 'at mid';
+    if (isOutsideAsk) {
+      cls = 'pr-mid-pos-outside';
+      zoneTxt = 'OUTSIDE BBO (Theo > Ask)';
+    } else if (isOutsideBid) {
+      cls = 'pr-mid-neg-outside';
+      zoneTxt = 'OUTSIDE BBO (Theo < Bid)';
+    } else if (diff >= 0.005) {
+      cls = 'pr-mid-pos-inside';
+      zoneTxt = 'inside/at BBO (Theo > Mid)';
+    } else if (diff <= -0.005) {
+      cls = 'pr-mid-neg-inside';
+      zoneTxt = 'inside/at BBO (Theo < Mid)';
+    }
+
+    const txt = Math.abs(diff) < 0.005
+      ? '0.00'
+      : `${diff > 0 ? '+' : ''}${diff.toFixed(2)}`;
+    return `<td class="pr-mid-cell ${cls}" title="AdjTh (${adjTh.toFixed(2)}) − NBBO Mid (${mid.toFixed(2)}) = ${txt} · ${zoneTxt}">${txt}</td>`;
   }
 
   function renderPricerTable() {

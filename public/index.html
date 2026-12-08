@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=31" />
+  <link rel="stylesheet" href="/styles.css?v=32" />
 </head>
 <body>
   <div class="app-shell">
@@ -632,11 +632,11 @@
                 <th class="pr-th-theo" title="Call Adjusted Theo (Model Theo + Lean)">AdjTh</th>
                 <th title="Call NBBO Ask">FAsk</th>
                 <th title="Call NBBO Ask Qty">qFA</th>
-                <th class="pr-th-mid" title="Call NBBO Mid minus AdjTh (green = rich, red = cheap)">MID</th>
+                <th class="pr-th-mid" title="Call AdjTh minus NBBO Mid (+ green = Theo over mid, - red = Theo under mid; dark flashing = outside BBO)">MID</th>
                 <!-- Center ID -->
                 <th class="pr-th-id">ID</th>
                 <!-- Puts: center -> outer right -->
-                <th class="pr-th-mid" title="Put NBBO Mid minus AdjTh (green = rich, red = cheap)">MID</th>
+                <th class="pr-th-mid" title="Put AdjTh minus NBBO Mid (+ green = Theo over mid, - red = Theo under mid; dark flashing = outside BBO)">MID</th>
                 <th title="Put NBBO Bid Qty">qFB</th>
                 <th title="Put NBBO Bid">FBid</th>
                 <th class="pr-th-theo" title="Put Adjusted Theo (Model Theo + Lean)">AdjTh</th>
@@ -1861,6 +1861,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=49"></script>
+  <script src="/app.js?v=50"></script>
 </body>
 </html>

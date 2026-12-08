@@ -5317,7 +5317,7 @@ body.opt-resizing * {
 .pr-table tbody tr.pr-row.pr-exp-alt td {
   background-color: rgba(255, 255, 255, 0.014);
 }
-.pr-table tbody tr.pr-row:hover td {
+.pr-table tbody tr.pr-row:hover td:not(.pr-mid-cell) {
   background-color: rgba(56, 189, 248, 0.08) !important;
 }
 .pr-table tbody tr.pr-row.pr-atm-after td {
@@ -5366,32 +5366,56 @@ body.opt-resizing * {
   background: #272f3d !important;
 }
 
-/* Actant MID Edge Color Cues */
+/* Actant MID Edge Color Cues (AdjTh - NBBO Mid) */
 .pr-table tbody tr.pr-row td.pr-mid-cell {
   text-align: center;
   font-weight: 800;
   font-size: 10.5px;
   min-width: 44px;
 }
-.pr-mid-rich {
-  background: rgba(16, 185, 129, 0.22) !important;
-  color: #6ee7b7 !important;
+/* Inside or equal to BBO: steady light green / light red */
+.pr-table tbody tr.pr-row td.pr-mid-pos-inside {
+  background-color: rgba(134, 239, 172, 0.28);
+  color: #dcfce7;
 }
-.pr-mid-rich-strong {
-  background: rgba(16, 185, 129, 0.42) !important;
-  color: #ecfdf5 !important;
+.pr-table tbody tr.pr-row td.pr-mid-neg-inside {
+  background-color: rgba(252, 165, 165, 0.28);
+  color: #fee2e2;
 }
-.pr-mid-cheap {
-  background: rgba(239, 68, 68, 0.24) !important;
-  color: #fca5a5 !important;
+/* Outside BBO: dark green / dark red with slow flashing */
+@keyframes pr-mid-flash-green {
+  0%, 100% {
+    background-color: #064e3b;
+    box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.55);
+  }
+  50% {
+    background-color: #15803d;
+    box-shadow: inset 0 0 0 1px rgba(167, 243, 208, 0.95);
+  }
 }
-.pr-mid-cheap-strong {
-  background: rgba(220, 38, 38, 0.48) !important;
-  color: #fef2f2 !important;
+@keyframes pr-mid-flash-red {
+  0%, 100% {
+    background-color: #6b1111;
+    box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.55);
+  }
+  50% {
+    background-color: #b91c1c;
+    box-shadow: inset 0 0 0 1px rgba(254, 202, 202, 0.95);
+  }
 }
-.pr-mid-flat {
-  background: rgba(148, 163, 184, 0.08) !important;
-  color: #94a3b8 !important;
+.pr-table tbody tr.pr-row td.pr-mid-pos-outside {
+  background-color: #064e3b;
+  color: #ffffff;
+  animation: pr-mid-flash-green 1.8s ease-in-out infinite;
+}
+.pr-table tbody tr.pr-row td.pr-mid-neg-outside {
+  background-color: #6b1111;
+  color: #ffffff;
+  animation: pr-mid-flash-red 1.8s ease-in-out infinite;
+}
+.pr-table tbody tr.pr-row td.pr-mid-flat {
+  background-color: rgba(148, 163, 184, 0.08);
+  color: #94a3b8;
 }
 .pr-mid-na {
   background: rgba(168, 85, 247, 0.20) !important;
