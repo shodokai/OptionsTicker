@@ -10293,6 +10293,10 @@
     return strikes.slice(Math.max(0, closestIdx - half), Math.min(strikes.length, closestIdx + half + 1));
   }
 
+  function roundHalfCent(v) {
+    return Math.round(Number(v) * 200) / 200;
+  }
+
   function renderPrMidCell(sideData, adjTh) {
     const bid = Number(sideData?.bid);
     const ask = Number(sideData?.ask);
@@ -10300,35 +10304,35 @@
       return '<td class="pr-mid-cell pr-mid-na">na</td>';
     }
     const mid = 0.5 * (bid + ask);
-    const diffMid = adjTh - mid;
-    const edgeAboveAsk = adjTh - ask; // > 0 when Theo > Ask (buy edge)
-    const edgeBelowBid = bid - adjTh; // > 0 when Theo < Bid (sell edge)
+    const diffMid = roundHalfCent(adjTh - mid);
+    const edgeAboveAsk = roundHalfCent(adjTh - ask); // > 0 when Theo > Ask (buy edge)
+    const edgeBelowBid = roundHalfCent(bid - adjTh); // > 0 when Theo < Bid (sell edge)
 
     // Strictly outside BBO by >= $0.01: show executable edge outside BBO with dark flashing highlight
     if (edgeAboveAsk >= 0.01 - 1e-6) {
-      const txt = `+${edgeAboveAsk.toFixed(2)}`;
-      return `<td class="pr-mid-cell pr-mid-pos-outside" title="EDGE TO BUY: AdjTh (${adjTh.toFixed(2)}) − Ask (${ask.toFixed(2)}) = ${txt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(2)}">${txt}</td>`;
+      const txt = `+${edgeAboveAsk.toFixed(3)}`;
+      return `<td class="pr-mid-cell pr-mid-pos-outside" title="EDGE TO BUY: AdjTh (${adjTh.toFixed(3)}) − Ask (${ask.toFixed(2)}) = ${txt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(3)}">${txt}</td>`;
     }
     if (edgeBelowBid >= 0.01 - 1e-6) {
-      const txt = `-${edgeBelowBid.toFixed(2)}`;
-      return `<td class="pr-mid-cell pr-mid-neg-outside" title="EDGE TO SELL: AdjTh (${adjTh.toFixed(2)}) − Bid (${bid.toFixed(2)}) = ${txt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(2)}">${txt}</td>`;
+      const txt = `-${edgeBelowBid.toFixed(3)}`;
+      return `<td class="pr-mid-cell pr-mid-neg-outside" title="EDGE TO SELL: AdjTh (${adjTh.toFixed(3)}) − Bid (${bid.toFixed(2)}) = ${txt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(3)}">${txt}</td>`;
     }
 
     // Standard calculation & steady light colors (inside/equal BBO or < $0.01 outside BBO)
     let cls = 'pr-mid-flat';
     let zoneTxt = 'at mid';
-    if (diffMid >= 0.005) {
+    if (diffMid >= 0.005 - 1e-6) {
       cls = 'pr-mid-pos-inside';
       zoneTxt = 'inside/at BBO (Theo > Mid)';
-    } else if (diffMid <= -0.005) {
+    } else if (diffMid <= -0.005 + 1e-6) {
       cls = 'pr-mid-neg-inside';
       zoneTxt = 'inside/at BBO (Theo < Mid)';
     }
 
-    const txt = Math.abs(diffMid) < 0.005
-      ? '0.00'
-      : `${diffMid > 0 ? '+' : ''}${diffMid.toFixed(2)}`;
-    return `<td class="pr-mid-cell ${cls}" title="AdjTh (${adjTh.toFixed(2)}) − NBBO Mid (${mid.toFixed(2)}) = ${txt} · ${zoneTxt}">${txt}</td>`;
+    const txt = Math.abs(diffMid) < 0.0025
+      ? '0.000'
+      : `${diffMid > 0 ? '+' : ''}${diffMid.toFixed(3)}`;
+    return `<td class="pr-mid-cell ${cls}" title="AdjTh (${adjTh.toFixed(3)}) − NBBO Mid (${mid.toFixed(3)}) = ${txt} · ${zoneTxt}">${txt}</td>`;
   }
 
   function renderPricerTable() {
@@ -10404,8 +10408,8 @@
 
         const cBaseTheo = Number.isFinite(Number(c.theo)) ? Number(c.theo) : (Number.isFinite(Number(c.mid)) ? Number(c.mid) : null);
         const pBaseTheo = Number.isFinite(Number(p.theo)) ? Number(p.theo) : (Number.isFinite(Number(p.mid)) ? Number(p.mid) : null);
-        const cAdjTh = cBaseTheo !== null ? Math.max(0, cBaseTheo + cLean) : null;
-        const pAdjTh = pBaseTheo !== null ? Math.max(0, pBaseTheo + pLean) : null;
+        const cAdjTh = cBaseTheo !== null ? Math.max(0, roundHalfCent(cBaseTheo + cLean)) : null;
+        const pAdjTh = pBaseTheo !== null ? Math.max(0, roundHalfCent(pBaseTheo + pLean)) : null;
 
         // Theoretical Reversal / Conversion Value (Actant ThR/C):
         // Call ThR/C = cAdjTh - pAdjTh + K - ValPr; Put ThR/C = -(Call ThR/C)
@@ -10445,7 +10449,7 @@
             <td class="pr-edit-cell${cLeanCls}" data-pr-edit="lean" data-exp="${escHtml(exp)}" data-side="C" data-strike="${K}">${Math.abs(cLean) >= 0.0001 ? `${cLean > 0 ? '+' : ''}${cLean.toFixed(2)}` : ''}</td>
             <td class="pr-dim${callItm}">${fmtPrSize(c.bidSize)}</td>
             <td class="pr-bid-px${callItm}">${fmtPrNum(c.bid, 2, true)}</td>
-            <td class="pr-theo-cell">${fmtPrNum(cAdjTh, 2)}</td>
+            <td class="pr-theo-cell">${fmtPrNum(cAdjTh, 3)}</td>
             <td class="pr-ask-px${callItm}">${fmtPrNum(c.ask, 2, true)}</td>
             <td class="pr-dim${callItm}">${fmtPrSize(c.askSize)}</td>
             ${renderPrMidCell(c, cAdjTh)}
@@ -10453,7 +10457,7 @@
             ${renderPrMidCell(p, pAdjTh)}
             <td class="pr-dim${putItm}">${fmtPrSize(p.bidSize)}</td>
             <td class="pr-bid-px${putItm}">${fmtPrNum(p.bid, 2, true)}</td>
-            <td class="pr-theo-cell">${fmtPrNum(pAdjTh, 2)}</td>
+            <td class="pr-theo-cell">${fmtPrNum(pAdjTh, 3)}</td>
             <td class="pr-ask-px${putItm}">${fmtPrNum(p.ask, 2, true)}</td>
             <td class="pr-dim${putItm}">${fmtPrSize(p.askSize)}</td>
             <td class="pr-edit-cell${pLeanCls}" data-pr-edit="lean" data-exp="${escHtml(exp)}" data-side="P" data-strike="${K}">${Math.abs(pLean) >= 0.0001 ? `${pLean > 0 ? '+' : ''}${pLean.toFixed(2)}` : ''}</td>
