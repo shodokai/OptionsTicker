@@ -151,18 +151,49 @@ async function refreshDailyRateCurve() {
   } catch { /* keep default or cached curve */ }
 }
 
-function seedDividendsFromSnapshot(symbol, snapshot) {
-  if (!symbol || !snapshot) return;
-  if (snapshot.dividendDate && Number.isFinite(Number(snapshot.dividendAmount)) && Number(snapshot.dividendAmount) > 0) {
-    const existing = theoEngine.getDividends(symbol);
-    // Avoid overwriting explicit manual user overrides
-    if (!existing.some(d => d.manual)) {
-      const projected = projectDividendSchedule([
-        { exDate: snapshot.dividendDate, amount: Number(snapshot.dividendAmount) }
-      ]);
-      if (projected.length > 0) theoEngine.setDividends(symbol, projected);
-    }
+function seedDividendsFromRecords(symbol, records = []) {
+  const sym = sanitizeSymbol(symbol);
+  if (!sym || !Array.isArray(records) || records.length === 0) return false;
+  const existing = theoEngine.getDividends(sym);
+  // Avoid overwriting explicit manual user overrides
+  if (existing.some(d => d.manual)) return false;
+  const projected = projectDividendSchedule(records);
+  if (projected.length > 0) {
+    theoEngine.setDividends(sym, projected);
+    return true;
   }
+  return false;
+}
+
+function seedDividendsFromSnapshot(symbol, snapshot) {
+  if (!symbol || !snapshot) return false;
+  if (Array.isArray(snapshot.dividends) && snapshot.dividends.length > 0) {
+    return seedDividendsFromRecords(symbol, snapshot.dividends);
+  }
+  if (snapshot.dividendDate && Number.isFinite(Number(snapshot.dividendAmount)) && Number(snapshot.dividendAmount) > 0) {
+    return seedDividendsFromRecords(symbol, [
+      { exDate: snapshot.dividendDate, amount: Number(snapshot.dividendAmount) }
+    ]);
+  }
+  return false;
+}
+
+async function ensureDividendsHydrated(symbol, { useLive = true, priority = 'low' } = {}) {
+  const sym = sanitizeSymbol(symbol);
+  if (!sym) return;
+  const existing = theoEngine.getDividends(sym);
+  if (existing.some(d => d.manual)) return;
+
+  const cachedSnap = uwClient.snapshotCache?.get(sym)?.data || null;
+  if (cachedSnap && seedDividendsFromSnapshot(sym, cachedSnap)) return;
+
+  if (!useLive) return;
+  try {
+    const res = await uwClient.getCompanyDividends(sym, { priority });
+    if (Array.isArray(res?.dividends) && res.dividends.length > 0) {
+      seedDividendsFromRecords(sym, res.dividends);
+    }
+  } catch { /* non-fatal: keep pricing without dividends */ }
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1984,8 +2015,8 @@ const server = http.createServer(async (req, res) => {
           }
         }
 
-        // Seed dividends from cached UW snapshot if present (0 extra API calls)
-        if (cachedSnap) seedDividendsFromSnapshot(sym, cachedSnap);
+        // Auto-hydrate declared + projected UW dividends (12h cached; respects manual PRICER overrides)
+        await ensureDividendsHydrated(sym, { useLive, priority: 'high' });
 
         let enrichedStrikes = data.strikes;
         let theoSurface = null;
@@ -2059,6 +2090,10 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/theo/dividends/') && req.method === 'GET') {
       const sym = sanitizeSymbol(decodeURIComponent(pathname.slice('/api/theo/dividends/'.length)));
       if (!sym) return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
+      if (theoEngine.getDividends(sym).length === 0) {
+        await ensureDividendsHydrated(sym, { useLive, priority: 'high' });
+      }
       return sendJson(res, 200, { ok: true, symbol: sym, dividends: theoEngine.getDividends(sym) }, req);
     }
 
@@ -2070,6 +2105,7 @@ const server = http.createServer(async (req, res) => {
         const list = Array.isArray(body?.dividends) ? body.dividends : [];
         theoEngine.setDividends(sym, list.map(d => ({ ...d, manual: true })));
         markTheoDirty(sym);
+        reEvaluateCachedOpportunitiesForSymbol(sym, st);
         return sendJson(res, 200, { ok: true, symbol: sym, dividends: theoEngine.getDividends(sym) }, req);
       } catch (err) {
         return sendJson(res, 400, { error: err.message || 'Invalid dividends payload' });
@@ -3005,7 +3041,7 @@ async function scanSingleChainForOpportunities(sym, expiry, st, { priority = 'lo
       }
     }
   }
-  if (cachedSnap) seedDividendsFromSnapshot(sym, cachedSnap);
+  await ensureDividendsHydrated(sym, { useLive, priority });
   if (!Number.isFinite(spotVal) || spotVal <= 0 || !Array.isArray(data?.strikes)) return [];
 
   const nowMs = Date.now();

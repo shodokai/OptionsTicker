@@ -380,5 +380,44 @@ test('UnusualWhalesClient.getQuickLastQuote resolves extended/last trade price &
   client.destroy();
 });
 
+test('UnusualWhalesClient.getCompanyDividends normalizes, sums same-day specials, and caches for 12h', async () => {
+  const client = new UnusualWhalesClient();
+  client.apiKey = 'test-key-uuid';
+
+  let calls = 0;
+  client.fetchUwJsonSafe = async (endpoint) => {
+    calls += 1;
+    assert.equal(endpoint, '/api/companies/INSW/dividends');
+    return {
+      data: {
+        ticker: 'INSW',
+        dividends: [
+          { ex_date: '2026-12-09', amount: 0.12 },
+          { ex_date: '2026-12-09', amount: 4.93 },
+          { ex_date: '2026-09-10', amount: 5.05 },
+          { ex_date: 'bad-date', amount: 1.0 }
+        ]
+      }
+    };
+  };
+
+  const first = await client.getCompanyDividends('insw');
+  assert.equal(calls, 1);
+  assert.equal(first.cached, false);
+  assert.equal(first.dividends.length, 2);
+  assert.equal(first.dividends[0].exDate, '2026-09-10');
+  assert.equal(first.dividends[0].amount, 5.05);
+  assert.equal(first.dividends[1].exDate, '2026-12-09');
+  assert.equal(first.dividends[1].amount, 5.05);
+
+  // Second call hits 12h cache (0 additional UW calls)
+  const second = await client.getCompanyDividends('INSW');
+  assert.equal(calls, 1);
+  assert.equal(second.cached, true);
+  assert.equal(second.dividends.length, 2);
+
+  client.destroy();
+});
+
 
 
