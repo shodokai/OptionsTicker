@@ -102,6 +102,12 @@ const oppScannerState = {
   lastError: null
 };
 
+let lastClientActivityAt = Date.now();
+function hasActiveClient(nowMs = Date.now()) {
+  if (typeof wss !== 'undefined' && wss && wss.clients && wss.clients.size > 0) return true;
+  return (nowMs - lastClientActivityAt) < 5 * 60 * 1000;
+}
+
 function countHydratedTheoSymbols(symbols = null) {
   const list = Array.isArray(symbols) && symbols.length > 0 ? symbols : oppScannerState.symbols;
   if (!Array.isArray(list) || list.length === 0) return theoEngine.surfaces.size;
@@ -1588,6 +1594,7 @@ async function getRequestUser(req) {
 
 // HTTP Server
 const server = http.createServer(async (req, res) => {
+  lastClientActivityAt = Date.now();
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
 
@@ -1851,6 +1858,7 @@ const server = http.createServer(async (req, res) => {
       : null;
 
     if (pathname === '/api/state' && req.method === 'GET') {
+      ensureAutoOpportunityScan(st, { delayMs: 1500 });
       return sendJson(res, 200, {
         config: st.config,
         status: getServerUwStatus(),
@@ -2131,6 +2139,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/opportunities' && req.method === 'GET') {
+      ensureAutoOpportunityScan(st, { delayMs: 1000 });
       const maxAgeSec = Math.max(10, Math.min(600, Number(url.searchParams.get('maxAgeSec')) || 90));
       const maxSpotDriftPct = Math.max(0.05, Math.min(10, Number(url.searchParams.get('maxSpotDriftPct')) || 0.75));
       const symbolsParam = String(url.searchParams.get('symbols') || '').trim();
@@ -3003,7 +3012,7 @@ function ensureAutoOpportunityScan(st, { delayMs = 0 } = {}) {
   const launch = () => {
     oppScannerState.autoStartTimer = null;
     if (oppScannerState.userPaused || oppScannerState.running || globalFeed.feedPaused) return;
-    if (!wss || wss.clients.size === 0) return;
+    if (!hasActiveClient()) return;
     const syms = getWatchlistSymbols(st);
     if (!Array.isArray(syms) || syms.length === 0) return;
     startOpportunityScan(st, {
@@ -3036,8 +3045,8 @@ async function runOpportunityScanLoop(st, token) {
   };
 
   while (oppScannerState.runToken === token && oppScannerState.running) {
-    // Pause automatically if no browser tabs are connected (avoid burning REST quota idle)
-    if (!wss || wss.clients.size === 0) {
+    // Pause automatically only when no browser has interacted (WS or HTTP) for >5 minutes
+    if (!hasActiveClient()) {
       await sleep(2500);
       continue;
     }

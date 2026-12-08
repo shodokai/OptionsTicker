@@ -11882,12 +11882,17 @@
     });
   }
 
-  // Smoothly update quote age & spot-drift badges every 2s while OPPORTUNITIES is open
+  // Smoothly update quote age & spot-drift badges every 2s, and fall back to HTTP refresh
+  // every 4s while OPPORTUNITIES is open (or 8s in background if WS dropped) so updates never stall
+  let oppPollTick = 0;
   setInterval(() => {
-    if (activeView === 'opportunities' && oppRawItems.length > 0) {
-      renderOpportunitiesView();
-    } else if (oppRawItems.length > 0) {
-      updateOppTabBadge();
+    oppPollTick += 1;
+    if (activeView === 'opportunities') {
+      if (oppRawItems.length > 0) renderOpportunitiesView();
+      if (oppPollTick % 2 === 0) void fetchOpportunitiesSnapshot();
+    } else {
+      if (oppRawItems.length > 0) updateOppTabBadge();
+      if (!wsConnected && oppPollTick % 4 === 0) void fetchOpportunitiesSnapshot();
     }
   }, 2000);
 
