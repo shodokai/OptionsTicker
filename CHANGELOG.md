@@ -2,6 +2,13 @@
 
 All notable changes to **OptionsTicker** are documented in this file.
 
+## [2026-12-08] — Streamlined Desktop Alerts (20s Watchlist Dock Flash)
+
+### Changed
+- **Desktop Move Alerts:** Removed the front-and-center popup modal; triggered alerts now pin the ticker to the top of the Watchlist dock, flash green/red for **20 seconds** with the short telephone ring, and then automatically clear and reset the 10m baseline.
+
+---
+
 ## [2026-12-07] — Watchlist Alerts "All On" Fix & Real-Time Theo Blueprint
 
 ### Added

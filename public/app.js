@@ -4502,19 +4502,11 @@
           ingestAlert(msg.alert, msg.matchedTradeIds);
         } else if (msg.type === 'move-alert') {
           if (msg.alert && msg.alert.symbol) {
-            const isNew = !activeMoveAlerts[msg.alert.symbol] || activeMoveAlerts[msg.alert.symbol].id !== msg.alert.id;
-            activeMoveAlerts[msg.alert.symbol] = msg.alert;
-            renderDock();
-            updateDockBellState();
-            renderMoveAlertPopup();
-            if (isNew) playOldPhoneRing();
+            activateMoveAlert(msg.alert);
           }
         } else if (msg.type === 'move-alert-ack') {
           const syms = Array.isArray(msg.symbols) ? msg.symbols : [];
-          for (const s of syms) delete activeMoveAlerts[s];
-          renderDock();
-          updateDockBellState();
-          renderMoveAlertPopup();
+          clearMoveAlertSymbols(syms);
         } else if (msg.type === 'news') {
           ingestNewsItem(msg.item);
         } else if (msg.type === 'config') {
@@ -4550,11 +4542,10 @@
           rawPrints = [];
           seenClientIds.clear();
           pausedQueue = [];
-          activeMoveAlerts = {};
+          clearAllMoveAlertsLocal();
           els.queuedCount.classList.add('hidden');
           renderDock();
           updateDockBellState();
-          renderMoveAlertPopup();
           renderTapeFull(true);
         }
       } catch (err) {
@@ -9160,15 +9151,70 @@
     btn.classList.toggle('alerting', hasAlert);
   }
 
-  function syncActiveMoveAlerts(list) {
+  const MOVE_ALERT_FLASH_MS = 20000;
+  const moveAlertTimers = new Map();
+
+  function clearMoveAlertTimer(sym) {
+    const t = moveAlertTimers.get(sym);
+    if (t) {
+      clearTimeout(t);
+      moveAlertTimers.delete(sym);
+    }
+  }
+
+  function clearAllMoveAlertsLocal() {
+    for (const t of moveAlertTimers.values()) clearTimeout(t);
+    moveAlertTimers.clear();
     activeMoveAlerts = {};
+  }
+
+  function clearMoveAlertSymbols(syms) {
+    for (const s of syms || []) {
+      clearMoveAlertTimer(s);
+      delete activeMoveAlerts[s];
+    }
+    renderDock();
+    updateDockBellState();
+  }
+
+  function scheduleMoveAlertAutoExpire(alertObj) {
+    if (!alertObj || !alertObj.symbol) return;
+    const sym = alertObj.symbol;
+    clearMoveAlertTimer(sym);
+    const elapsed = alertObj.triggeredAt ? Math.max(0, Date.now() - alertObj.triggeredAt) : 0;
+    const remaining = Math.max(250, MOVE_ALERT_FLASH_MS - elapsed);
+    const timer = setTimeout(() => {
+      moveAlertTimers.delete(sym);
+      if (activeMoveAlerts[sym] && activeMoveAlerts[sym].id === alertObj.id) {
+        delete activeMoveAlerts[sym];
+        renderDock();
+        updateDockBellState();
+      }
+    }, remaining);
+    moveAlertTimers.set(sym, timer);
+  }
+
+  function activateMoveAlert(alertObj, { playSound = true } = {}) {
+    if (!alertObj || !alertObj.symbol) return;
+    const sym = alertObj.symbol;
+    const isNew = !activeMoveAlerts[sym] || activeMoveAlerts[sym].id !== alertObj.id;
+    activeMoveAlerts[sym] = alertObj;
+    scheduleMoveAlertAutoExpire(alertObj);
+    renderDock();
+    updateDockBellState();
+    if (playSound && isNew) playOldPhoneRing();
+  }
+
+  function syncActiveMoveAlerts(list) {
+    clearAllMoveAlertsLocal();
+    const now = Date.now();
     for (const a of list || []) {
-      if (a && a.symbol) activeMoveAlerts[a.symbol] = a;
+      if (!a || !a.symbol) continue;
+      if (a.triggeredAt && now - a.triggeredAt >= MOVE_ALERT_FLASH_MS) continue;
+      activeMoveAlerts[a.symbol] = a;
+      scheduleMoveAlertAutoExpire(a);
     }
     updateDockBellState();
-    if (Object.keys(activeMoveAlerts).length > 0) {
-      renderMoveAlertPopup();
-    }
   }
 
   function renderMoveAlertsModal() {
@@ -9213,42 +9259,8 @@
     }
   }
 
-  function renderMoveAlertPopup() {
-    const modal = $('modal-move-alert-popup');
-    const listEl = $('ma-popup-list');
-    if (!modal || !listEl) return;
-    const alerts = Object.values(activeMoveAlerts).sort((a, b) => (b.triggeredAt || 0) - (a.triggeredAt || 0));
-    if (alerts.length === 0) {
-      modal.classList.add('hidden');
-      return;
-    }
-    listEl.innerHTML = alerts.map(a => {
-      const isUp = a.direction !== 'down';
-      const sign = isUp ? '+' : '-';
-      const dirLabel = isUp ? 'UP' : 'DOWN';
-      const dirColor = isUp ? '#4ade80' : '#f87171';
-      return `
-        <div class="ma-popup-row ${isUp ? 'up' : 'down'}">
-          <div>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <strong class="mono" style="font-size:14px; color:var(--text-bright);">${escHtml(a.symbol)}</strong>
-              <span style="font-size:11px; font-weight:700; color:${dirColor};">${dirLabel} ${sign}${Number(a.pctMove).toFixed(2)}% (${sign}$${Number(a.dollarMove).toFixed(2)})</span>
-              ${a.isTest ? '<span class="btn-xs" style="padding:1px 5px; font-size:10px; color:var(--amber);">TEST</span>' : ''}
-            </div>
-            <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
-              ${escHtml(a.alertName || '10m Fast Mover')} • $${Number(a.basePrice).toFixed(2)} → $${Number(a.price).toFixed(2)} (${Number(a.windowMinutes || 10)}m)
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('');
-    modal.classList.remove('hidden');
-  }
-
   async function ackAllMoveAlerts() {
-    const modal = $('modal-move-alert-popup');
-    if (modal) modal.classList.add('hidden');
-    activeMoveAlerts = {};
+    clearAllMoveAlertsLocal();
     renderDock();
     updateDockBellState();
     try {
@@ -9463,12 +9475,7 @@
       const data = await res.json();
       if (res.ok && data.alert) {
         $('modal-move-alerts')?.classList.add('hidden');
-        const isNew = !activeMoveAlerts[data.alert.symbol] || activeMoveAlerts[data.alert.symbol].id !== data.alert.id;
-        activeMoveAlerts[data.alert.symbol] = data.alert;
-        renderDock();
-        updateDockBellState();
-        renderMoveAlertPopup();
-        if (isNew) playOldPhoneRing();
+        activateMoveAlert(data.alert);
       } else {
         showToast(data?.error || `Test alert failed (HTTP ${res.status})`);
       }
@@ -9476,9 +9483,6 @@
       showToast('Failed to trigger test alert');
     }
   });
-
-  $('btn-ma-popup-ack')?.addEventListener('click', ackAllMoveAlerts);
-  $('btn-ma-popup-x')?.addEventListener('click', ackAllMoveAlerts);
 
   // Boot
   const isMobileViewport = window.innerWidth <= 768;

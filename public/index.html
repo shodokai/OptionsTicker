@@ -1473,28 +1473,6 @@
     </div>
   </div>
 
-  <!-- Front-and-Center ALERT Acknowledgement Popup -->
-  <div id="modal-move-alert-popup" class="modal-backdrop hidden" style="z-index: 2600;">
-    <div class="modal move-alert-popup-card">
-      <div class="modal-head move-alert-popup-head">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span class="ma-popup-badge">ALERT</span>
-          <h3 id="ma-popup-title" style="margin:0;">Price Move Triggered</h3>
-        </div>
-        <button id="btn-ma-popup-x" type="button" class="modal-close" aria-label="Acknowledge and close">✕</button>
-      </div>
-      <div class="modal-body" style="display:flex; flex-direction:column; gap:10px;">
-        <div id="ma-popup-list" class="ma-popup-list"></div>
-        <div style="font-size:11px; color:var(--text-muted);">
-          Closing acknowledges the alert, stops the row flash, and resets each symbol's 10-minute baseline so it can trigger again on a new move.
-        </div>
-        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:2px;">
-          <button id="btn-ma-popup-ack" type="button" class="btn-xs btn-xs-blue" style="padding:6px 14px; font-size:12px;">Acknowledge &amp; Close</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- Toast -->
   <div id="toast" class="toast hidden">
     <span id="toast-msg"></span>
@@ -1502,6 +1480,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=48"></script>
+  <script src="/app.js?v=49"></script>
 </body>
 </html>

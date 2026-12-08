@@ -974,7 +974,7 @@ async function hydrateWatchlistQuotes(st, { symbols = null, force = false } = {}
   }
 }
 
-const MOVE_ALERT_TTL_MS = 5 * 60 * 1000;
+const MOVE_ALERT_TTL_MS = 20 * 1000;
 
 let vapidKeysCache = null;
 async function ensureVapidKeys() {
@@ -2488,6 +2488,7 @@ function checkSessionRollover() {
   wasOptionsMarketOpen = marketOpenNow;
 }
 setInterval(checkSessionRollover, 30000);
+setInterval(() => expireMoveAlerts(Date.now()), 2000);
 
 // During pre-market (04:00-09:30 ET) and after-hours (16:00-20:00 ET), periodically refresh
 // last traded price & prev_close via low-priority REST so extended-hours moves stay live.
