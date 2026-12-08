@@ -1998,10 +1998,23 @@ const server = http.createServer(async (req, res) => {
         let spotVal = cachedSnap
           ? computeUnderlyingValPrice({ ...cachedSnap, last: liveLast ?? cachedSnap.last })
           : liveLast;
+        if (!spotVal && useLive) {
+          try {
+            const q = await uwClient.getQuickLastQuote(sym, { priority: 'high' });
+            if (Number.isFinite(q?.last) && q.last > 0) {
+              spotVal = q.last;
+              st.livePrices[sym] = q.last;
+              if (Number.isFinite(q.prevClose) && q.prevClose > 0) st.prevCloses[sym] = q.prevClose;
+            }
+          } catch { /* fall back below */ }
+        }
         if (!spotVal && !useLive && simulator.quotes[sym]?.price) {
           spotVal = simulator.quotes[sym].price;
         }
-        // Fallback: infer approximate spot from ATM call/put parity if no stock quote cached yet
+        // Auto-hydrate declared + projected UW dividends (12h cached; respects manual PRICER overrides)
+        await ensureDividendsHydrated(sym, { useLive, priority: 'high' });
+
+        // Fallback: infer approximate spot from ATM call/put parity if no stock quote available
         if (!spotVal && Array.isArray(data.strikes) && data.strikes.length > 0) {
           let bestDiff = Infinity;
           for (const row of data.strikes) {
@@ -2014,9 +2027,6 @@ const server = http.createServer(async (req, res) => {
             }
           }
         }
-
-        // Auto-hydrate declared + projected UW dividends (12h cached; respects manual PRICER overrides)
-        await ensureDividendsHydrated(sym, { useLive, priority: 'high' });
 
         let enrichedStrikes = data.strikes;
         let theoSurface = null;
@@ -3026,9 +3036,20 @@ async function scanSingleChainForOpportunities(sym, expiry, st, { priority = 'lo
   let spotVal = cachedSnap
     ? computeUnderlyingValPrice({ ...cachedSnap, last: liveLast ?? cachedSnap.last })
     : liveLast;
+  if (!spotVal && useLive) {
+    try {
+      const q = await uwClient.getQuickLastQuote(sym, { priority });
+      if (Number.isFinite(q?.last) && q.last > 0) {
+        spotVal = q.last;
+        if (st?.livePrices) st.livePrices[sym] = q.last;
+        if (st?.prevCloses && Number.isFinite(q.prevClose) && q.prevClose > 0) st.prevCloses[sym] = q.prevClose;
+      }
+    } catch { /* fall back below */ }
+  }
   if (!spotVal && !useLive && simulator.quotes[sym]?.price) {
     spotVal = simulator.quotes[sym].price;
   }
+  await ensureDividendsHydrated(sym, { useLive, priority });
   if (!spotVal && Array.isArray(data?.strikes) && data.strikes.length > 0) {
     let bestDiff = Infinity;
     for (const row of data.strikes) {
@@ -3041,7 +3062,6 @@ async function scanSingleChainForOpportunities(sym, expiry, st, { priority = 'lo
       }
     }
   }
-  await ensureDividendsHydrated(sym, { useLive, priority });
   if (!Number.isFinite(spotVal) || spotVal <= 0 || !Array.isArray(data?.strikes)) return [];
 
   const nowMs = Date.now();
