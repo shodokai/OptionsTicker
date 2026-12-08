@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=35" />
+  <link rel="stylesheet" href="/styles.css?v=36" />
 </head>
 <body>
   <div class="app-shell">
@@ -779,6 +779,25 @@
         </div>
 
         <div class="opp-filter-bar">
+          <div id="opp-sym-picker" class="opp-sym-picker">
+            <button id="btn-opp-sym-picker" type="button" class="opp-sym-trigger mono" title="Select, deselect (exclude from scanner), or solo any symbol">
+              <span id="opp-sym-trigger-label">Symbols: All</span>
+              <span class="opp-caret">▾</span>
+            </button>
+            <div id="opp-sym-popover" class="opp-sym-popover hidden" role="dialog" aria-label="Opportunities Symbol Filter">
+              <div class="opp-sym-pop-head">
+                <input id="opp-sym-search" type="text" class="opp-sym-search mono" placeholder="Search symbol..." autocomplete="off" spellcheck="false" />
+                <button id="btn-opp-sym-all" type="button" class="btn-xs btn-xs-blue" title="Enable all watchlist names &amp; exit solo">All</button>
+                <button id="btn-opp-sym-none" type="button" class="btn-xs" title="Deselect all names (then check the ones you want)">None</button>
+                <button id="btn-opp-sym-close" type="button" class="opp-sym-close" title="Close">✕</button>
+              </div>
+              <div id="opp-sym-meta" class="opp-sym-pop-meta mono">All watchlist names active in scanner · Click Only to view 1 name</div>
+              <div id="opp-sym-list" class="opp-sym-grid mono"></div>
+            </div>
+          </div>
+
+          <div id="opp-active-chips" class="opp-active-chips mono"></div>
+
           <div class="opp-filter-group" role="group" aria-label="Side Filter">
             <button type="button" class="opp-pill active" data-opp-side="ALL">ALL</button>
             <button type="button" class="opp-pill opp-pill-buy" data-opp-side="BUY">BUY (Theo &gt; Ask)</button>
@@ -1953,6 +1972,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=63"></script>
+  <script src="/app.js?v=64"></script>
 </body>
 </html>

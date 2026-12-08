@@ -969,6 +969,17 @@
     btnOppStop: $('btn-opp-stop'),
     oppMaxExp: $('opp-max-exp'),
     oppScanStatus: $('opp-scan-status'),
+    oppSymPicker: $('opp-sym-picker'),
+    btnOppSymPicker: $('btn-opp-sym-picker'),
+    oppSymTriggerLabel: $('opp-sym-trigger-label'),
+    oppSymPopover: $('opp-sym-popover'),
+    oppSymSearch: $('opp-sym-search'),
+    btnOppSymAll: $('btn-opp-sym-all'),
+    btnOppSymNone: $('btn-opp-sym-none'),
+    btnOppSymClose: $('btn-opp-sym-close'),
+    oppSymMeta: $('opp-sym-meta'),
+    oppSymList: $('opp-sym-list'),
+    oppActiveChips: $('opp-active-chips'),
     oppMinEdge: $('opp-min-edge'),
     oppMinDelta: $('opp-min-delta'),
     oppHideCabinet: $('opp-hide-cabinet'),
@@ -11519,6 +11530,7 @@
     currentSymbol: null,
     scannedCount: 0,
     totalSymbols: 0,
+    excludedSymbols: [],
     lastCycleAt: null,
     lastError: null
   };
@@ -11532,12 +11544,241 @@
     sort: 'edge_desc'
   };
 
-  function getActiveWatchlistSymbolsForOpp() {
+  const OPP_EXCLUDED_KEY = 'ot_opp_excluded_v1';
+  let oppExcludedSymbols = new Set();
+  try {
+    const rawEx = JSON.parse(localStorage.getItem(OPP_EXCLUDED_KEY) || '[]');
+    if (Array.isArray(rawEx)) {
+      for (const s of rawEx) {
+        const clean = sanitizeSymbol(s);
+        if (clean) oppExcludedSymbols.add(clean);
+      }
+    }
+  } catch { /* ignore storage errors */ }
+  let oppSoloSymbol = null;
+  let oppSymSearch = '';
+  let oppSymPopoverOpen = false;
+
+  function saveOppExcludedLocal() {
+    try {
+      localStorage.setItem(OPP_EXCLUDED_KEY, JSON.stringify(Array.from(oppExcludedSymbols).sort()));
+    } catch { /* ignore */ }
+  }
+
+  function getAllWatchlistSymbolsForOpp() {
+    const set = new Set();
     const port = Array.isArray(serverConfig?.portfolio) ? serverConfig.portfolio : [];
-    const syms = port.map(p => sanitizeSymbol(p?.symbol)).filter(Boolean);
-    if (syms.length > 0) return Array.from(new Set(syms));
-    if (prSymbol) return [prSymbol];
-    return [];
+    for (const p of port) {
+      const s = sanitizeSymbol(p?.symbol);
+      if (s) set.add(s);
+    }
+    for (const it of oppRawItems) {
+      const s = sanitizeSymbol(it?.symbol);
+      if (s) set.add(s);
+    }
+    for (const s of oppExcludedSymbols) {
+      if (s) set.add(s);
+    }
+    if (set.size === 0 && prSymbol) set.add(prSymbol);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }
+
+  function getActiveWatchlistSymbolsForOpp() {
+    return getAllWatchlistSymbolsForOpp().filter(s => !oppExcludedSymbols.has(s));
+  }
+
+  async function syncOppExclusionsToServer() {
+    try {
+      const excludedSymbols = Array.from(oppExcludedSymbols).sort();
+      const data = await fetchJsonSafe('/api/opportunities/exclusions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ excludedSymbols })
+      });
+      if (data && typeof data === 'object') {
+        applyOpportunitiesPayload(data);
+      }
+    } catch { /* silent */ }
+  }
+
+  function setOppPopoverOpen(open) {
+    oppSymPopoverOpen = Boolean(open);
+    if (els.oppSymPopover) {
+      els.oppSymPopover.classList.toggle('hidden', !oppSymPopoverOpen);
+    }
+    if (oppSymPopoverOpen) {
+      renderOppSymbolPopoverList();
+      if (els.oppSymSearch) {
+        els.oppSymSearch.focus();
+        els.oppSymSearch.select();
+      }
+    }
+  }
+
+  function muteOppSymbol(sym, { showNotice = true } = {}) {
+    const s = sanitizeSymbol(sym);
+    if (!s) return;
+    oppExcludedSymbols.add(s);
+    if (oppSoloSymbol === s) oppSoloSymbol = null;
+    saveOppExcludedLocal();
+    renderOpportunitiesView();
+    void syncOppExclusionsToServer();
+    if (showNotice) {
+      showToast(`Deselected ${s} from Opportunities scanner — re-enable anytime in Symbols`);
+    }
+  }
+
+  function unmuteOppSymbol(sym, { showNotice = true } = {}) {
+    const s = sanitizeSymbol(sym);
+    if (!s) return;
+    oppExcludedSymbols.delete(s);
+    saveOppExcludedLocal();
+    renderOpportunitiesView();
+    void syncOppExclusionsToServer();
+    if (showNotice) {
+      showToast(`Re-enabled ${s} in Opportunities scanner`);
+    }
+  }
+
+  function toggleOppSymbolExcluded(sym, shouldInclude) {
+    const s = sanitizeSymbol(sym);
+    if (!s) return;
+    if (shouldInclude) {
+      oppExcludedSymbols.delete(s);
+    } else {
+      oppExcludedSymbols.add(s);
+      if (oppSoloSymbol === s) oppSoloSymbol = null;
+    }
+    saveOppExcludedLocal();
+    renderOpportunitiesView();
+    void syncOppExclusionsToServer();
+  }
+
+  function setOppSoloSymbol(sym) {
+    const s = sanitizeSymbol(sym);
+    if (!s || oppSoloSymbol === s) {
+      oppSoloSymbol = null;
+      renderOpportunitiesView();
+      return;
+    }
+    // If user solos a muted symbol, automatically unmute it so the scanner can hydrate it too
+    if (oppExcludedSymbols.has(s)) {
+      oppExcludedSymbols.delete(s);
+      saveOppExcludedLocal();
+      void syncOppExclusionsToServer();
+    }
+    oppSoloSymbol = s;
+    setOppPopoverOpen(false);
+    renderOpportunitiesView();
+  }
+
+  function enableAllOppSymbols() {
+    oppExcludedSymbols.clear();
+    oppSoloSymbol = null;
+    saveOppExcludedLocal();
+    renderOpportunitiesView();
+    void syncOppExclusionsToServer();
+    showToast('Enabled all watchlist symbols in Opportunities scanner');
+  }
+
+  function deselectAllOppSymbols() {
+    const allSyms = getAllWatchlistSymbolsForOpp();
+    oppExcludedSymbols = new Set(allSyms);
+    oppSoloSymbol = null;
+    saveOppExcludedLocal();
+    renderOpportunitiesView();
+    void syncOppExclusionsToServer();
+  }
+
+  function getOppCountsBySymbol() {
+    const liveItems = enrichOppItemsLive(oppRawItems);
+    const counts = new Map();
+    for (const it of liveItems) {
+      if (oppFilters.hideCabinet && it.isCabinet) continue;
+      if (oppFilters.hideStale && it.isStale) continue;
+      counts.set(it.symbol, (counts.get(it.symbol) || 0) + 1);
+    }
+    return counts;
+  }
+
+  function renderOppSymbolPopoverList() {
+    if (!els.oppSymList) return;
+    const allSyms = getAllWatchlistSymbolsForOpp();
+    const counts = getOppCountsBySymbol();
+    const q = oppSymSearch.trim().toUpperCase();
+    const visible = q ? allSyms.filter(s => s.includes(q)) : allSyms;
+    const activeCount = allSyms.filter(s => !oppExcludedSymbols.has(s)).length;
+
+    if (els.oppSymMeta) {
+      const soloHint = oppSoloSymbol ? ` · Solo: ${oppSoloSymbol}` : '';
+      els.oppSymMeta.textContent = `${activeCount}/${allSyms.length} active in scanner${soloHint} · Uncheck to exclude or click Only`;
+    }
+
+    const prevScroll = els.oppSymList.scrollTop;
+    if (visible.length === 0) {
+      els.oppSymList.dataset.lastHtml = '';
+      els.oppSymList.innerHTML = `<div style="grid-column:1/-1;color:#94a3b8;padding:12px;text-align:center;">No symbols match "${escHtml(q)}"</div>`;
+      return;
+    }
+
+    const html = visible.map(sym => {
+      const isMuted = oppExcludedSymbols.has(sym);
+      const isSolo = oppSoloSymbol === sym;
+      const cnt = counts.get(sym) || 0;
+      const cls = `opp-sym-item${isMuted ? ' is-muted' : ''}${isSolo ? ' is-solo' : ''}`;
+      return `
+        <div class="${cls}">
+          <label class="opp-sym-chk-lbl" title="${isMuted ? `Re-enable ${sym} in scanner` : `Deselect ${sym} from scanner`}">
+            <input type="checkbox" data-opp-sym-toggle="${escHtml(sym)}" ${isMuted ? '' : 'checked'} />
+            <span class="opp-sym-name">${escHtml(sym)}</span>
+            ${cnt > 0 && !isMuted ? `<span class="opp-sym-cnt" title="${cnt} live edges">${cnt}</span>` : ''}
+          </label>
+          <button type="button" class="opp-sym-only-btn" data-opp-solo="${escHtml(sym)}" title="${isSolo ? 'Exit solo view' : `Show only ${sym}`}">${isSolo ? 'Exit' : 'Only'}</button>
+        </div>
+      `;
+    }).join('');
+    if (els.oppSymList.dataset.lastHtml !== html) {
+      els.oppSymList.dataset.lastHtml = html;
+      els.oppSymList.innerHTML = html;
+      els.oppSymList.scrollTop = prevScroll;
+    }
+  }
+
+  function renderOppSymbolControls() {
+    const allSyms = getAllWatchlistSymbolsForOpp();
+    const totalCount = allSyms.length;
+    const mutedSyms = allSyms.filter(s => oppExcludedSymbols.has(s));
+    const activeCount = totalCount - mutedSyms.length;
+
+    if (els.oppSymTriggerLabel && els.btnOppSymPicker) {
+      els.btnOppSymPicker.classList.toggle('is-solo', Boolean(oppSoloSymbol));
+      els.btnOppSymPicker.classList.toggle('is-filtered', !oppSoloSymbol && mutedSyms.length > 0);
+      if (oppSoloSymbol) {
+        els.oppSymTriggerLabel.textContent = `Solo: ${oppSoloSymbol}`;
+      } else if (mutedSyms.length > 0) {
+        els.oppSymTriggerLabel.textContent = `Symbols: ${activeCount}/${totalCount} (${mutedSyms.length} off)`;
+      } else {
+        els.oppSymTriggerLabel.textContent = `Symbols: All (${totalCount})`;
+      }
+    }
+
+    if (els.oppActiveChips) {
+      const chips = [];
+      if (oppSoloSymbol) {
+        chips.push(`<button type="button" class="opp-chip-btn opp-chip-solo" data-opp-clear-solo="1" title="Exit solo view and show all selected symbols">Solo: ${escHtml(oppSoloSymbol)} ✕</button>`);
+      } else if (mutedSyms.length > 0 && mutedSyms.length <= 4) {
+        for (const sym of mutedSyms) {
+          chips.push(`<button type="button" class="opp-chip-btn opp-chip-muted" data-opp-unmute="${escHtml(sym)}" title="Click to re-enable ${escHtml(sym)} in Opportunities scanner">OFF: ${escHtml(sym)} ✕</button>`);
+        }
+      } else if (mutedSyms.length > 4) {
+        chips.push(`<button type="button" class="opp-chip-btn opp-chip-muted" data-opp-enable-all="1" title="Re-enable all ${mutedSyms.length} deselected symbols">OFF: ${mutedSyms.length} names · Reset ✕</button>`);
+      }
+      els.oppActiveChips.innerHTML = chips.join('');
+    }
+
+    if (oppSymPopoverOpen) {
+      renderOppSymbolPopoverList();
+    }
   }
 
   function applyOpportunitiesPayload(payload) {
@@ -11625,6 +11866,11 @@
   function getFilteredOppItems() {
     const liveItems = enrichOppItemsLive(oppRawItems);
     const filtered = liveItems.filter(it => {
+      if (oppSoloSymbol) {
+        if (it.symbol !== oppSoloSymbol) return false;
+      } else if (oppExcludedSymbols.has(it.symbol)) {
+        return false;
+      }
       if (oppFilters.side !== 'ALL' && it.side !== oppFilters.side) return false;
       if (oppFilters.category !== 'ALL' && it.category !== oppFilters.category) return false;
       if (it.edge < oppFilters.minEdge - 1e-9) return false;
@@ -11690,6 +11936,7 @@
 
   function renderOpportunitiesView() {
     renderOpportunitiesStatusBar();
+    renderOppSymbolControls();
     updateOppTabBadge();
     if (!els.oppTbody) return;
 
@@ -11701,9 +11948,21 @@
     }
 
     if (filtered.length === 0) {
-      const hint = totalLive > 0
-        ? `All ${totalLive} detected edges are hidden by current filters (try unchecking <b>Hide Cabinet</b> or <b>Hide Stale</b>, or click <b>Scan Watchlist</b> for fresh quotes).`
-        : 'No resting outside-BBO opportunities yet. Click <b>Scan Watchlist</b> above (or open any symbol in <b>PRICER</b>) to evaluate live markets against your Theo surfaces.';
+      const allSyms = getAllWatchlistSymbolsForOpp();
+      const activeCount = allSyms.filter(s => !oppExcludedSymbols.has(s)).length;
+      let hint;
+      if (oppSoloSymbol) {
+        hint = `No resting outside-BBO edges currently shown for <b>${escHtml(oppSoloSymbol)}</b> under active filters. ` +
+          `<button type="button" class="btn-xs btn-xs-blue" data-opp-scan-one="${escHtml(oppSoloSymbol)}" style="margin-left:8px;">Scan ${escHtml(oppSoloSymbol)} Now</button> ` +
+          `<button type="button" class="btn-xs" data-opp-clear-solo="1" style="margin-left:4px;">Show All Symbols</button>`;
+      } else if (allSyms.length > 0 && activeCount === 0) {
+        hint = `All ${allSyms.length} symbols are currently deselected from the scanner. ` +
+          `<button type="button" class="btn-xs btn-xs-blue" data-opp-enable-all="1" style="margin-left:8px;">Enable All Symbols</button>`;
+      } else if (totalLive > 0) {
+        hint = `All ${totalLive} detected edges are hidden by current filters (try unchecking <b>Hide Cabinet</b> or <b>Hide Stale</b>, checking <b>Symbols</b>, or clicking <b>Scan Watchlist</b>).`;
+      } else {
+        hint = 'No resting outside-BBO opportunities yet. Click <b>Scan Watchlist</b> above (or open any symbol in <b>PRICER</b>) to evaluate live markets against your Theo surfaces.';
+      }
       els.oppTbody.innerHTML = `<tr><td colspan="15" class="opp-empty-cell">${hint}</td></tr>`;
       return;
     }
@@ -11747,6 +12006,7 @@
             <span class="opp-act-wrap">
               <button type="button" class="opp-mini-btn" data-opp-verify="${escHtml(it.symbol)}" data-opp-exp="${escHtml(it.expiry)}" title="Re-fetch fresh NBBO &amp; verify this expiry now">↻</button>
               <button type="button" class="opp-mini-btn opp-mini-btn-go" data-opp-open="${escHtml(it.symbol)}" data-opp-exp="${escHtml(it.expiry)}" title="Open ${escHtml(it.symbol)} ${escHtml(expCode)} in PRICER">PRICER →</button>
+              <button type="button" class="opp-mini-btn opp-mini-btn-mute" data-opp-mute="${escHtml(it.symbol)}" title="Deselect ${escHtml(it.symbol)} from Opportunities scanner">✕</button>
             </span>
           </td>
         </tr>
@@ -11759,6 +12019,23 @@
       const data = await fetchJsonSafe('/api/opportunities');
       applyOpportunitiesPayload(data);
     } catch { /* silent */ }
+  }
+
+  async function scanSingleSymbolForOpportunities(sym) {
+    const s = sanitizeSymbol(sym);
+    if (!s) return;
+    try {
+      const maxExpiries = Math.max(1, Math.min(3, Number(els.oppMaxExp?.value) || 2));
+      showToast(`Scanning ${s} (Front ${maxExpiries} Exps)...`);
+      const data = await fetchJsonSafe('/api/opportunities/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'scan-one', symbol: s, maxExpiries })
+      });
+      applyOpportunitiesPayload(data);
+    } catch (err) {
+      showToast(err.message || `Scan failed for ${s}`);
+    }
   }
 
   async function triggerOpportunityScan(action) {
@@ -11775,8 +12052,8 @@
       else if (action === 'reverify-stale') {
         const q = Number(data?.queuedCount || 0);
         showToast(q > 0 ? `Double-checking ${q} stale series...` : 'No stale opportunity series need double-checking');
-      } else if (action === 'start') showToast(`Auto-looping ${symbols.length} watchlist symbols (Front ${maxExpiries} Exps)`);
-      else showToast(`Scanning ${symbols.length} watchlist symbols (Front ${maxExpiries} Exps)...`);
+      } else if (action === 'start') showToast(`Auto-looping ${symbols.length} active watchlist symbols (Front ${maxExpiries} Exps)`);
+      else showToast(`Scanning ${symbols.length} active watchlist symbols (Front ${maxExpiries} Exps)...`);
     } catch (err) {
       showToast(err.message || 'Opportunity scan failed');
     }
@@ -11821,8 +12098,90 @@
   if (els.btnOppReverifyStale) els.btnOppReverifyStale.addEventListener('click', () => triggerOpportunityScan('reverify-stale'));
   if (els.btnOppStop) els.btnOppStop.addEventListener('click', () => triggerOpportunityScan('stop'));
 
+  if (els.btnOppSymPicker) {
+    els.btnOppSymPicker.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setOppPopoverOpen(!oppSymPopoverOpen);
+    });
+  }
+  if (els.btnOppSymClose) {
+    els.btnOppSymClose.addEventListener('click', () => setOppPopoverOpen(false));
+  }
+  if (els.btnOppSymAll) {
+    els.btnOppSymAll.addEventListener('click', () => enableAllOppSymbols());
+  }
+  if (els.btnOppSymNone) {
+    els.btnOppSymNone.addEventListener('click', () => deselectAllOppSymbols());
+  }
+  if (els.oppSymSearch) {
+    els.oppSymSearch.addEventListener('input', () => {
+      oppSymSearch = els.oppSymSearch.value || '';
+      renderOppSymbolPopoverList();
+    });
+    els.oppSymSearch.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        setOppPopoverOpen(false);
+      } else if (e.key === 'Enter') {
+        const q = (els.oppSymSearch.value || '').trim().toUpperCase();
+        const matches = getAllWatchlistSymbolsForOpp().filter(s => s.includes(q));
+        if (matches.length === 1) {
+          e.preventDefault();
+          setOppSoloSymbol(matches[0]);
+        }
+      }
+    });
+  }
+  if (els.oppSymList) {
+    els.oppSymList.addEventListener('change', (e) => {
+      const chk = e.target.closest('input[data-opp-sym-toggle]');
+      if (!chk) return;
+      toggleOppSymbolExcluded(chk.dataset.oppSymToggle, chk.checked);
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (oppSymPopoverOpen && els.oppSymPicker && !els.oppSymPicker.contains(e.target)) {
+      setOppPopoverOpen(false);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && oppSymPopoverOpen) {
+      setOppPopoverOpen(false);
+    }
+  });
+
   if (els.oppMain) {
     els.oppMain.addEventListener('click', (e) => {
+      const soloBtn = e.target.closest('button[data-opp-solo]');
+      if (soloBtn) {
+        setOppSoloSymbol(soloBtn.dataset.oppSolo);
+        return;
+      }
+      const clearSoloBtn = e.target.closest('button[data-opp-clear-solo]');
+      if (clearSoloBtn) {
+        oppSoloSymbol = null;
+        renderOpportunitiesView();
+        return;
+      }
+      const unmuteBtn = e.target.closest('button[data-opp-unmute]');
+      if (unmuteBtn) {
+        unmuteOppSymbol(unmuteBtn.dataset.oppUnmute);
+        return;
+      }
+      const enableAllBtn = e.target.closest('button[data-opp-enable-all]');
+      if (enableAllBtn) {
+        enableAllOppSymbols();
+        return;
+      }
+      const muteBtn = e.target.closest('button[data-opp-mute]');
+      if (muteBtn) {
+        muteOppSymbol(muteBtn.dataset.oppMute);
+        return;
+      }
+      const scanOneBtn = e.target.closest('button[data-opp-scan-one]');
+      if (scanOneBtn) {
+        void scanSingleSymbolForOpportunities(scanOneBtn.dataset.oppScanOne);
+        return;
+      }
       const sideBtn = e.target.closest('button[data-opp-side]');
       if (sideBtn) {
         oppFilters.side = sideBtn.dataset.oppSide || 'ALL';
@@ -11910,6 +12269,7 @@
   connectStream();
   setTimeout(() => {
     void syncPrLeansToServer();
+    void syncOppExclusionsToServer();
     fetchOpportunitiesSnapshot();
   }, 1000);
   setTimeout(() => {

@@ -164,4 +164,22 @@ test('OpportunityBook enforces quote-age, spot-drift guardrails, and auto-reveri
   assert.equal(cytkSnap.items[0].category, 'PINNED');
   assert.equal(cytkSnap.items[0].isCabinet, false);
   assert.equal(cytkSnap.freshCount, 1);
+
+  // 6. excludeSymbols hides deselected tickers from getSnapshot AND skips them in getChainsNeedingReverify
+  const exclSnap = book.getSnapshot({
+    excludeSymbols: ['NVDA'],
+    livePrices: { NVDA: 101.20, CYTK: 53.34 },
+    nowMs: t0 + 13000
+  });
+  assert.equal(exclSnap.items.every(i => i.symbol !== 'NVDA'), true);
+  assert.equal(exclSnap.items.some(i => i.symbol === 'CYTK'), true);
+
+  const dueExcl = book.getChainsNeedingReverify({
+    livePrices: { NVDA: 105.0, CYTK: 53.34 },
+    reverifyAgeSec: 40,
+    reverifyDriftPct: 0.35,
+    excludeSymbols: new Set(['NVDA']),
+    nowMs: t0 + 13000
+  });
+  assert.equal(dueExcl.some(d => d.symbol === 'NVDA'), false);
 });
