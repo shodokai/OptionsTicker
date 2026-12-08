@@ -88,6 +88,7 @@ const pendingTheoDirty = new Set(); // symbols with updated skew surfaces awaiti
 const oppScannerState = {
   running: false,
   autoLoop: false,
+  userPaused: false,
   maxExpiries: 2,
   symbols: [],
   currentIndex: 0,
@@ -97,17 +98,30 @@ const oppScannerState = {
   lastCycleAt: 0,
   startedAt: 0,
   runToken: 0,
+  autoStartTimer: null,
   lastError: null
 };
+
+function countHydratedTheoSymbols(symbols = null) {
+  const list = Array.isArray(symbols) && symbols.length > 0 ? symbols : oppScannerState.symbols;
+  if (!Array.isArray(list) || list.length === 0) return theoEngine.surfaces.size;
+  let n = 0;
+  for (const sym of list) {
+    if (theoEngine.listExpiries(sym).length > 0) n += 1;
+  }
+  return n;
+}
 
 function getOppScannerPublicState() {
   return {
     running: oppScannerState.running,
     autoLoop: oppScannerState.autoLoop,
+    userPaused: oppScannerState.userPaused,
     maxExpiries: oppScannerState.maxExpiries,
     currentSymbol: oppScannerState.currentSymbol,
     scannedCount: oppScannerState.scannedCount,
     totalSymbols: oppScannerState.totalSymbols,
+    hydratedCount: countHydratedTheoSymbols(),
     lastCycleAt: oppScannerState.lastCycleAt || null,
     lastError: oppScannerState.lastError || null
   };
@@ -2543,6 +2557,9 @@ const server = http.createServer(async (req, res) => {
           currentSymbols !== prevSymbols;
         ensureDayBackfill(st, { force: symbolsChanged }).catch(() => {});
         hydrateWatchlistQuotes(st, { force: false }).catch(() => {});
+        if (symbolsChanged) {
+          ensureAutoOpportunityScan(st, { delayMs: 800 });
+        }
       }
 
       broadcastToUser(st.userId, { type: 'config', config: st.config, status: getServerUwStatus() });
@@ -2916,33 +2933,107 @@ async function scanSingleChainForOpportunities(sym, expiry, st, { priority = 'lo
   });
 }
 
+function orderSymbolsForTheoScan(symbols) {
+  const uniq = Array.from(new Set((symbols || []).map(sanitizeSymbol).filter(Boolean))).slice(0, 80);
+  return uniq.sort((a, b) => {
+    const aLean = opportunityBook.getLeans(a) ? 1 : 0;
+    const bLean = opportunityBook.getLeans(b) ? 1 : 0;
+    if (aLean !== bLean) return bLean - aLean;
+    const aHyd = theoEngine.listExpiries(a).length > 0 ? 1 : 0;
+    const bHyd = theoEngine.listExpiries(b).length > 0 ? 1 : 0;
+    if (aHyd !== bHyd) return aHyd - bHyd; // unhydrated symbols first!
+    return a.localeCompare(b);
+  });
+}
+
 function stopOpportunityScan(st) {
+  if (oppScannerState.autoStartTimer) {
+    clearTimeout(oppScannerState.autoStartTimer);
+    oppScannerState.autoStartTimer = null;
+  }
   oppScannerState.runToken += 1;
   oppScannerState.running = false;
   oppScannerState.autoLoop = false;
+  oppScannerState.userPaused = true;
   oppScannerState.currentSymbol = null;
   broadcastOpportunitiesSnapshot(st);
 }
 
 function startOpportunityScan(st, { symbols = [], maxExpiries = 2, autoLoop = false } = {}) {
+  if (oppScannerState.autoStartTimer) {
+    clearTimeout(oppScannerState.autoStartTimer);
+    oppScannerState.autoStartTimer = null;
+  }
+  const ordered = orderSymbolsForTheoScan(symbols);
   const token = ++oppScannerState.runToken;
   oppScannerState.running = true;
   oppScannerState.autoLoop = Boolean(autoLoop);
+  oppScannerState.userPaused = false;
   oppScannerState.maxExpiries = maxExpiries;
-  oppScannerState.symbols = symbols;
+  oppScannerState.symbols = ordered;
   oppScannerState.currentIndex = 0;
   oppScannerState.scannedCount = 0;
-  oppScannerState.totalSymbols = symbols.length;
-  oppScannerState.currentSymbol = symbols[0] || null;
+  oppScannerState.totalSymbols = ordered.length;
+  oppScannerState.currentSymbol = ordered[0] || null;
   oppScannerState.startedAt = Date.now();
   oppScannerState.lastError = null;
   broadcastOpportunitiesSnapshot(st);
   void runOpportunityScanLoop(st, token);
 }
 
+function ensureAutoOpportunityScan(st, { delayMs = 0 } = {}) {
+  if (!st || oppScannerState.userPaused || globalFeed.feedPaused) return;
+  const watchlistSyms = getWatchlistSymbols(st);
+  if (!Array.isArray(watchlistSyms) || watchlistSyms.length === 0) return;
+
+  // If already auto-looping, seamlessly sync symbol list without interrupting current ticker
+  if (oppScannerState.running && oppScannerState.autoLoop) {
+    const ordered = orderSymbolsForTheoScan(watchlistSyms);
+    oppScannerState.symbols = ordered;
+    oppScannerState.totalSymbols = ordered.length;
+    broadcastOpportunitiesSnapshot(st);
+    return;
+  }
+  if (oppScannerState.running) return; // one-shot scan currently active
+
+  if (oppScannerState.autoStartTimer) {
+    clearTimeout(oppScannerState.autoStartTimer);
+    oppScannerState.autoStartTimer = null;
+  }
+  const launch = () => {
+    oppScannerState.autoStartTimer = null;
+    if (oppScannerState.userPaused || oppScannerState.running || globalFeed.feedPaused) return;
+    if (!wss || wss.clients.size === 0) return;
+    const syms = getWatchlistSymbols(st);
+    if (!Array.isArray(syms) || syms.length === 0) return;
+    startOpportunityScan(st, {
+      symbols: syms,
+      maxExpiries: oppScannerState.maxExpiries || 2,
+      autoLoop: true
+    });
+  };
+  if (delayMs > 0) {
+    oppScannerState.autoStartTimer = setTimeout(launch, delayMs);
+    oppScannerState.autoStartTimer.unref?.();
+  } else {
+    launch();
+  }
+}
+
 async function runOpportunityScanLoop(st, token) {
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
+
+  const waitForInteractiveQueue = async () => {
+    // Always yield cleanly whenever interactive PRICER / Options requests are queued
+    let spins = 0;
+    while ((uwClient._restQueues?.high?.length || 0) > 0 && spins < 12) {
+      if (oppScannerState.runToken !== token || !oppScannerState.running) return false;
+      await sleep(300);
+      spins += 1;
+    }
+    return oppScannerState.runToken === token && oppScannerState.running;
+  };
 
   while (oppScannerState.runToken === token && oppScannerState.running) {
     // Pause automatically if no browser tabs are connected (avoid burning REST quota idle)
@@ -2951,11 +3042,11 @@ async function runOpportunityScanLoop(st, token) {
       continue;
     }
 
-    const syms = oppScannerState.symbols;
+    const syms = [...oppScannerState.symbols];
     if (!Array.isArray(syms) || syms.length === 0) break;
 
     for (let i = 0; i < syms.length; i++) {
-      if (oppScannerState.runToken !== token || !oppScannerState.running) return;
+      if (!(await waitForInteractiveQueue())) return;
       const sym = syms[i];
       oppScannerState.currentIndex = i;
       oppScannerState.currentSymbol = sym;
@@ -2975,9 +3066,9 @@ async function runOpportunityScanLoop(st, token) {
 
         // 2. Scan each expiry sequentially at low priority (interactive PRICER clicks jump ahead!)
         for (const exp of expList) {
-          if (oppScannerState.runToken !== token || !oppScannerState.running) return;
+          if (!(await waitForInteractiveQueue())) return;
           await scanSingleChainForOpportunities(sym, exp, st, { priority: 'low', forceRefresh: true });
-          if (useLive) await sleep(350);
+          if (useLive) await sleep(300);
         }
       } catch (err) {
         oppScannerState.lastError = `${sym}: ${err.message || 'scan error'}`;
@@ -2997,9 +3088,8 @@ async function runOpportunityScanLoop(st, token) {
         reverifyDriftPct: 0.35,
         nowMs: Date.now()
       });
-      if (dueReverify.length > 0) {
+      if (dueReverify.length > 0 && (await waitForInteractiveQueue())) {
         const target = dueReverify[0];
-        if (oppScannerState.runToken !== token || !oppScannerState.running) return;
         oppScannerState.currentSymbol = `↻ ${target.symbol}`;
         broadcastOpportunitiesSnapshot(st);
         try {
@@ -3013,7 +3103,7 @@ async function runOpportunityScanLoop(st, token) {
       }
 
       // Polite pacing between symbols to keep UW rate limits happy
-      await sleep(useLive ? 650 : 120);
+      await sleep(useLive ? 550 : 100);
     }
 
     oppScannerState.lastCycleAt = Date.now();
@@ -3024,8 +3114,11 @@ async function runOpportunityScanLoop(st, token) {
       return;
     }
     oppScannerState.scannedCount = 0;
+    // Re-order next pass so any newly leaned or unhydrated symbols go first
+    oppScannerState.symbols = orderSymbolsForTheoScan(oppScannerState.symbols);
+    oppScannerState.totalSymbols = oppScannerState.symbols.length;
     broadcastOpportunitiesSnapshot(st);
-    await sleep(useLive ? 2500 : 800);
+    await sleep(useLive ? 2000 : 800);
   }
 }
 
@@ -3055,7 +3148,21 @@ wss.on('connection', async (ws, req, user) => {
       activeMoveAlerts: Array.from(st.activeMoveAlerts.values()),
       news: recentNews.slice(0, 80)
     }));
+    // Immediately push current resting opportunities snapshot to this browser tab
+    const oppSnap = opportunityBook.getSnapshot({
+      livePrices: st.livePrices,
+      maxAgeSec: 90,
+      maxSpotDriftPct: 0.75,
+      nowMs: Date.now()
+    });
+    ws.send(JSON.stringify({
+      type: 'opportunities-update',
+      ...oppSnap,
+      scanner: getOppScannerPublicState()
+    }));
     hydrateWatchlistQuotes(st, { force: false }).catch(() => {});
+    // Auto-start always-on background Theo Engine & Opportunities hydration across all watchlist names
+    ensureAutoOpportunityScan(st, { delayMs: 2500 });
   } catch (err) {
     console.error('WS init error:', err.message);
   }

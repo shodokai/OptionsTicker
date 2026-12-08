@@ -11662,18 +11662,21 @@
 
   function renderOpportunitiesStatusBar() {
     const sc = oppScannerState;
+    const nSyms = sc.totalSymbols || getActiveWatchlistSymbolsForOpp().length;
+    const hydTxt = Number.isFinite(Number(sc.hydratedCount)) ? ` · Theo ${sc.hydratedCount}/${nSyms} live` : '';
     if (els.oppScanStatus) {
       els.oppScanStatus.classList.toggle('scanning', Boolean(sc.running));
       if (sc.running) {
         const modeTxt = sc.autoLoop ? 'Auto-Loop' : 'Scanning';
         const curTxt = sc.currentSymbol ? ` · ${sc.currentSymbol}` : '';
-        els.oppScanStatus.textContent = `${modeTxt} ${sc.scannedCount}/${sc.totalSymbols}${curTxt} (Front ${sc.maxExpiries} Exps)`;
+        els.oppScanStatus.textContent = `${modeTxt} ${sc.scannedCount}/${nSyms}${curTxt}${hydTxt}`;
+      } else if (sc.userPaused) {
+        els.oppScanStatus.textContent = `Paused${hydTxt} — click Auto-Loop or Scan Watchlist to resume`;
       } else if (sc.lastCycleAt) {
         const ago = Math.max(0, Math.round((Date.now() - sc.lastCycleAt) / 1000));
-        els.oppScanStatus.textContent = `Last full sweep ${ago}s ago (${sc.totalSymbols} names)${sc.lastError ? ` · ${sc.lastError}` : ''}`;
+        els.oppScanStatus.textContent = `Last full sweep ${ago}s ago${hydTxt}${sc.lastError ? ` · ${sc.lastError}` : ''}`;
       } else {
-        const nSyms = getActiveWatchlistSymbolsForOpp().length;
-        els.oppScanStatus.textContent = `Idle (${nSyms} watchlist names) — click Scan Watchlist or browse PRICER`;
+        els.oppScanStatus.textContent = `Starting background Theo Engine (${nSyms} names)...`;
       }
     }
     if (els.btnOppAutoLoop) {
