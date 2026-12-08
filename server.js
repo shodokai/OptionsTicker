@@ -2151,10 +2151,40 @@ const server = http.createServer(async (req, res) => {
           if (!sym || !/^\d{4}-\d{2}-\d{2}$/.test(expiry)) {
             return sendJson(res, 400, { error: 'Valid symbol and expiry (YYYY-MM-DD) are required to verify' });
           }
-          await scanSingleChainForOpportunities(sym, expiry, st, { priority: 'high', forceRefresh: true });
+          await scanSingleChainForOpportunities(sym, expiry, st, { priority: 'high', forceRefresh: true, isReverify: true });
           const snap = opportunityBook.getSnapshot({ livePrices: st.livePrices, nowMs: Date.now() });
           broadcastOpportunitiesSnapshot(st);
           return sendJson(res, 200, { ok: true, ...snap, scanner: getOppScannerPublicState() }, req);
+        }
+
+        if (action === 'reverify-stale') {
+          const includeCabinet = Boolean(body?.includeCabinet);
+          const due = opportunityBook.getChainsNeedingReverify({
+            livePrices: st.livePrices,
+            reverifyAgeSec: 30,
+            reverifyDriftPct: 0.30,
+            maxAgeHardSec: 1800,
+            includeCabinet,
+            nowMs: Date.now()
+          }).slice(0, 12);
+          void (async () => {
+            for (const item of due) {
+              try {
+                await scanSingleChainForOpportunities(item.symbol, item.expiry, st, {
+                  priority: 'low',
+                  forceRefresh: true,
+                  isReverify: true
+                });
+                broadcastOpportunitiesSnapshot(st);
+              } catch { /* ignore individual verify failures */ }
+              await new Promise(r => setTimeout(r, 350));
+            }
+          })();
+          return sendJson(res, 200, {
+            ok: true,
+            queuedCount: due.length,
+            scanner: getOppScannerPublicState()
+          }, req);
         }
 
         const rawSyms = Array.isArray(body?.symbols) && body.symbols.length > 0
@@ -2773,7 +2803,7 @@ function broadcastOpportunitiesSnapshot(st) {
   });
 }
 
-async function scanSingleChainForOpportunities(sym, expiry, st, { priority = 'low', forceRefresh = true } = {}) {
+async function scanSingleChainForOpportunities(sym, expiry, st, { priority = 'low', forceRefresh = true, isReverify = false } = {}) {
   const useLive = uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim';
   const data = useLive
     ? await uwClient.getOptionChainExpiry(sym, expiry, { forceRefresh, priority })
@@ -2818,7 +2848,8 @@ async function scanSingleChainForOpportunities(sym, expiry, st, { priority = 'lo
     strikes: enrichedStrikes,
     spot: spotVal,
     snapshotAt: nowMs,
-    surface: theoSurface
+    surface: theoSurface,
+    isReverify
   });
 }
 
@@ -2893,6 +2924,30 @@ async function runOpportunityScanLoop(st, token) {
       if (oppScannerState.runToken !== token || !oppScannerState.running) return;
       oppScannerState.scannedCount = i + 1;
       broadcastOpportunitiesSnapshot(st);
+
+      // 3. Priority Auto-Double-Check: if any active opportunity series is >=40s old or
+      // its stock moved >=0.35%, immediately re-verify just that single (symbol, expiry)
+      // so genuine edges stay fresh & verified even during a 50+ symbol sweep!
+      const dueReverify = opportunityBook.getChainsNeedingReverify({
+        livePrices: st.livePrices,
+        reverifyAgeSec: 40,
+        reverifyDriftPct: 0.35,
+        nowMs: Date.now()
+      });
+      if (dueReverify.length > 0) {
+        const target = dueReverify[0];
+        if (oppScannerState.runToken !== token || !oppScannerState.running) return;
+        oppScannerState.currentSymbol = `↻ ${target.symbol}`;
+        broadcastOpportunitiesSnapshot(st);
+        try {
+          await scanSingleChainForOpportunities(target.symbol, target.expiry, st, {
+            priority: 'low',
+            forceRefresh: true,
+            isReverify: true
+          });
+          broadcastOpportunitiesSnapshot(st);
+        } catch { /* ignore transient reverify error */ }
+      }
 
       // Polite pacing between symbols to keep UW rate limits happy
       await sleep(useLive ? 650 : 120);

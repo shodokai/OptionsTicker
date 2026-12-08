@@ -965,6 +965,7 @@
     oppMain: $('opportunities-main'),
     btnOppScanOnce: $('btn-opp-scan-once'),
     btnOppAutoLoop: $('btn-opp-auto-loop'),
+    btnOppReverifyStale: $('btn-opp-reverify-stale'),
     btnOppStop: $('btn-opp-stop'),
     oppMaxExp: $('opp-max-exp'),
     oppScanStatus: $('opp-scan-status'),
@@ -11666,6 +11667,7 @@
       const volEdgeTxt = it.volEdge !== null ? `${it.volEdge > 0 ? '+' : ''}${it.volEdge.toFixed(1)}v` : '—';
       const leanStar = Math.abs(it.lean) >= 0.001 ? ` <span title="Includes AbsA lean ${it.lean > 0 ? '+' : ''}${it.lean.toFixed(2)}" style="color:#fbbf24;">*</span>` : '';
       const catLabel = it.category === 'POST_FLOW' ? 'FLOW' : it.category;
+      const verMark = it.verified ? ' <span title="Double-checked &amp; confirmed across consecutive snapshots" style="color:#4ade80;font-weight:800;">✓</span>' : '';
       const freshCls = it.isStale ? 'opp-fresh-stale' : (it.quoteAgeSec > 35 ? 'opp-fresh-warn' : 'opp-fresh-ok');
       const driftTxt = it.spotDriftPct >= 0.15 ? ` · ΔS ${it.spotDriftPct.toFixed(2)}%` : '';
       const freshTxt = it.isStale ? `STALE (${it.staleReason || `${it.quoteAgeSec}s`})` : `${it.quoteAgeSec}s${driftTxt}`;
@@ -11673,7 +11675,7 @@
       return `
         <tr class="${it.isStale ? 'opp-row-stale' : ''}" data-opp-sym="${escHtml(it.symbol)}" data-opp-exp="${escHtml(it.expiry)}" data-opp-strike="${it.strike}">
           <td class="opp-left"><button type="button" class="opp-sym-btn" data-opp-open="${escHtml(it.symbol)}" data-opp-exp="${escHtml(it.expiry)}" title="Open ${escHtml(it.symbol)} in PRICER">${escHtml(it.symbol)}</button></td>
-          <td class="opp-left"><b>${escHtml(expCode)} ${it.strike} ${it.type}</b> <span style="color:var(--text-muted);font-size:10px;">${it.dte ?? '—'}d</span></td>
+          <td class="opp-left"><b>${escHtml(expCode)} ${it.strike} ${it.type}</b>${verMark} <span style="color:var(--text-muted);font-size:10px;">${it.dte ?? '—'}d</span></td>
           <td>${sideBadge}</td>
           <td class="opp-edge-cell ${edgeCls}">${edgeTxt}</td>
           <td>${it.edgePct.toFixed(1)}%</td>
@@ -11711,11 +11713,14 @@
       const data = await fetchJsonSafe('/api/opportunities/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, symbols, maxExpiries })
+        body: JSON.stringify({ action, symbols, maxExpiries, includeCabinet: !oppFilters.hideCabinet })
       });
       applyOpportunitiesPayload(data);
       if (action === 'stop') showToast('Stopped watchlist opportunity scan');
-      else if (action === 'start') showToast(`Auto-looping ${symbols.length} watchlist symbols (Front ${maxExpiries} Exps)`);
+      else if (action === 'reverify-stale') {
+        const q = Number(data?.queuedCount || 0);
+        showToast(q > 0 ? `Double-checking ${q} stale series...` : 'No stale opportunity series need double-checking');
+      } else if (action === 'start') showToast(`Auto-looping ${symbols.length} watchlist symbols (Front ${maxExpiries} Exps)`);
       else showToast(`Scanning ${symbols.length} watchlist symbols (Front ${maxExpiries} Exps)...`);
     } catch (err) {
       showToast(err.message || 'Opportunity scan failed');
@@ -11758,6 +11763,7 @@
       triggerOpportunityScan(oppScannerState.autoLoop && oppScannerState.running ? 'stop' : 'start');
     });
   }
+  if (els.btnOppReverifyStale) els.btnOppReverifyStale.addEventListener('click', () => triggerOpportunityScan('reverify-stale'));
   if (els.btnOppStop) els.btnOppStop.addEventListener('click', () => triggerOpportunityScan('stop'));
 
   if (els.oppMain) {

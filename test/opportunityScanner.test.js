@@ -37,7 +37,7 @@ test('evaluateChainOpportunities detects >= $0.01 BUY/SELL outside-BBO edges wit
     strikes,
     spot: 54.35,
     snapshotAt: nowMs,
-    surface: { manualPinned: false, confidencePct: 12, recentTrades: [] },
+    surface: { manualPinned: false, fitCount: 2, confidencePct: 12, recentTrades: [] },
     nowMs
   });
 
@@ -63,6 +63,18 @@ test('evaluateChainOpportunities detects >= $0.01 BUY/SELL outside-BBO edges wit
   assert.equal(cab75.isCabinet, true);
   assert.equal(cab75.category, 'CABINET');
 
+  // Unfitted placeholder surface (fitCount === 0, not manually pinned) emits ZERO opportunities
+  const unfitted = evaluateChainOpportunities({
+    symbol: 'BEAM',
+    expiry: '2026-12-18',
+    strikes,
+    spot: 54.35,
+    snapshotAt: nowMs,
+    surface: { manualPinned: false, fitCount: 0, confidencePct: 0 },
+    nowMs
+  });
+  assert.equal(unfitted.length, 0);
+
   // Verify manual AbsA lean shifts AdjTh and tags as PINNED/LEAN
   const withLean = evaluateChainOpportunities({
     symbol: 'CYTK',
@@ -82,7 +94,7 @@ test('evaluateChainOpportunities detects >= $0.01 BUY/SELL outside-BBO edges wit
   assert.equal(roundHalfCent(1.233), 1.235);
 });
 
-test('OpportunityBook enforces quote-age and spot-drift staleness guardrails', () => {
+test('OpportunityBook enforces quote-age, spot-drift guardrails, and auto-reverify double-check selection', () => {
   const book = new OpportunityBook();
   const t0 = Date.parse('2026-12-08T16:00:00Z');
   const strikes = [
@@ -94,7 +106,7 @@ test('OpportunityBook enforces quote-age and spot-drift staleness guardrails', (
 
   book.updateFromChain({ symbol: 'NVDA', expiry: '2026-12-18', strikes, spot: 100.0, snapshotAt: t0 });
 
-  // 1. Fresh (5s later, spot moved 0.1%) -> not stale
+  // 1. Fresh (5s later, spot moved 0.1%) -> not stale, not due for reverify
   const snapFresh = book.getSnapshot({
     livePrices: { NVDA: 100.10 },
     maxAgeSec: 60,
@@ -103,9 +115,11 @@ test('OpportunityBook enforces quote-age and spot-drift staleness guardrails', (
   });
   assert.equal(snapFresh.items.length, 1);
   assert.equal(snapFresh.items[0].isStale, false);
+  assert.equal(snapFresh.items[0].verified, false);
   assert.equal(snapFresh.freshCount, 1);
+  assert.equal(book.getChainsNeedingReverify({ livePrices: { NVDA: 100.10 }, reverifyAgeSec: 40, reverifyDriftPct: 0.35, nowMs: t0 + 5000 }).length, 0);
 
-  // 2. Spot jumped +1.2% -> flagged stale by spot-drift guardrail even though quote is only 10s old!
+  // 2. Spot jumped +1.2% -> flagged stale AND queued for immediate re-verify
   const snapDrifted = book.getSnapshot({
     livePrices: { NVDA: 101.20 },
     maxAgeSec: 60,
@@ -115,13 +129,22 @@ test('OpportunityBook enforces quote-age and spot-drift staleness guardrails', (
   assert.equal(snapDrifted.items[0].isStale, true);
   assert.match(snapDrifted.items[0].staleReason, /spot moved/);
   assert.equal(snapDrifted.freshCount, 0);
+  const due = book.getChainsNeedingReverify({ livePrices: { NVDA: 101.20 }, reverifyAgeSec: 40, reverifyDriftPct: 0.35, nowMs: t0 + 10000 });
+  assert.equal(due.length, 1);
+  assert.equal(due[0].symbol, 'NVDA');
 
-  // 3. Age > 60s -> flagged stale by age guardrail
+  // 3. Double-check re-verify confirms edge -> marked verified: true and fresh again
+  book.updateFromChain({ symbol: 'NVDA', expiry: '2026-12-18', strikes, spot: 101.20, snapshotAt: t0 + 11000, isReverify: true });
+  const snapVer = book.getSnapshot({ livePrices: { NVDA: 101.20 }, maxAgeSec: 60, maxSpotDriftPct: 0.5, nowMs: t0 + 12000 });
+  assert.equal(snapVer.items[0].verified, true);
+  assert.equal(snapVer.items[0].isStale, false);
+
+  // 4. Age > 60s -> flagged stale by age guardrail
   const snapAged = book.getSnapshot({
-    livePrices: { NVDA: 100.00 },
+    livePrices: { NVDA: 101.20 },
     maxAgeSec: 60,
     maxSpotDriftPct: 0.5,
-    nowMs: t0 + 75000
+    nowMs: t0 + 85000
   });
   assert.equal(snapAged.items[0].isStale, true);
   assert.match(snapAged.items[0].staleReason, /age>60s/);
