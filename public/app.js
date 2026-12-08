@@ -11699,8 +11699,7 @@
 
   async function fetchOpportunitiesSnapshot() {
     try {
-      const res = await fetch('/api/opportunities');
-      const data = await fetchJsonSafe(res, 'Failed to fetch opportunities');
+      const data = await fetchJsonSafe('/api/opportunities');
       applyOpportunitiesPayload(data);
     } catch { /* silent */ }
   }
@@ -11709,12 +11708,11 @@
     try {
       const symbols = getActiveWatchlistSymbolsForOpp();
       const maxExpiries = Math.max(1, Math.min(3, Number(els.oppMaxExp?.value) || 2));
-      const res = await fetch('/api/opportunities/scan', {
+      const data = await fetchJsonSafe('/api/opportunities/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, symbols, maxExpiries })
       });
-      const data = await fetchJsonSafe(res, 'Could not start scan');
       applyOpportunitiesPayload(data);
       if (action === 'stop') showToast('Stopped watchlist opportunity scan');
       else if (action === 'start') showToast(`Auto-looping ${symbols.length} watchlist symbols (Front ${maxExpiries} Exps)`);
@@ -11727,12 +11725,11 @@
   async function verifySingleOpportunityChain(sym, exp) {
     try {
       showToast(`Verifying ${sym} ${fmtActantExpCode(exp)}...`);
-      const res = await fetch('/api/opportunities/scan', {
+      const data = await fetchJsonSafe('/api/opportunities/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'verify', symbol: sym, expiry: exp })
       });
-      const data = await fetchJsonSafe(res, `Failed to verify ${sym}`);
       applyOpportunitiesPayload(data);
     } catch (err) {
       showToast(err.message || `Verify failed for ${sym}`);
@@ -11747,7 +11744,7 @@
     if (exp && prExpiries.some(e => e.expiry === exp)) {
       prActiveExp = exp;
       if (!prChains.has(exp)) {
-        await loadPricerExpiry(sym, exp, false);
+        await loadPricerExpiry(exp, { forceRefresh: false });
       }
       renderPricerAll();
       const anchor = els.prTbody?.querySelector(`tr[data-pr-exp-anchor="${CSS.escape(exp)}"]`);
