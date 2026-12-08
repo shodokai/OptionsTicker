@@ -464,3 +464,45 @@ test('Far-OTM 500-lot call sweep (@ 0.20 on 75C) routes jump repricing to upTail
   assert.ok(c75After > c75Before + 0.005, `75C should reprice higher on 500-lot @ 0.20 sweep: ${c75Before} -> ${c75After}`);
 });
 
+test('Thin-book chain with only 2 core strikes never dumps cabinet wings (0.05x0.25/0.35) into core fit or violates their asks', () => {
+  const nowMs = getEtWallClockMs('2026-12-08', 11, 0);
+  const expiry = '2026-12-18';
+  const spot = 54.36;
+  const forward = 54.42;
+  const tEff = 8.67 / 252;
+  const tCal = 10 / 365;
+  const r = 0.043;
+
+  // Exact live CYTK DEC26 scenario where only 2 non-cabinet core strikes exist (55P + 57.5C)
+  // while 62.5C, 65C, 67.5C, 75C are all cabinet 0.05-bid quotes and 70C is 0.00 x 0.15
+  const strikes = [
+    { strike: 50, call: { bid: 3.70, ask: 6.40 }, put: { bid: 0.20, ask: 0.70 } },
+    { strike: 52.5, call: { bid: 2.10, ask: 4.50 }, put: { bid: 0.20, ask: 1.90 } }, // wide -> rejected
+    { strike: 55, call: { bid: 1.25, ask: 3.40 }, put: { bid: 1.95, ask: 2.50 } },
+    { strike: 57.5, call: { bid: 0.60, ask: 0.90 }, put: { bid: 3.50, ask: 4.60 } },
+    { strike: 60, call: { bid: 0.15, ask: 0.55 }, put: { bid: 4.50, ask: 7.00 } },
+    { strike: 62.5, call: { bid: 0.05, ask: 0.35 }, put: { bid: 6.90, ask: 9.50 } },
+    { strike: 65, call: { bid: 0.05, ask: 0.25 }, put: { bid: 9.30, ask: 12.00 } },
+    { strike: 67.5, call: { bid: 0.05, ask: 0.25 }, put: { bid: 11.80, ask: 14.50 } },
+    { strike: 70, call: { bid: 0.00, ask: 0.15 }, put: { bid: 14.30, ask: 17.10 } },
+    { strike: 75, call: { bid: 0.05, ask: 0.30 }, put: { bid: 19.10, ask: 22.70 } }
+  ];
+
+  const fit = fitSkewFromChain({ strikes, spot, forward, tEff, tCal, r, b: r, nowMs });
+  assert.equal(fit.ok, true);
+  assert.ok(fit.params.upSkew < 0.03, `Cabinet wings should not blow up upSkew: ${fit.params.upSkew}`);
+
+  // Every call from 57.5 through 75 must stay <= its Ask!
+  for (const K of [57.5, 60, 62.5, 65, 67.5, 70, 75]) {
+    const row = strikes.find(s => s.strike === K);
+    const x = normalizedMoneyness(K, forward, fit.params.atmVol, tEff);
+    const vol = evaluateSkewVol(x, fit.params);
+    const theo = priceAmericanOption({ spot, strike: K, tEff, tCal, r, b: r, sigma: vol, isCall: true });
+    assert.ok(
+      theo <= row.call.ask + 0.005,
+      `Thin-book strike ${K}C theo=${theo.toFixed(3)} exceeded Ask=${row.call.ask} (vol=${(vol * 100).toFixed(1)}%)`
+    );
+  }
+});
+
+
