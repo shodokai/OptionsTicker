@@ -2,6 +2,17 @@
 
 All notable changes to **OptionsTicker** are documented in this file.
 
+## [2026-12-09] — Enlarged Centered Options Quote Header & Symbol Sync
+
+### Added
+- **Options Tab Bid/Ask with Size:** Added live `BID <price> × <bidSize>  ASK <price> × <askSize>` right beside the underlying last price and change/% on the Options tab header strip.
+
+### Changed
+- **Centered & Larger Options Quote Strip:** Centered the stock symbol, last price, change/%, and bid/ask line across the Options tab and increased its font size (`15–18px`) for instant readability.
+- **Default Options Symbol Sync:** Switching to the **Options** tab now automatically opens the symbol loaded in the left-panel upper Quote Box (whether searched there or clicked in the Watchlist dock).
+
+---
+
 ## [2026-12-08] — Streamlined Desktop Alerts (20s Watchlist Dock Flash) & Brighter Fonts
 
 ### Changed

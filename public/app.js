@@ -1103,6 +1103,7 @@
     optSpotSym: $('opt-spot-sym'),
     optSpotPrice: $('opt-spot-price'),
     optSpotChg: $('opt-spot-chg'),
+    optSpotNbbo: $('opt-spot-nbbo'),
     optExpSummary: $('opt-exp-summary'),
     optScroll: $('opt-scroll'),
     optThead: $('opt-thead'),
@@ -2938,8 +2939,8 @@
     } else if (view === 'rh') {
       renderRhTable();
     } else if (view === 'options') {
-      const targetSym = optChainSymbol
-        || quoteBoxSymbol
+      const targetSym = quoteBoxSymbol
+        || optChainSymbol
         || sanitizeSymbol(prefs.quoteBoxSymbol)
         || sanitizeSymbol(serverConfig.focusedSymbol)
         || serverConfig.portfolio?.[0]?.symbol
@@ -3416,6 +3417,7 @@
       els.optSpotSym.textContent = '—';
       els.optSpotPrice.textContent = '—';
       els.optSpotChg.textContent = '';
+      if (els.optSpotNbbo) els.optSpotNbbo.innerHTML = '';
       return;
     }
     els.optSpotSym.textContent = optChainSymbol;
@@ -3424,14 +3426,16 @@
 
     let chg = null;
     let pct = null;
-    if (quoteBoxData && quoteBoxData.symbol === optChainSymbol) {
-      if (spot !== null && Number.isFinite(Number(quoteBoxData.prevClose)) && Number(quoteBoxData.prevClose) > 0) {
-        chg = spot - Number(quoteBoxData.prevClose);
-        pct = (chg / Number(quoteBoxData.prevClose)) * 100;
-      } else if (Number.isFinite(Number(quoteBoxData.change))) {
-        chg = Number(quoteBoxData.change);
-        pct = Number.isFinite(Number(quoteBoxData.changePct)) ? Number(quoteBoxData.changePct) : null;
-      }
+    const hasQb = Boolean(quoteBoxData && quoteBoxData.symbol === optChainSymbol);
+    const prevCl = hasQb && Number.isFinite(Number(quoteBoxData.prevClose)) && Number(quoteBoxData.prevClose) > 0
+      ? Number(quoteBoxData.prevClose)
+      : (Number.isFinite(Number(prevCloses[optChainSymbol])) && Number(prevCloses[optChainSymbol]) > 0 ? Number(prevCloses[optChainSymbol]) : null);
+    if (spot !== null && prevCl !== null) {
+      chg = spot - prevCl;
+      pct = (chg / prevCl) * 100;
+    } else if (hasQb && Number.isFinite(Number(quoteBoxData.change))) {
+      chg = Number(quoteBoxData.change);
+      pct = Number.isFinite(Number(quoteBoxData.changePct)) ? Number(quoteBoxData.changePct) : null;
     }
     if (chg !== null) {
       const cls = chg > 0 ? 'pos' : chg < 0 ? 'neg' : 'zero';
@@ -3442,6 +3446,24 @@
     } else {
       els.optSpotChg.className = 'opt-spot-chg num-font zero';
       els.optSpotChg.textContent = '';
+    }
+
+    if (els.optSpotNbbo) {
+      if (hasQb && (quoteBoxData.bid !== null && quoteBoxData.bid !== undefined || quoteBoxData.ask !== null && quoteBoxData.ask !== undefined)) {
+        const bidStr = fmtOptNum(quoteBoxData.bid, 2);
+        const askStr = fmtOptNum(quoteBoxData.ask, 2);
+        const bsHtml = quoteBoxData.bidSize !== null && quoteBoxData.bidSize !== undefined
+          ? `<span class="opt-spot-sz">× ${Number(quoteBoxData.bidSize).toLocaleString()}</span>`
+          : '';
+        const asHtml = quoteBoxData.askSize !== null && quoteBoxData.askSize !== undefined
+          ? `<span class="opt-spot-sz">× ${Number(quoteBoxData.askSize).toLocaleString()}</span>`
+          : '';
+        els.optSpotNbbo.innerHTML =
+          `<span class="opt-spot-nbbo-side"><span class="opt-spot-lbl">BID</span><span class="opt-spot-bid">${bidStr}</span>${bsHtml}</span>` +
+          `<span class="opt-spot-nbbo-side"><span class="opt-spot-lbl">ASK</span><span class="opt-spot-ask">${askStr}</span>${asHtml}</span>`;
+      } else {
+        els.optSpotNbbo.innerHTML = '';
+      }
     }
 
     if (els.optExpSummary) {

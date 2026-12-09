@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=30" />
+  <link rel="stylesheet" href="/styles.css?v=31" />
 </head>
 <body>
   <div class="app-shell">
@@ -408,10 +408,12 @@
 
         <!-- Underlying Spot Header Strip -->
         <div class="opt-spot-bar">
+          <div class="opt-spot-spacer" aria-hidden="true"></div>
           <div class="opt-spot-left mono">
             <span id="opt-spot-sym" class="opt-spot-sym">—</span>
             <span id="opt-spot-price" class="opt-spot-price num-font">—</span>
             <span id="opt-spot-chg" class="opt-spot-chg num-font"></span>
+            <span id="opt-spot-nbbo" class="opt-spot-nbbo num-font"></span>
           </div>
           <div class="opt-spot-right mono">
             <span id="opt-exp-summary" style="color:var(--text-muted);">Select or type a symbol to view chains</span>
@@ -1480,6 +1482,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=49"></script>
+  <script src="/app.js?v=51"></script>
 </body>
 </html>
