@@ -814,7 +814,7 @@
 
           <label class="opp-num-lbl" title="Minimum executable dollar edge outside NBBO">
             <span>Min Edge $</span>
-            <input id="opp-min-edge" type="number" step="0.005" min="0.01" value="0.01" class="opp-num-inp mono" />
+            <input id="opp-min-edge" type="number" step="0.01" min="0.01" value="0.01" class="opp-num-inp mono" />
           </label>
 
           <label class="opp-num-lbl" title="Minimum absolute option delta">
@@ -850,11 +850,11 @@
                 <th class="opp-left">Symbol</th>
                 <th class="opp-left">Contract</th>
                 <th>Side</th>
-                <th title="Executable dollar edge outside NBBO (half-cent rounded, matches flashing PRICER MID)">Edge $</th>
+                <th title="Executable dollar edge outside NBBO (2-decimal cent rounded, matches flashing PRICER MID)">Edge $</th>
                 <th title="Edge as % of executable Bid/Ask">Edge %</th>
                 <th title="Approximate volatility edge in vol points (Edge / Vega)">Vol Edge</th>
                 <th>FBid × FAsk</th>
-                <th title="Model Theo + saved AbsA Lean (half-cent rounded)">AdjTh</th>
+                <th title="Model Theo + saved AbsA Lean (2-decimal cent rounded)">AdjTh</th>
                 <th>Vol%</th>
                 <th>Delta</th>
                 <th>OI</th>
@@ -1972,6 +1972,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=64"></script>
+  <script src="/app.js?v=65"></script>
 </body>
 </html>

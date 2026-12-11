@@ -82,12 +82,13 @@ test('UnusualWhalesClient.getStockSnapshot aggregates quote, IV30/60/90, HV10/20
       return { data: ohlcBars };
     }
     if (path.endsWith('/dividends')) {
+      const upcomingEx = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
       return {
         data: {
           ticker: 'FRO',
           dividends: [
             { ex_date: '2026-09-18', amount: 3.41 },
-            { ex_date: '2026-12-09', amount: 2.38 }
+            { ex_date: upcomingEx, amount: 2.38 }
           ]
         }
       };
@@ -95,6 +96,7 @@ test('UnusualWhalesClient.getStockSnapshot aggregates quote, IV30/60/90, HV10/20
     return null;
   };
 
+  const expectedUpcomingEx = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
   const snap = await client.getStockSnapshot('fro');
   assert.equal(snap.symbol, 'FRO');
   assert.equal(snap.fullName, 'Frontline Plc');
@@ -118,7 +120,7 @@ test('UnusualWhalesClient.getStockSnapshot aggregates quote, IV30/60/90, HV10/20
   assert.equal(snap.earningsDate, '2027-02-26');
   assert.equal(snap.earningsTime, 'BMO');
   assert.equal(snap.earningsConfirmed, false);
-  assert.equal(snap.dividendDate, '2026-12-09');
+  assert.equal(snap.dividendDate, expectedUpcomingEx);
   assert.equal(snap.dividendAmount, 2.38);
   assert.equal(snap.dividendUpcoming, true);
 
