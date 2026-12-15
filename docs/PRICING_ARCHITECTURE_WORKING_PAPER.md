@@ -2,7 +2,7 @@
 
 > **Status:** Living Working Paper · Branch: `feature/realtime-theo-engine`
 > **Last Updated:** 2026-12-15
-> **Current Milestone:** Modules 1, 2 & 3 implemented, unit-tested (60/60 passing), and live-verified on `NVDA` and `AAPL`. Modules 4–6 queued sequentially.
+> **Current Milestone:** Modules 1–4 implemented & verified (**66/66 tests passing**). Modules 5–6 queued next.
 
 ---
 
@@ -44,19 +44,19 @@ This document serves as the canonical architecture and interface reference for t
 │ MODULE 3: Base Volatility Surface Fitter       (lib/baseVolSurface.js)  │
 │  • 5-param SVI-JW Wing model per expiry in k = ln(K/F_T), w = sigma²*T  │
 │  • Bid-ask channel loss (0 inside spread, quadratic outside)            │
-│  • Weight = Vega / VolSpread² + vertical, butterfly & calendar no-arb   │
+│  • Weight = Vega / VolSpread² + vertical, butterfly, calendar & ts-skew │
 └─────────────────────────────┬───────────────────────────────────────────┘
                               │  Raw Snapshot Surface Parameters
                               ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ MODULE 4: Adaptive Smoothing & Spot-Vol Backbone      [QUEUED NEXT]     │
-│  • Adaptive EMA where alpha -> 0 when spreads widen or quotes pull      │
+│ MODULE 4: Adaptive Smoothing & Backbone       (lib/adaptiveSurface.js)  │
+│  • Biotech-aware relative-baseline Adaptive EMA (alpha -> 0 on blowout) │
 │  • Spot-Vol Backbone (beta) for instant ATM vol shift on every UL tick  │
 └─────────────────────────────┬───────────────────────────────────────────┘
                               │  Base Market Surface (Stable, Continuous)
                               ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ MODULE 5: Trade-Scoring & Auto-Fade Overlay           [PLANNED]         │
+│ MODULE 5: Trade-Scoring & Auto-Fade Overlay           [QUEUED NEXT]     │
 │  • Additive decaying overlay in vol points (separate from Base Surface) │
 │  • Toxicity weights + min vega notional + 5s rolling print accumulator  │
 │  • Delta-mapped ATM vs skew/wing shift + exponential decay exp(-dt/tau) │
@@ -79,8 +79,8 @@ This document serves as the canonical architecture and interface reference for t
 | **Module 1** | Market Data & Tape Normalization | **Built & Live-Verified** | `lib/marketDataNorm.js`, `test/modules12.test.js`, `scripts/verify_modules_1_2.mjs` |
 | **Module 2** | Implied Forward ($F_T$) & American Exercise Engine | **Built & Live-Verified** | `lib/impliedForward.js`, `lib/pricing.js`, `test/modules12.test.js`, `scripts/verify_modules_1_2.mjs` |
 | **Module 3** | Base Volatility Surface Fitter | **Built & Live-Verified** | `lib/baseVolSurface.js`, `test/module3.test.js`, `scripts/verify_module_3.mjs` |
-| **Module 4** | Adaptive Smoothing & Spot-Vol Backbone | **Next Up** | TBD |
-| **Module 5** | Trade-Scoring & Auto-Fade Overlay | Planned | TBD |
+| **Module 4** | Adaptive Smoothing & Spot-Vol Backbone | **Built & Verified** | `lib/adaptiveSurface.js`, `test/module4.test.js` |
+| **Module 5** | Trade-Scoring & Auto-Fade Overlay | **Next Up** | TBD |
 | **Module 6** | Theo Output Stack & Markout Backtester | Planned | TBD |
 
 ---
@@ -210,20 +210,22 @@ To plug in a new market data vendor (e.g., Databento, dxFeed, Polygon OPRA, Thet
 
 ---
 
-### Module 4 — Adaptive Smoothing & Spot-Vol Backbone *(Queued Next)*
+### Module 4 — Adaptive Smoothing & Spot-Vol Backbone (`lib/adaptiveSurface.js`)
 
-- **Adaptive EMA on Surface Parameters:**
-  - $\theta_t = (1 - \alpha_t)\theta_{t-1} + \alpha_t \theta_{\text{fit},t}$
-  - Update speed $\alpha_t$ scales directly with Module 1's `chainQuality` and inverse spread expansion: when spreads widen abruptly or quotes are pulled (e.g., news halt, open/close flickers), $\alpha_t \to 0$ so the base surface freezes cleanly instead of chasing bad quotes.
-  - Separate $\alpha_{\text{level}}$ (faster for ATM vol) vs. $\alpha_{\text{shape}}$ (slower for skew/wings).
-- **Spot-Vol Backbone ($\beta$):**
-  - Between surface refits, on every underlying anchor tick $\Delta S$:
-    $$\sigma_{\text{ATM}}(S) = \sigma_{\text{ATM}}(S_{\text{ref}}) + \beta \cdot \text{skew}_{\text{ATM}} \cdot \ln(S / S_{\text{ref}})$$
-  - Enables continuous sticky-delta (`beta = 0`) to sticky-strike (`beta = 1`) behavior instantaneously on every stock tick without waiting for a full option chain refit.
+**Status:** Built & verified (`test/module4.test.js`).
+
+- **Biotech-Aware Adaptive EMA (`computeAdaptiveAlpha`, `blendSviSurfaces`, `AdaptiveSurfaceTracker`):**
+  - Tracks each `(symbol, expiry)`'s **own rolling baseline** (`medianRelSpread`, `validQuotes`, `chainQuality`) rather than a hardcoded mega-cap spread threshold — so chronically wide biotechs (`CYTK` at ~20–25% normal relative spread) keep updating cleanly, while **sudden spread blowouts** (`spreadRatio > 1.15x` baseline) or **quote pulls** (`quoteRetention < 85%`) drive $\alpha \to 0$ and explicitly freeze the surface (`SPREAD_BLOWOUT` / `QUOTES_PULLED`).
+  - **Split EMA Speeds:** Faster `baseAlphaLevel = 0.35` on ATM variance $w(0)$ vs. slower `baseAlphaShape = 0.15` on skew/wings `(b, rho, m, s)`, time-normalized across irregular REST polling vs. high-frequency OPRA streaming, with automatic post-blend static no-arbitrage verification.
+  - **Pre-Blend Backbone Alignment:** Re-centers the prior surface to current spot before EMA blending so the EMA never lags an underlying move that occurred between snapshots.
+- **Spot-Vol Backbone ($\beta$) (`applySpotVolBackbone` + `AdaptiveSurfaceTracker.onUnderlyingTick`):**
+  - Runs instantaneously (`< 0.01 ms` per tick, zero re-optimization) on every underlying tick:
+    $$\sigma_{\text{ATM}}(S_{\text{live}}) = \sigma_{\text{ATM}}(S_{\text{ref}}) + \beta \cdot \psi_{\text{ATM}} \cdot \ln(S_{\text{live}} / S_{\text{ref}})$$
+  - Supports full continuum from sticky-delta (`beta = 0`) to sticky-strike (`beta = 1`) and exports local backbone slope `dSigmaDSpot` for shadow / skew-adjusted delta hedging in Module 6.
 
 ---
 
-### Module 5 — Trade-Scoring & Auto-Fade Overlay *(Planned)*
+### Module 5 — Trade-Scoring & Auto-Fade Overlay *(Queued Next)*
 
 - **Strictly Separate Overlay:** Stored as an additive vol-point perturbation $\Delta \sigma_{\text{flow}}(k, t)$ layered *on top* of Module 4's Base Surface — never fed back into the Base Surface EMA.
 - **Trade Scoring Pipeline:**
