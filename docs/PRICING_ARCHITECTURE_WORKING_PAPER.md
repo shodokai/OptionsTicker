@@ -268,3 +268,25 @@ Wired live into the PRICER UI (`lib/skewModel.js`, `public/index.html`, `public/
 2. **Per-Expiry Separator Banner (`pr-exp-sep`):** Displays `F 123.43 (+1.11 / +0.91%)` plus `F_imp` and `ΔTheo` pill (highlighted amber/red when Module 2 flags `BORROW_OR_DIV_SHOCK` or `POSITIVE_RESIDUAL_SHOCK`).
 3. **Exp Parameters Table:** Displays each loaded expiry's `Forward` alongside its colored `(±diff)` vs. `ValPr`.
 
+---
+
+## 6. Multi-Leg Strategy Reconstruction & Stock-Tie Disambiguation (Phase 2 Extension)
+
+Individual leg print prices on complex/spread orders (`mlet`, `mlat`, `mlct`, `mlft`) are arbitrary broker/exchange splits inside wide NBBOs — **never infer direction or strategy type from individual leg prices vs. Theo or from UW's per-leg `bid_side`/`ask_side` tags.**
+
+### Core Rules
+1. **Group & Price by Net Strategy Package Only:**
+   - Group multi-leg prints sharing `(symbol, exchange, executed_at within ≤ 5–10 ms)` and clean integer ratios (`1:1`, `1:2`, etc.).
+   - **Verticals (2 Calls or 2 Puts, same expiry):** Even if individual leg prints are far from their standalone Theos, compare the **net spread price** `|px(K1) - px(K2)|` against the **theoretical spread** `|Theo(K1) - Theo(K2)|` (the arbitrary leg offset cancels out). Map residual strictly to **skew slope** (not ATM level).
+   - **Calendars / Diagonals:** Compare net package price against `Theo(far) - Theo(near)` and map strictly to the **term-structure spread**.
+2. **Disambiguating Strangle vs. Risk Reversal (`1 Put + 1 Call`, Same Expiry):**
+   - **Do NOT** use per-leg residual signs vs. Theo (brokers print legs all over wide markets).
+   - **Use Stock-Delta-Tie Deduction:** Compare candidate hedge share sizes for $Q$ contracts:
+     - Strangle hedge delta: $D_{\text{strangle}} = (\Delta_C + \Delta_P) \cdot Q \cdot 100$ (small / near-zero).
+     - Risk Reversal hedge delta: $D_{\text{RR}} = (\Delta_C - \Delta_P) \cdot Q \cdot 100$ (large, typically `50%–70%` of notional shares).
+   - Match against simultaneous equity tape / contingent stock prints (`stock_multi_vol`, OPRA `mlct`/`msla`, or SIP contingent trade code `Q`/`V` within `±500 ms–2 s`):
+     - Corresponding stock print matching $|D_{\text{RR}}|$ → **Confirmed Risk Reversal (Risk Wrap)** → compare net RR package price (`px_C - px_P` tied to stock price) against `Theo(C) - Theo(P)` and map to **pure Skew** (opposite wing shifts, zero ATM level shift).
+     - No RR delta tie + clean strangle package match (or small strangle delta tie) → **Strangle** → compare `px_P + px_C` against `Theo(P) + Theo(C)` and map to **ATM Vol**.
+     - If no stock-tie confirmation exists and the structure remains ambiguous → **skip repricing** rather than guessing.
+
+
