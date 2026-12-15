@@ -246,3 +246,45 @@ test('Module 3: Static arbitrage checker independently detects artificially brok
   assert.equal(arb.butterflyOk, false);
   assert.ok(arb.minButterflyG < 0);
 });
+
+test('Wide-book biotech fallback (CYTK Jan pattern): $3.50-wide ~60% vol chain recovers ~60% ATM vol instead of starving to 30% default', async () => {
+  const { fitSkewFromChain } = await import('../lib/skewModel.js');
+  const nowMs = Date.parse('2026-12-15T15:15:00Z');
+  const expiry = '2027-01-15';
+  const rateCurve = { points: [{ tenorYears: 0.25, rate: 0.042 }, { tenorYears: 1.0, rate: 0.042 }] };
+  const spot = 50.6;
+  const { tEff, tCal } = computeEffectiveTimeToExpiry(expiry, nowMs);
+
+  // Representative CYTK 2027-01-15 wide quotes (~60% vol, ~$3.70 wide spreads)
+  const wideStrikes = [
+    { strike: 42.5, call: { bid: 7.3, ask: 11.0 }, put: { bid: 0.2, ask: 0.8 } },
+    { strike: 47.5, call: { bid: 3.5, ask: 7.3 }, put: { bid: 0.35, ask: 3.4 } },
+    { strike: 50.0, call: { bid: 2.15, ask: 6.0 }, put: { bid: 1.2, ask: 4.9 } },
+    { strike: 52.5, call: { bid: 1.2, ask: 4.9 }, put: { bid: 2.4, ask: 6.3 } },
+    { strike: 60.0, call: { bid: 0.4, ask: 3.0 }, put: { bid: 8.0, ask: 11.7 } }
+  ];
+
+  // 1) Live PRICER skewModel.js must fit ~59-61% vol instead of failing to 30% default
+  const skewFit = fitSkewFromChain({
+    strikes: wideStrikes,
+    spot,
+    forward: 50.78,
+    tEff,
+    tCal,
+    r: 0.042,
+    b: 0.042,
+    nowMs
+  });
+  assert.equal(skewFit.ok, true);
+  assert.ok(skewFit.params.atmVol > 0.52 && skewFit.params.atmVol < 0.68,
+    `Expected skewModel ATM vol near ~60%, got ${(skewFit.params.atmVol * 100).toFixed(2)}%`);
+
+  // 2) Modules 1->2->3 must trigger wideBookMode and produce 100% inside-channel arbitrage-free ~60% surface
+  const { norm, fit } = runPipelineM123({ strikes: wideStrikes, spot, expiry, nowMs, rateCurve });
+  assert.equal(norm.stats.wideBookMode, true);
+  assert.equal(fit.ok, true);
+  assert.equal(fit.arbitrage.ok, true);
+  assert.equal(fit.metrics.insideChannelPct, 100);
+  assert.ok(fit.wings.atmVolPct > 54 && fit.wings.atmVolPct < 66,
+    `Expected Module 3 ATM vol near ~60%, got ${fit.wings.atmVolPct}%`);
+});
