@@ -998,6 +998,10 @@
     prUlValpr: $('pr-ul-valpr'),
     prUlFask: $('pr-ul-fask'),
     prUlQfa: $('pr-ul-qfa'),
+    prUlFwd: $('pr-ul-fwd'),
+    prUlFwdDiff: $('pr-ul-fwd-diff'),
+    prUlFwdWrap: $('pr-ul-fwd-wrap'),
+    prUlFwdDiffWrap: $('pr-ul-fwd-diff-wrap'),
     prUlLast: $('pr-ul-last'),
     prUlHigh: $('pr-ul-high'),
     prUlLow: $('pr-ul-low'),
@@ -10304,6 +10308,11 @@
       els.prUlFbid.textContent = '—';
       els.prUlFask.textContent = '—';
       els.prUlQfa.textContent = '—';
+      if (els.prUlFwd) els.prUlFwd.textContent = '—';
+      if (els.prUlFwdDiff) {
+        els.prUlFwdDiff.textContent = '—';
+        els.prUlFwdDiff.className = 'pr-ul-val num-font';
+      }
       els.prUlLast.textContent = '—';
       els.prUlHigh.textContent = '—';
       els.prUlLow.textContent = '—';
@@ -10358,10 +10367,49 @@
       els.prUlPos.value = String(getPrUlPos(prSymbol));
     }
 
-    // Live Confidence & HTB badges from primary active expiry surface
+    // Live Confidence, Forward Basis & HTB badges from primary active expiry surface
     const primarySurf = (prActiveExp !== 'ALL' && prSurfaces.get(prActiveExp))
       || prSurfaces.values().next().value
       || null;
+    if (els.prUlFwd && els.prUlFwdDiff) {
+      const fwdVal = Number(primarySurf?.effectiveForward);
+      const refSpot = valPr ?? liveSpot ?? (Number.isFinite(Number(primarySurf?.spot)) ? Number(primarySurf.spot) : null);
+      if (Number.isFinite(fwdVal) && fwdVal > 0) {
+        els.prUlFwd.textContent = fwdVal.toFixed(2);
+        const basis = (refSpot !== null && Number.isFinite(refSpot) && refSpot > 0) ? (fwdVal - refSpot) : null;
+        const basisPct = (basis !== null && refSpot > 0) ? ((basis / refSpot) * 100) : null;
+        if (basis !== null) {
+          const sign = basis > 0.004 ? '+' : '';
+          els.prUlFwdDiff.textContent = `${sign}${basis.toFixed(2)}`;
+          els.prUlFwdDiff.className = `pr-ul-val num-font ${basis > 0.004 ? 'pos' : basis < -0.004 ? 'neg' : ''}`;
+        } else {
+          els.prUlFwdDiff.textContent = '—';
+          els.prUlFwdDiff.className = 'pr-ul-val num-font';
+        }
+        const tipLines = [
+          `Active Expiry: ${primarySurf.expiry || '—'}`,
+          `Effective Fwd: ${fwdVal.toFixed(2)}${basis !== null ? ` (${basis >= 0 ? '+' : ''}${basis.toFixed(2)} / ${basisPct >= 0 ? '+' : ''}${basisPct.toFixed(2)}% vs Spot ${refSpot.toFixed(2)})` : ''}`
+        ];
+        if (Number.isFinite(Number(primarySurf.fStruct))) {
+          tipLines.push(`Structural F_theo: ${Number(primarySurf.fStruct).toFixed(2)} (r ${Number(primarySurf.ratePct || 0).toFixed(2)}% · PV Divs $${Number(primarySurf.pvDividends || 0).toFixed(2)})`);
+        }
+        if (Number.isFinite(Number(primarySurf.fImplied))) {
+          const res = Number(primarySurf.fwdResidualDollar);
+          const resStr = Number.isFinite(res) ? ` (ΔTheo ${res >= 0 ? '+' : ''}${res.toFixed(2)})` : '';
+          tipLines.push(`Implied F_imp: ${Number(primarySurf.fImplied).toFixed(2)}${resStr}`);
+        }
+        if (primarySurf.fwdShockMessage) {
+          tipLines.push(primarySurf.fwdShockMessage);
+        }
+        const tip = tipLines.join('\n');
+        if (els.prUlFwdWrap) els.prUlFwdWrap.title = tip;
+        if (els.prUlFwdDiffWrap) els.prUlFwdDiffWrap.title = tip;
+      } else {
+        els.prUlFwd.textContent = '—';
+        els.prUlFwdDiff.textContent = '—';
+        els.prUlFwdDiff.className = 'pr-ul-val num-font';
+      }
+    }
     if (els.prConfBadge) {
       if (!primarySurf) {
         els.prConfBadge.textContent = 'Fits —';
@@ -10473,7 +10521,35 @@
       expIdx++;
 
       const atmTxt = surf?.modelParams ? `${(surf.modelParams.atmVol * 100).toFixed(2)}%` : '—';
-      const fwdTxt = surf?.effectiveForward ? surf.effectiveForward.toFixed(2) : '—';
+      const fwdNum = Number(surf?.effectiveForward);
+      const fwdTxt = Number.isFinite(fwdNum) && fwdNum > 0 ? fwdNum.toFixed(2) : '—';
+      const refSpot = valPr ?? (Number.isFinite(Number(surf?.spot)) ? Number(surf.spot) : null);
+      let fwdBasisHtml = '';
+      if (Number.isFinite(fwdNum) && fwdNum > 0 && refSpot !== null && Number.isFinite(refSpot) && refSpot > 0) {
+        const diff = fwdNum - refSpot;
+        const diffPct = (diff / refSpot) * 100;
+        const cls = diff > 0.004 ? 'pos' : diff < -0.004 ? 'neg' : 'flat';
+        const sign = diff > 0.004 ? '+' : '';
+        fwdBasisHtml = ` <span class="pr-fwd-diff ${cls}" title="Forward minus Spot (${refSpot.toFixed(2)})">(${sign}${diff.toFixed(2)} / ${sign}${diffPct.toFixed(2)}%)</span>`;
+      }
+      let fwdImpHtml = '';
+      const fImpNum = Number(surf?.fImplied);
+      const resNum = Number(surf?.fwdResidualDollar);
+      if (Number.isFinite(fImpNum) && fImpNum > 0 && Number.isFinite(resNum)) {
+        const shockFlag = surf?.fwdShockFlag || 'OK';
+        const isDanger = shockFlag === 'BORROW_OR_DIV_SHOCK';
+        const isWarn = shockFlag === 'POSITIVE_RESIDUAL_SHOCK' || Math.abs(resNum) >= 0.15;
+        const pillCls = isDanger ? ' danger' : isWarn ? ' warn' : '';
+        const resSign = resNum > 0.004 ? '+' : '';
+        const shockLabel = isDanger ? ' · HTB/DIV?' : (shockFlag === 'POSITIVE_RESIDUAL_SHOCK' ? ' · SPOT?' : '');
+        const tip = [
+          `Implied F_imp: ${fImpNum.toFixed(2)} (${surf?.fwdPairsUsed || 0} tight ATM pairs)`,
+          `Structural F_theo: ${Number(surf?.fStruct || 0).toFixed(2)} (r ${Number(surf?.ratePct || 0).toFixed(2)}% · PV Divs $${Number(surf?.pvDividends || 0).toFixed(2)})`,
+          `Residual (F_imp − F_theo): ${resSign}${resNum.toFixed(2)} (${Number(surf?.fwdResidualBps || 0).toFixed(1)} bps)`,
+          surf?.fwdShockMessage || ''
+        ].filter(Boolean).join('\n');
+        fwdImpHtml = ` · <span class="pr-fwd-res${pillCls}" title="${escHtml(tip)}">F<sub>imp</sub> ${fImpNum.toFixed(2)} (ΔTheo ${resSign}${resNum.toFixed(2)}${shockLabel})</span>`;
+      }
       const teffTxt = Number.isFinite(surf?.effDays) ? `${surf.effDays.toFixed(1)}d` : '—';
       const pinBadge = surf?.manualPinned ? ' · <span style="color:#fcd34d;font-weight:700;">MANUAL</span>' : '';
       const htbTxt = surf?.isHtb ? ` · <span style="color:#fca5a5;font-weight:700;">HTB ${Number(surf.borrowRatePct || 0).toFixed(1)}%</span>` : '';
@@ -10484,7 +10560,7 @@
             <div class="pr-exp-sep-wrap">
               <span class="pr-exp-sep-left">
                 <span class="pr-exp-sep-tag">${escHtml(expCode)}</span>
-                <span class="pr-exp-sep-meta">${escHtml(exp)} · T<sub>eff</sub> <b>${teffTxt}</b> · ATM <b>${atmTxt}</b> · F <b>${fwdTxt}</b>${pinBadge}${htbTxt}</span>
+                <span class="pr-exp-sep-meta">${escHtml(exp)} · T<sub>eff</sub> <b>${teffTxt}</b> · ATM <b>${atmTxt}</b> · F <b>${fwdTxt}</b>${fwdBasisHtml}${fwdImpHtml}${pinBadge}${htbTxt}</span>
               </span>
               <span class="pr-exp-sep-meta">Click any <b>AbsA</b> (Lean) or <b>Pos</b> cell to edit inline</span>
             </div>
@@ -11071,17 +11147,27 @@
       return;
     }
 
+    const expValPr = getPrValPrice();
     els.prExpParamsTbody.innerHTML = loadedExps.map(exp => {
       const s = prSurfaces.get(exp);
       const p = s.modelParams || {};
       const lbl = fmtActantExpCode(exp);
       const pinMark = s.manualPinned ? ' *' : '';
+      const fNum = Number(s.effectiveForward || 0);
+      const refS = expValPr ?? (Number.isFinite(Number(s.spot)) ? Number(s.spot) : null);
+      let fDiffHtml = '';
+      if (fNum > 0 && refS !== null && refS > 0) {
+        const d = fNum - refS;
+        const cls = d > 0.004 ? 'pos' : d < -0.004 ? 'neg' : 'flat';
+        const sign = d > 0.004 ? '+' : '';
+        fDiffHtml = ` <span class="pr-fwd-diff ${cls}" style="font-size:10px;">(${sign}${d.toFixed(2)})</span>`;
+      }
       return `
         <tr data-pr-param-exp="${escHtml(exp)}">
           <td class="pr-rk-left"><b>${escHtml(lbl)}${pinMark}</b> <span style="color:var(--text-muted);font-size:10px;">${escHtml(exp)}</span></td>
           <td>${Number(s.effDays || 0).toFixed(1)}d</td>
           <td><input class="pr-param-inp" data-k="atmVolPct" type="number" step="0.1" value="${(Number(p.atmVol || 0.3) * 100).toFixed(2)}" /></td>
-          <td>${Number(s.effectiveForward || 0).toFixed(2)}</td>
+          <td style="white-space:nowrap;">${fNum.toFixed(2)}${fDiffHtml}</td>
           <td><input class="pr-param-inp" data-k="dnSkew" type="number" step="0.005" value="${Number(p.dnSkew || 0).toFixed(4)}" /></td>
           <td><input class="pr-param-inp" data-k="upSkew" type="number" step="0.005" value="${Number(p.upSkew || 0).toFixed(4)}" /></td>
           <td><input class="pr-param-inp" data-k="dnCurv" type="number" step="0.002" value="${Number(p.dnCurv || 0).toFixed(4)}" /></td>
