@@ -2,7 +2,7 @@
 
 > **Status:** Living Working Paper · Branch: `feature/realtime-theo-engine`
 > **Last Updated:** 2026-12-15
-> **Current Milestone:** Modules 1 & 2 implemented, unit-tested, and live-verified on `NVDA` and `AAPL`. Modules 3–6 specified and queued sequentially.
+> **Current Milestone:** Modules 1, 2 & 3 implemented, unit-tested (60/60 passing), and live-verified on `NVDA` and `AAPL`. Modules 4–6 queued sequentially.
 
 ---
 
@@ -41,15 +41,15 @@ This document serves as the canonical architecture and interface reference for t
                               │  Clean European (k, w_bid, w_mid, w_ask)
                               ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ MODULE 3: Base Volatility Surface Fitter              [QUEUED NEXT]     │
-│  • 5-param Wing or SSVI per expiry in k = ln(K/F_T), w = sigma² * T     │
+│ MODULE 3: Base Volatility Surface Fitter       (lib/baseVolSurface.js)  │
+│  • 5-param SVI-JW Wing model per expiry in k = ln(K/F_T), w = sigma²*T  │
 │  • Bid-ask channel loss (0 inside spread, quadratic outside)            │
-│  • Weight = Vega / VolSpread² + vertical & butterfly no-arb checks      │
+│  • Weight = Vega / VolSpread² + vertical, butterfly & calendar no-arb   │
 └─────────────────────────────┬───────────────────────────────────────────┘
                               │  Raw Snapshot Surface Parameters
                               ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ MODULE 4: Adaptive Smoothing & Spot-Vol Backbone      [PLANNED]         │
+│ MODULE 4: Adaptive Smoothing & Spot-Vol Backbone      [QUEUED NEXT]     │
 │  • Adaptive EMA where alpha -> 0 when spreads widen or quotes pull      │
 │  • Spot-Vol Backbone (beta) for instant ATM vol shift on every UL tick  │
 └─────────────────────────────┬───────────────────────────────────────────┘
@@ -78,8 +78,8 @@ This document serves as the canonical architecture and interface reference for t
 | :--- | :--- | :--- | :--- |
 | **Module 1** | Market Data & Tape Normalization | **Built & Live-Verified** | `lib/marketDataNorm.js`, `test/modules12.test.js`, `scripts/verify_modules_1_2.mjs` |
 | **Module 2** | Implied Forward ($F_T$) & American Exercise Engine | **Built & Live-Verified** | `lib/impliedForward.js`, `lib/pricing.js`, `test/modules12.test.js`, `scripts/verify_modules_1_2.mjs` |
-| **Module 3** | Base Volatility Surface Fitter | **Next Up** | TBD (`lib/baseVolSurface.js`) |
-| **Module 4** | Adaptive Smoothing & Spot-Vol Backbone | Planned | TBD |
+| **Module 3** | Base Volatility Surface Fitter | **Built & Live-Verified** | `lib/baseVolSurface.js`, `test/module3.test.js`, `scripts/verify_module_3.mjs` |
+| **Module 4** | Adaptive Smoothing & Spot-Vol Backbone | **Next Up** | TBD |
 | **Module 5** | Trade-Scoring & Auto-Fade Overlay | Planned | TBD |
 | **Module 6** | Theo Output Stack & Markout Backtester | Planned | TBD |
 
@@ -177,28 +177,38 @@ To plug in a new market data vendor (e.g., Databento, dxFeed, Polygon OPRA, Thet
 
 ---
 
-### Module 3 — Base Volatility Surface Fitter *(Queued Next)*
+### Module 3 — Base Volatility Surface Fitter (`lib/baseVolSurface.js`)
 
-**Objective:** Fit a smooth, arbitrage-free European total-variance curve $w(k)$ per expiration directly to Module 2's clean European-equivalent bid/ask IV channels — **quotes only, zero trade contamination**.
+**Status:** Built & live-verified (`test/module3.test.js`, `scripts/verify_module_3.mjs`).
 
-- **Coordinates:** $k = \ln(K / F_T)$, $w = \sigma^2 T_{\text{eff}}$. Prefer OTM side per strike ($K \ge F_T$ calls, $K < F_T$ puts) where Vega/spread ratio is cleanest, using both sides near ATM (`|k| <= 0.03`).
-- **Parametric Family (to confirm: 5-Param Wing vs. SSVI):**
-  - *5-Parameter Wing Model:* `atmVar` ($w_0$), `slope` ($s$), `putCurv` ($c_p$), `callCurv` ($c_c$), `wingTaper` (asymptotic Lee-moment-bounded wings so $w(k)/|k| \le 2$ as $|k| \to \infty$). Directly intuitive for traders and matches PRICER skew controls.
-  - *SSVI:* $w(k) = \frac{\theta}{2}\left(1 + \rho\varphi(\theta)k + \sqrt{(\varphi(\theta)k + \rho)^2 + (1-\rho^2)}\right)$ — compact with closed-form static no-arbitrage bounds.
-- **Bid-Ask Channel Objective Function:**
-  - Zero penalty whenever fitted $\sigma_{\text{fit}}(K) \in [\sigma_{\text{bid}}(K), \sigma_{\text{ask}}(K)]$.
-  - Quadratic penalty outside the channel:
-    $$L = \sum_i \frac{\text{Vega}_i}{(\text{VolSpread}_i + \epsilon)^2} \cdot \left(\max(0, \sigma_{\text{bid},i} - \sigma_{\text{fit},i})^2 + \max(0, \sigma_{\text{fit},i} - \sigma_{\text{ask},i})^2\right) + \lambda_{\text{mid}} \sum_i w_{\text{mid},i}(\sigma_{\text{fit},i} - \sigma_{\text{mid},i})^2$$
-    (with tiny $\lambda_{\text{mid}}$ tie-breaker inside wide channels so the fit stays centered smoothly when the channel is wide).
-- **No-Arbitrage Guardrails:**
-  - Vertical spread monotonicity: $\frac{\partial C}{\partial K} \in [-e^{-rT}, 0]$ across strike grid.
-  - Butterfly convexity (Gatheral $g(k) \ge 0$):
-    $$g(k) = \left(1 - \frac{k w'(k)}{2 w(k)}\right)^2 - \frac{w'(k)^2}{4}\left(\frac{1}{w(k)} + \frac{1}{4}\right) + \frac{w''(k)}{2} \ge 0$$
-  - Calendar variance monotonicity across expiries: $w(k, T_2) \ge w(k, T_1)$ for $T_2 > T_1$.
+#### Model & Exported API
+- **Parametric Family — 5-Parameter SVI Jump-Wings (SVI-JW / Raw SVI):**
+  - Optimized in variance-safe 5D box-bounded coordinates `(wMin, b, rho, m, s)` where $a = w_{\min} - b s \sqrt{1 - \rho^2}$, guaranteeing $w(k) \ge w_{\min} > 0\ \forall k$ and Roger Lee's asymptotic wing bound $b(1 + |\rho|) < 2$ by construction:
+    $$w(k) = a + b\left(\rho(k - m) + \sqrt{(k - m)^2 + s^2}\right)$$
+  - Exposed in trader-readable 5-parameter Jump-Wings form (`sviToJumpWings`): `{ atmVol, atmSkew, putWing, callWing, minVol }`.
+- **Quote Selection (`selectSurfaceChannelQuotes`):**
+  - Strictly uses the **OTM side** for $|k| > 0.03$ and **both** Call & Put near ATM ($|k| \le 0.03$).
+  - **Deep-ITM Protection:** ITM fallback is restricted strictly to $|k| \le 0.06$ so wide deep-ITM quotes never pollute wings when an OTM option is zero-bid.
+  - Cabinet quotes are excluded from core channel fitting and optionally applied as a light ask-ceiling-only upper bound.
+- **Bid-Ask Channel Objective (`evaluateChannelObjective` + `fitBaseVolSurface`):**
+  - Zero penalty inside $[\sigma_{\text{bid}}, \sigma_{\text{ask}}]$; quadratic penalty outside weighted by $\frac{\text{Vega}}{(\text{VolSpread} + 0.005)^2} \cdot \text{qualityWeight}$, plus a tiny `1.5%` mid-centering tie-breaker inside wide channels.
+  - Solved via multi-start 5D Nelder-Mead simplex + polish pass (~`17–38 ms` per expiry).
+- **No-Arbitrage Guardrails (`checkStaticArbitrage` & `checkCalendarArbitrage`):**
+  - **Butterfly convexity (Gatheral $g(k) \ge 0$)** enforced during optimization via hinge penalty + verified analytically and via discrete call butterfly convexity post-fit (with automatic parameter repair if violated).
+  - **Vertical spread monotonicity:** $-e^{-rT} \le \frac{\Delta C}{\Delta K} \le 0$ verified across dense strike grid.
+  - **Calendar variance monotonicity:** $w(k, T_2) \ge w(k, T_1)$ across expiries $T_2 > T_1$.
+
+#### Live Verification Benchmarks (`2026-12-15` RTH, 3 Expiries Each)
+- **`AAPL` (`2026-12-28`, `2027-01-22`, `2027-02-19`):**
+  - **100% / 100% / 100%** inside bid-ask channel; outside-channel RMSE **`0.000–0.001` vol pts**; mid RMSE **`0.32–0.85` vol pts**.
+  - Static no-arbitrage **PASS** on all 3 expiries (`minG = 0.364–0.409`, `LeeMax = 0.018–0.062`); calendar monotonicity **PASS** (`0` violations).
+- **`NVDA` (`2026-12-28`, `2027-01-22`, `2027-02-19`):**
+  - **98% / 81.3% / 70%** inside tight RTH channels; outside-channel RMSE **`0.006–0.277` vol pts**; mid RMSE **`0.80–1.54` vol pts** across 32–50 strikes (`17–27 ms`/expiry).
+  - Static no-arbitrage **PASS** on all 3 expiries (`minG = 0.133–0.214`, `LeeMax = 0.066–0.185`); calendar monotonicity **PASS** (`0` violations).
 
 ---
 
-### Module 4 — Adaptive Smoothing & Spot-Vol Backbone *(Planned)*
+### Module 4 — Adaptive Smoothing & Spot-Vol Backbone *(Queued Next)*
 
 - **Adaptive EMA on Surface Parameters:**
   - $\theta_t = (1 - \alpha_t)\theta_{t-1} + \alpha_t \theta_{\text{fit},t}$
@@ -238,11 +248,11 @@ To plug in a new market data vendor (e.g., Databento, dxFeed, Polygon OPRA, Thet
 
 ---
 
-## 5. UI Telemetry Recommendations (Forward & Basis Visibility)
+## 5. UI Telemetry (Forward & Basis Visibility — Implemented)
 
-Displaying forward diagnostics in the PRICER gives traders immediate visibility into carry, dividends, borrow, and stale-spot issues:
+Wired live into the PRICER UI (`lib/skewModel.js`, `public/index.html`, `public/app.js`, `public/styles.css`):
 
-1. **Per-Expiry Separator Banner (`pr-exp-sep` in PRICER):** Currently displays `F 124.19`. Upgrade to display:
-   - **Effective Forward & Basis vs. Spot:** `F 124.19 (+1.00 / +0.81%)` — instantly shows net carry (`r*T - PV(Div)` - borrow) relative to current `ValPr`/Spot.
-   - **Implied vs. Structural Residual (when active / non-zero):** e.g., `ΔTheo +0.77` (amber/red pill when `shockFlag !== 'OK'`, with hover tooltip showing `F_theo`, `F_imp`, `PV(Divs)`, `impliedCarryDragPct`, and `pairDispersion`).
-2. **Top Underlying Strip (optional when a single expiry is selected):** Compact `Fwd` and `Basis` readouts next to `ValPr` when focused on a single expiration.
+1. **PRICER Top Underlying Strip:** Displays `Fwd` and `F−S` (colored green/red basis vs. live `ValPr`/Spot) for the active expiration with hover diagnostics (`F_theo`, `F_imp`, `PV(Divs)`, `ΔTheo`, and any shock reason).
+2. **Per-Expiry Separator Banner (`pr-exp-sep`):** Displays `F 123.43 (+1.11 / +0.91%)` plus `F_imp` and `ΔTheo` pill (highlighted amber/red when Module 2 flags `BORROW_OR_DIV_SHOCK` or `POSITIVE_RESIDUAL_SHOCK`).
+3. **Exp Parameters Table:** Displays each loaded expiry's `Forward` alongside its colored `(±diff)` vs. `ValPr`.
+
