@@ -2,7 +2,7 @@
 
 > **Status:** Living Working Paper · Branch: `feature/realtime-theo-engine`
 > **Last Updated:** 2026-12-15
-> **Current Milestone:** Modules 1–5 implemented & verified (**70/70 tests passing**). Module 6 queued next.
+> **Current Milestone:** All 6 Modules (Modules 1–6) implemented & verified (**73/73 tests passing**), including live NDJSON tick recorder for markout calibration.
 
 ---
 
@@ -64,9 +64,9 @@ This document serves as the canonical architecture and interface reference for t
                               │  Base Surface + Flow Overlay + Inventory
                               ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ MODULE 6: Theo Output Stack & Markout Backtester       [QUEUED NEXT]    │
+│ MODULE 6: Theo Stack & Markout Backtester  (theoStack + markoutBacktest)│
 │  • 4 numbers/contract: Market Theo, Flow-Adj Theo, Reservation, ExecCost│
-│  • Historical tick-replay hedged markouts at 1s, 5s, 30s, 2m            │
+│  • Historical tick-replay hedged markouts (1s, 5s, 30s, 2m) + Recorder  │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -81,7 +81,7 @@ This document serves as the canonical architecture and interface reference for t
 | **Module 3** | Base Volatility Surface Fitter | **Built & Live-Verified** | `lib/baseVolSurface.js`, `test/module3.test.js`, `scripts/verify_module_3.mjs` |
 | **Module 4** | Adaptive Smoothing & Spot-Vol Backbone | **Built & Verified** | `lib/adaptiveSurface.js`, `test/module4.test.js` |
 | **Module 5** | Trade-Scoring & Auto-Fade Overlay | **Built & Verified** | `lib/tradeFadeOverlay.js`, `test/module5.test.js` |
-| **Module 6** | Theo Output Stack & Markout Backtester | **Next Up** | TBD |
+| **Module 6** | Theo Output Stack & Markout Backtester | **Built & Verified** | `lib/theoStack.js`, `lib/markoutBacktester.js`, `lib/tickRecorder.js`, `test/module6.test.js` |
 
 ---
 
@@ -242,16 +242,21 @@ To plug in a new market data vendor (e.g., Databento, dxFeed, Polygon OPRA, Thet
 
 ---
 
-### Module 6 — Theo Output Stack & Markout Backtester *(Queued Next)*
+### Module 6 — Theo Output Stack & Markout Backtester (`lib/theoStack.js`, `lib/markoutBacktester.js`, `lib/tickRecorder.js`)
 
-- **Four Distinct Outputs per Contract:**
-  1. **Market Theo:** Priced from Module 4 Base Surface + Module 2 Forward/American exercise (pure fair value from lit quotes).
-  2. **Flow-Adjusted Theo:** Market Theo + Module 5 Auto-Fade Overlay.
-  3. **Reservation Value:** Flow-Adjusted Theo shifted by inventory risk skew (position delta/vega/gamma lean).
-  4. **Execution Cost:** Estimated slippage to delta-hedge in the underlying (spread + market impact from Module 1 underlying liquidity).
-- **Historical Tick-Replay Markout Backtester:**
-  - Replays recorded underlying + option quote/trade logs through Modules 1–6.
-  - Evaluates **delta-hedged markouts at 1s, 5s, 30s, and 2m** to empirically calibrate EMA speeds ($\alpha$), spot-vol backbone ($\beta$), toxicity weights, vega thresholds, and fade decay ($\tau$) against real P&L rather than static mid-fit error.
+**Status:** Built & verified (`test/module6.test.js`).
+
+- **Four Distinct Outputs per Contract (`computeContractTheoStack`, `computeExecutionCost`, `InstitutionalPricingEngine`):**
+  1. **Market Theo:** Priced strictly from Module 4's backbone-adjusted Base Surface + Module 2's forward/American exercise (pure lit-quote fair value, plus shadow/skew-adjusted delta `skewDelta`).
+  2. **Flow-Adjusted Theo:** Market Theo + Module 5's additive decaying Auto-Fade Overlay (converging incrementally toward sweeps without overshooting).
+  3. **Reservation Value (`reservationValue`, plus `reservationBid` / `reservationAsk`):** Flow-Adjusted Theo shifted by portfolio vega/delta inventory risk skew + manual `AbsA` lean, plus a configurable **biotech short-tail ask reserve** (`shortTailMinAskReserve` on `|Δ| <= 12D`) that protects `reservationAsk` against nickel wing sales while keeping `marketTheo` and `reservationValue` honest.
+  4. **Execution Cost:** Underlying delta-hedge slippage per option share (`|Δ| × (halfSpread + impact + fee)`) from Module 1's underlying NBBO spread & depth, yielding exact `netBuyEdge` and `netSellEdge`.
+- **Historical Tick-Replay Hedged Markout Backtester (`runMarkoutBacktest`, `runParameterSweep`):**
+  - Replays chronological vendor-agnostic events (`ul`, `chain`, `trade`) through `InstitutionalPricingEngine` (Modules 1 → 6).
+  - Respects OPRA aggressor direction in passive fill simulation and evaluates **delta-hedged markouts at 1s, 5s, 30s, and 2m** (`totalDollarPnl`, `meanHedgedPerShare`, `winRatePct`, `adverseSelectionPct`, `sharpeProxy`).
+  - `runParameterSweep` ranks candidate `{ beta, adaptiveConfig, fadeConfig }` combinations by real hedged P&L.
+- **Opt-In NDJSON Live Tick Recorder (`TickRecorder` + `loadNdjsonEvents`):**
+  - Appends compact `ul` / `chain` / `trade` lines to `data/ticks/YYYY-MM-DD/<SYMBOL>.ndjson` so live UW sessions can be recorded and replayed directly through `runMarkoutBacktest` (and later swapped seamlessly with OPRA/Databento historical files).
 
 ---
 
