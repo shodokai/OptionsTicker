@@ -1010,7 +1010,9 @@
     prLoadingBadge: $('pr-loading-badge'),
     prConfBadge: $('pr-conf-badge'),
     prHtbBadge: $('pr-htb-badge'),
+    prTheoMode: $('pr-theo-mode'),
     prStrikesSelect: $('pr-strikes-select'),
+    btnPrRec: $('btn-pr-rec'),
     btnPrSkew: $('btn-pr-skew'),
     btnPrRefresh: $('btn-pr-refresh'),
     prSkewDrawer: $('pr-skew-drawer'),
@@ -10458,6 +10460,28 @@
     return Math.round(Number(v) * 100) / 100;
   }
 
+  function buildTheoStackTooltip(sideData, adjTh, lean = 0, mode = 'market') {
+    const mkt = Number.isFinite(Number(sideData?.marketTheo)) ? Number(sideData.marketTheo)
+      : (Number.isFinite(Number(sideData?.theo)) ? Number(sideData.theo) : null);
+    const flw = Number.isFinite(Number(sideData?.flowTheo)) ? Number(sideData.flowTheo) : mkt;
+    const execCost = Number.isFinite(Number(sideData?.execCost)) ? Number(sideData.execCost) : null;
+    const shiftV = Number.isFinite(Number(sideData?.flowShiftVolPts)) ? Number(sideData.flowShiftVolPts) : 0;
+    const lines = [`Active Base: ${mode === 'flow' ? 'Flow-Adjusted' : 'Market Quote Surface'}`];
+    if (mkt !== null) lines.push(`1. Market Theo: $${mkt.toFixed(2)}`);
+    if (flw !== null) {
+      const shTxt = Math.abs(shiftV) >= 0.01 ? ` (${shiftV > 0 ? '+' : ''}${shiftV.toFixed(2)}v)` : ' (idle)';
+      lines.push(`2. Flow Theo: $${flw.toFixed(2)}${shTxt}`);
+    }
+    if (Number.isFinite(adjTh)) {
+      const leanTxt = Math.abs(lean) >= 0.001 ? ` (Lean ${lean > 0 ? '+' : ''}${lean.toFixed(2)})` : '';
+      lines.push(`3. Reservation (AdjTh): $${adjTh.toFixed(2)}${leanTxt}`);
+    }
+    if (execCost !== null) {
+      lines.push(`4. Hedge Exec Cost: $${execCost.toFixed(3)}/sh`);
+    }
+    return lines.join('\n');
+  }
+
   function renderPrMidCell(sideData, adjTh) {
     const bid = Number(sideData?.bid);
     const ask = Number(sideData?.ask);
@@ -10468,15 +10492,21 @@
     const diffMid = roundCent(adjTh - mid);
     const edgeAboveAsk = roundCent(adjTh - ask); // > 0 when Theo > Ask (buy edge)
     const edgeBelowBid = roundCent(bid - adjTh); // > 0 when Theo < Bid (sell edge)
+    const execCost = Number.isFinite(Number(sideData?.execCost)) ? Number(sideData.execCost) : 0;
+    const hedgeNote = execCost > 0 ? `\nHedge Exec Cost: $${execCost.toFixed(3)}/sh` : '';
 
     // Strictly outside BBO by >= $0.01: show executable edge outside BBO with dark flashing highlight
     if (edgeAboveAsk >= 0.01 - 1e-6) {
       const txt = `+${edgeAboveAsk.toFixed(2)}`;
-      return `<td class="pr-mid-cell pr-mid-pos-outside" title="EDGE TO BUY: AdjTh (${adjTh.toFixed(2)}) − Ask (${ask.toFixed(2)}) = ${txt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(2)}">${txt}</td>`;
+      const net = roundCent(edgeAboveAsk - execCost);
+      const netTxt = execCost > 0 ? ` · Net after Hedge: ${net >= 0 ? '+' : ''}${net.toFixed(2)}` : '';
+      return `<td class="pr-mid-cell pr-mid-pos-outside" title="EDGE TO BUY: AdjTh (${adjTh.toFixed(2)}) − Ask (${ask.toFixed(2)}) = ${txt}${netTxt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(2)}${hedgeNote}">${txt}</td>`;
     }
     if (edgeBelowBid >= 0.01 - 1e-6) {
       const txt = `-${edgeBelowBid.toFixed(2)}`;
-      return `<td class="pr-mid-cell pr-mid-neg-outside" title="EDGE TO SELL: AdjTh (${adjTh.toFixed(2)}) − Bid (${bid.toFixed(2)}) = ${txt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(2)}">${txt}</td>`;
+      const net = roundCent(edgeBelowBid - execCost);
+      const netTxt = execCost > 0 ? ` · Net after Hedge: ${net >= 0 ? '+' : ''}${net.toFixed(2)}` : '';
+      return `<td class="pr-mid-cell pr-mid-neg-outside" title="EDGE TO SELL: AdjTh (${adjTh.toFixed(2)}) − Bid (${bid.toFixed(2)}) = ${txt}${netTxt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(2)}${hedgeNote}">${txt}</td>`;
     }
 
     // Standard calculation & steady light colors (inside/equal BBO or < $0.01 outside BBO)
@@ -10493,7 +10523,7 @@
     const txt = Math.abs(diffMid) < 0.005
       ? '0.00'
       : `${diffMid > 0 ? '+' : ''}${diffMid.toFixed(2)}`;
-    return `<td class="pr-mid-cell ${cls}" title="AdjTh (${adjTh.toFixed(2)}) − NBBO Mid (${mid.toFixed(2)}) = ${txt} · ${zoneTxt}">${txt}</td>`;
+    return `<td class="pr-mid-cell ${cls}" title="AdjTh (${adjTh.toFixed(2)}) − NBBO Mid (${mid.toFixed(2)}) = ${txt} · ${zoneTxt}${hedgeNote}">${txt}</td>`;
   }
 
   function renderPricerTable() {
@@ -10510,6 +10540,7 @@
     if (els.prEmpty) els.prEmpty.classList.add('hidden');
 
     const valPr = getPrValPrice();
+    const theoMode = els.prTheoMode?.value === 'flow' ? 'flow' : 'market';
     const rowsHtml = [];
     let expIdx = 0;
 
@@ -10550,6 +10581,16 @@
         ].filter(Boolean).join('\n');
         fwdImpHtml = ` · <span class="pr-fwd-res${pillCls}" title="${escHtml(tip)}">F<sub>imp</sub> ${fImpNum.toFixed(2)} (ΔTheo ${resSign}${resNum.toFixed(2)}${shockLabel})</span>`;
       }
+      let flowPillHtml = '';
+      const fo = surf?.flowOverlay;
+      if (fo && fo.isActive) {
+        const parts = [];
+        if (Math.abs(fo.atmShiftPts || 0) >= 0.05) parts.push(`ATM ${fo.atmShiftPts > 0 ? '+' : ''}${Number(fo.atmShiftPts).toFixed(2)}v`);
+        if (Math.abs(fo.putWingShiftPts || 0) >= 0.05) parts.push(`PutW ${fo.putWingShiftPts > 0 ? '+' : ''}${Number(fo.putWingShiftPts).toFixed(2)}v`);
+        if (Math.abs(fo.callWingShiftPts || 0) >= 0.05) parts.push(`CallW ${fo.callWingShiftPts > 0 ? '+' : ''}${Number(fo.callWingShiftPts).toFixed(2)}v`);
+        const lbl = parts.length > 0 ? parts.join(' · ') : 'Active';
+        flowPillHtml = ` · <span class="pr-flow-pill" title="Module 5 Decaying Trade-Fade Overlay (τ ATM ${fo.tauAtmSec}s / Wing ${fo.tauWingSec}s · ${fo.fadesTriggered || 0} fades)">Fade ${escHtml(lbl)}</span>`;
+      }
       const teffTxt = Number.isFinite(surf?.effDays) ? `${surf.effDays.toFixed(1)}d` : '—';
       const pinBadge = surf?.manualPinned ? ' · <span style="color:#fcd34d;font-weight:700;">MANUAL</span>' : '';
       const htbTxt = surf?.isHtb ? ` · <span style="color:#fca5a5;font-weight:700;">HTB ${Number(surf.borrowRatePct || 0).toFixed(1)}%</span>` : '';
@@ -10560,7 +10601,7 @@
             <div class="pr-exp-sep-wrap">
               <span class="pr-exp-sep-left">
                 <span class="pr-exp-sep-tag">${escHtml(expCode)}</span>
-                <span class="pr-exp-sep-meta">${escHtml(exp)} · T<sub>eff</sub> <b>${teffTxt}</b> · ATM <b>${atmTxt}</b> · F <b>${fwdTxt}</b>${fwdBasisHtml}${fwdImpHtml}${pinBadge}${htbTxt}</span>
+                <span class="pr-exp-sep-meta">${escHtml(exp)} · T<sub>eff</sub> <b>${teffTxt}</b> · ATM <b>${atmTxt}</b> · F <b>${fwdTxt}</b>${fwdBasisHtml}${fwdImpHtml}${flowPillHtml}${pinBadge}${htbTxt}</span>
               </span>
               <span class="pr-exp-sep-meta">Click any <b>AbsA</b> (Lean) or <b>Pos</b> cell to edit inline</span>
             </div>
@@ -10595,8 +10636,10 @@
         const cPos = getPrLegPos(prSymbol, exp, 'C', K);
         const pPos = getPrLegPos(prSymbol, exp, 'P', K);
 
-        const cBaseTheo = Number.isFinite(Number(c.theo)) ? Number(c.theo) : (Number.isFinite(Number(c.mid)) ? Number(c.mid) : null);
-        const pBaseTheo = Number.isFinite(Number(p.theo)) ? Number(p.theo) : (Number.isFinite(Number(p.mid)) ? Number(p.mid) : null);
+        const cRawTheo = theoMode === 'flow' && Number.isFinite(Number(c.flowTheo)) ? Number(c.flowTheo) : Number(c.theo);
+        const pRawTheo = theoMode === 'flow' && Number.isFinite(Number(p.flowTheo)) ? Number(p.flowTheo) : Number(p.theo);
+        const cBaseTheo = Number.isFinite(cRawTheo) ? cRawTheo : (Number.isFinite(Number(c.mid)) ? Number(c.mid) : null);
+        const pBaseTheo = Number.isFinite(pRawTheo) ? pRawTheo : (Number.isFinite(Number(p.mid)) ? Number(p.mid) : null);
         const cAdjTh = cBaseTheo !== null ? Math.max(0, roundCent(cBaseTheo + cLean)) : null;
         const pAdjTh = pBaseTheo !== null ? Math.max(0, roundCent(pBaseTheo + pLean)) : null;
 
@@ -10605,8 +10648,10 @@
         const cRc = (cAdjTh !== null && pAdjTh !== null && valPr !== null) ? (cAdjTh - pAdjTh + K - valPr) : null;
         const pRc = cRc !== null ? -cRc : null;
 
-        const cIv = Number.isFinite(Number(c.theoIv)) ? Number(c.theoIv) : (Number.isFinite(Number(c.iv)) ? Number(c.iv) : null);
-        const pIv = Number.isFinite(Number(p.theoIv)) ? Number(p.theoIv) : (Number.isFinite(Number(p.iv)) ? Number(p.iv) : null);
+        const cRawIv = theoMode === 'flow' && Number.isFinite(Number(c.flowIv)) ? Number(c.flowIv) : Number(c.theoIv);
+        const pRawIv = theoMode === 'flow' && Number.isFinite(Number(p.flowIv)) ? Number(p.flowIv) : Number(p.theoIv);
+        const cIv = Number.isFinite(cRawIv) ? cRawIv : (Number.isFinite(Number(c.iv)) ? Number(c.iv) : null);
+        const pIv = Number.isFinite(pRawIv) ? pRawIv : (Number.isFinite(Number(p.iv)) ? Number(p.iv) : null);
 
         const cDelta = Number.isFinite(Number(c.theoDelta)) ? Number(c.theoDelta) : (Number.isFinite(Number(c.delta)) ? Number(c.delta) : null);
         const pDelta = Number.isFinite(Number(p.theoDelta)) ? Number(p.theoDelta) : (Number.isFinite(Number(p.delta)) ? Number(p.delta) : null);
@@ -10624,6 +10669,8 @@
         const pLeanCls = Math.abs(pLean) >= 0.0001 ? ' pr-lean-active' : ' pr-dim';
         const cPosCls = cPos !== 0 ? ' pr-pos-active' : ' pr-dim';
         const pPosCls = pPos !== 0 ? ' pr-pos-active' : ' pr-dim';
+        const cTheoTip = buildTheoStackTooltip(c, cAdjTh, cLean, theoMode);
+        const pTheoTip = buildTheoStackTooltip(p, pAdjTh, pLean, theoMode);
 
         rowsHtml.push(`
           <tr class="${rowCls}">
@@ -10638,7 +10685,7 @@
             <td class="pr-edit-cell${cLeanCls}" data-pr-edit="lean" data-exp="${escHtml(exp)}" data-side="C" data-strike="${K}">${Math.abs(cLean) >= 0.0001 ? `${cLean > 0 ? '+' : ''}${cLean.toFixed(2)}` : ''}</td>
             <td class="pr-dim${callItm}">${fmtPrSize(c.bidSize)}</td>
             <td class="pr-bid-px${callItm}">${fmtPrNum(c.bid, 2, true)}</td>
-            <td class="pr-theo-cell">${fmtPrNum(cAdjTh, 2)}</td>
+            <td class="pr-theo-cell" title="${escHtml(cTheoTip)}">${fmtPrNum(cAdjTh, 2)}</td>
             <td class="pr-ask-px${callItm}">${fmtPrNum(c.ask, 2, true)}</td>
             <td class="pr-dim${callItm}">${fmtPrSize(c.askSize)}</td>
             ${renderPrMidCell(c, cAdjTh)}
@@ -10646,7 +10693,7 @@
             ${renderPrMidCell(p, pAdjTh)}
             <td class="pr-dim${putItm}">${fmtPrSize(p.bidSize)}</td>
             <td class="pr-bid-px${putItm}">${fmtPrNum(p.bid, 2, true)}</td>
-            <td class="pr-theo-cell">${fmtPrNum(pAdjTh, 2)}</td>
+            <td class="pr-theo-cell" title="${escHtml(pTheoTip)}">${fmtPrNum(pAdjTh, 2)}</td>
             <td class="pr-ask-px${putItm}">${fmtPrNum(p.ask, 2, true)}</td>
             <td class="pr-dim${putItm}">${fmtPrSize(p.askSize)}</td>
             <td class="pr-edit-cell${pLeanCls}" data-pr-edit="lean" data-exp="${escHtml(exp)}" data-side="P" data-strike="${K}">${Math.abs(pLean) >= 0.0001 ? `${pLean > 0 ? '+' : ''}${pLean.toFixed(2)}` : ''}</td>
@@ -11359,8 +11406,39 @@
     });
   }
 
+  if (els.prTheoMode) {
+    els.prTheoMode.addEventListener('change', () => renderPricerTable());
+  }
+
   if (els.prStrikesSelect) {
     els.prStrikesSelect.addEventListener('change', () => renderPricerTable());
+  }
+
+  if (els.btnPrRec) {
+    const syncRecBtn = (rec) => {
+      const active = Boolean(rec?.enabled);
+      els.btnPrRec.classList.toggle('is-recording', active);
+      els.btnPrRec.textContent = active ? '● REC ON' : '● REC';
+      els.btnPrRec.title = active
+        ? `Live NDJSON Tick Recorder ON (${rec?.writtenCount ?? 0} records saved to data/ticks/YYYY-MM-DD/) — click to stop`
+        : 'Toggle live NDJSON Tick Recorder (saves ticks to data/ticks/YYYY-MM-DD/ for Module 6 Markout Backtesting)';
+    };
+    fetchJsonSafe('/api/recorder/status').then(d => { if (d?.recorder) syncRecBtn(d.recorder); }).catch(() => {});
+    els.btnPrRec.addEventListener('click', async () => {
+      try {
+        const res = await fetchJsonSafe('/api/recorder/toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        if (res?.recorder) {
+          syncRecBtn(res.recorder);
+          showToast(res.recorder.enabled ? 'Live NDJSON Tick Recorder STARTED (data/ticks/)' : 'Live NDJSON Tick Recorder STOPPED');
+        }
+      } catch (err) {
+        showToast(err.message || 'Failed to toggle tick recorder');
+      }
+    });
   }
 
   if (els.btnPrSkew) {
@@ -12031,7 +12109,7 @@
       } else {
         hint = 'No resting outside-BBO opportunities yet. Click <b>Scan Watchlist</b> above (or open any symbol in <b>PRICER</b>) to evaluate live markets against your Theo surfaces.';
       }
-      els.oppTbody.innerHTML = `<tr><td colspan="15" class="opp-empty-cell">${hint}</td></tr>`;
+      els.oppTbody.innerHTML = `<tr><td colspan="16" class="opp-empty-cell">${hint}</td></tr>`;
       return;
     }
 
@@ -12040,6 +12118,13 @@
       const isBuy = it.side === 'BUY';
       const edgeCls = isBuy ? 'opp-edge-buy' : 'opp-edge-sell';
       const edgeTxt = isBuy ? `+${it.edge.toFixed(2)}` : `-${it.edge.toFixed(2)}`;
+      const execCost = Number.isFinite(Number(it.execCost)) ? Number(it.execCost) : 0;
+      const netVal = Number.isFinite(Number(it.netEdge)) ? Number(it.netEdge) : roundCent(it.edge - execCost);
+      const netCls = netVal >= 0.01 ? (isBuy ? 'opp-edge-buy' : 'opp-edge-sell') : 'pr-dim';
+      const netTxt = netVal >= 0.01
+        ? (isBuy ? `+${netVal.toFixed(2)}` : `-${netVal.toFixed(2)}`)
+        : `${netVal.toFixed(2)}`;
+      const netTip = `Raw Edge $${it.edge.toFixed(2)} − Hedge Exec Cost $${execCost.toFixed(3)}/sh = Net $${netVal.toFixed(2)}`;
       const sideBadge = isBuy
         ? '<span class="opp-side-pill opp-side-buy">BUY</span>'
         : '<span class="opp-side-pill opp-side-sell">SELL</span>';
@@ -12048,6 +12133,12 @@
       const szTxt = (it.bidSize || it.askSize) ? ` <span style="color:var(--text-muted);font-size:10px;">(${it.bidSize ?? '—'}×${it.askSize ?? '—'})</span>` : '';
       const volEdgeTxt = it.volEdge !== null ? `${it.volEdge > 0 ? '+' : ''}${it.volEdge.toFixed(1)}v` : '—';
       const leanStar = Math.abs(it.lean) >= 0.001 ? ` <span title="Includes AbsA lean ${it.lean > 0 ? '+' : ''}${it.lean.toFixed(2)}" style="color:#fbbf24;">*</span>` : '';
+      const adjTip = [
+        `Market Theo: $${Number(it.theo ?? 0).toFixed(2)}`,
+        `Flow Theo: $${Number(it.flowTheo ?? it.theo ?? 0).toFixed(2)}${Math.abs(it.flowShiftVolPts || 0) >= 0.01 ? ` (${it.flowShiftVolPts > 0 ? '+' : ''}${Number(it.flowShiftVolPts).toFixed(2)}v)` : ''}`,
+        `Reservation (AdjTh): $${Number(it.adjTh ?? 0).toFixed(2)}`,
+        `Hedge Exec Cost: $${execCost.toFixed(3)}/sh`
+      ].join('\n');
       const catLabel = it.category === 'POST_FLOW' ? 'FLOW' : it.category;
       const verMark = it.verified ? ' <span title="Double-checked &amp; confirmed across consecutive snapshots" style="color:#4ade80;font-weight:800;">✓</span>' : '';
       const freshCls = it.isStale ? 'opp-fresh-stale' : (it.quoteAgeSec > 35 ? 'opp-fresh-warn' : 'opp-fresh-ok');
@@ -12060,10 +12151,11 @@
           <td class="opp-left"><b>${escHtml(expCode)} ${it.strike} ${it.type}</b>${verMark} <span style="color:var(--text-muted);font-size:10px;">${it.dte ?? '—'}d</span></td>
           <td>${sideBadge}</td>
           <td class="opp-edge-cell ${edgeCls}">${edgeTxt}</td>
+          <td class="opp-edge-cell ${netCls}" title="${escHtml(netTip)}">${netTxt}</td>
           <td>${it.edgePct.toFixed(1)}%</td>
           <td>${volEdgeTxt}</td>
           <td>${bidTxt} × ${askTxt}${szTxt}</td>
-          <td><b>${Number(it.adjTh || 0).toFixed(2)}</b>${leanStar}</td>
+          <td title="${escHtml(adjTip)}"><b>${Number(it.adjTh || 0).toFixed(2)}</b>${leanStar}</td>
           <td>${it.modelIv !== null ? it.modelIv.toFixed(1) : '—'}</td>
           <td>${it.delta !== null ? it.delta.toFixed(2) : '—'}</td>
           <td>${it.oi ? it.oi.toLocaleString() : '—'}</td>

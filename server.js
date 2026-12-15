@@ -80,9 +80,11 @@ import {
 } from './lib/pricing.js';
 import { TheoSurfaceManager } from './lib/skewModel.js';
 import { OpportunityBook } from './lib/opportunityScanner.js';
+import { TickRecorder } from './lib/tickRecorder.js';
 
 const theoEngine = new TheoSurfaceManager();
 const opportunityBook = new OpportunityBook();
+const tickRecorder = new TickRecorder({ enabled: process.env.RECORD_TICKS === 'true' });
 const pendingTheoDirty = new Set(); // symbols with updated skew surfaces awaiting throttled WS push
 
 const oppScannerState = {
@@ -1349,6 +1351,24 @@ function ingestPrintIntoTheoEngine(print) {
       markTheoDirty(print.symbol);
     }
   }
+  // Module 5: Strictly separate Trade-Scoring & Auto-Fade Overlay (never mutates Base Surface)
+  if (theoEngine.onOptionTrade(print, nowMs)) {
+    markTheoDirty(print.symbol);
+  }
+  if (tickRecorder.enabled && print.expiry && print.strike && print.price) {
+    tickRecorder.recordTrade(print.symbol, {
+      expiry: print.expiry,
+      strike: print.strike,
+      isCall: String(print.type || print.optionType || 'C').toUpperCase().startsWith('C'),
+      price: print.price,
+      size: print.size || 1,
+      bid: print.bid,
+      ask: print.ask,
+      conditionCode: print.tradeCode || print.condition || null,
+      tags: print.tags || [],
+      tsMs: nowMs
+    });
+  }
 }
 
 uwClient.on('print', (print) => {
@@ -1373,8 +1393,12 @@ uwClient.on('news', (item) => {
 });
 
 uwClient.on('price', ({ symbol, price, prevClose, vol }) => {
-  if (theoEngine.onSpotTick(symbol, price, Date.now())) {
+  const nowMs = Date.now();
+  if (theoEngine.onSpotTick(symbol, price, nowMs)) {
     markTheoDirty(symbol);
+  }
+  if (tickRecorder.enabled && Number.isFinite(Number(price)) && Number(price) > 0) {
+    tickRecorder.recordUnderlying(symbol, { last: Number(price), tsMs: nowMs });
   }
   for (const st of userStates.values()) {
     if (!isWatchlistSymbol(st, symbol)) continue;
@@ -1913,11 +1937,29 @@ const server = http.createServer(async (req, res) => {
           ? await uwClient.getStockSnapshot(sym, { forceRefresh })
           : simulator.getStockSnapshot(sym);
         if (snapshot && Number.isFinite(snapshot.last)) {
+          const nowMs = Date.now();
           st.livePrices[sym] = snapshot.last;
           st.pendingPrices[sym] = snapshot.last;
           simulator.setLivePrices(st.livePrices);
+          theoEngine.onUnderlyingQuote(sym, {
+            bid: snapshot.bid,
+            ask: snapshot.ask,
+            bidSize: snapshot.bidSize,
+            askSize: snapshot.askSize,
+            last: snapshot.last
+          }, nowMs);
+          if (tickRecorder.enabled) {
+            tickRecorder.recordUnderlying(sym, {
+              bid: snapshot.bid,
+              ask: snapshot.ask,
+              bidSize: snapshot.bidSize,
+              askSize: snapshot.askSize,
+              last: snapshot.last,
+              tsMs: nowMs
+            });
+          }
           const valPr = computeUnderlyingValPrice(snapshot) || snapshot.last;
-          if (theoEngine.onSpotTick(sym, valPr, Date.now())) {
+          if (theoEngine.onSpotTick(sym, valPr, nowMs)) {
             markTheoDirty(sym);
           }
         }
@@ -2029,6 +2071,9 @@ const server = http.createServer(async (req, res) => {
         let theoSurface = null;
         if (Number.isFinite(spotVal) && spotVal > 0 && Array.isArray(data.strikes)) {
           const nowMs = Date.now();
+          if (tickRecorder.enabled) {
+            tickRecorder.recordChain(sym, expiry, { spot: spotVal, strikes: data.strikes, tsMs: nowMs });
+          }
           theoEngine.onChainSnapshot({
             symbol: sym,
             expiry,
@@ -2180,6 +2225,21 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, symbol: sym, results }, req);
       } catch (err) {
         return sendJson(res, 400, { error: err.message || 'Failed to reprice strikes' });
+      }
+    }
+
+    if (pathname === '/api/recorder/status' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, recorder: tickRecorder.getStatus() }, req);
+    }
+
+    if (pathname === '/api/recorder/toggle' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const nextEnabled = body?.enabled !== undefined ? Boolean(body.enabled) : !tickRecorder.enabled;
+        tickRecorder.setEnabled(nextEnabled);
+        return sendJson(res, 200, { ok: true, recorder: tickRecorder.getStatus() }, req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || 'Failed to toggle tick recorder' });
       }
     }
 

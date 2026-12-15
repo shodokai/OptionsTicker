@@ -192,10 +192,10 @@ test('Pure 10-snapshot market-fit engine tracks rolling 10-fit anchor directly w
   const st = new ExpirySkewState('NVDA', expiry);
   const mgr = new TheoSurfaceManager();
 
-  // Confirm trade-repricing APIs are stripped out
+  // Confirm legacy direct trade-repricing APIs stay stripped out (Module 5 lives in a separate decaying overlay)
   assert.equal(typeof st.applyCleanTrade, 'undefined');
   assert.equal(typeof st.applyTermStructureSpillover, 'undefined');
-  assert.equal(typeof mgr.onOptionTrade, 'undefined');
+  assert.equal(typeof mgr.onOptionTrade, 'function');
 
   // Feed 12 snapshots -> fitHistory caps cleanly at 10 and modelParams equals marketAnchor directly
   for (let i = 0; i < 12; i++) {
@@ -205,6 +205,13 @@ test('Pure 10-snapshot market-fit engine tracks rolling 10-fit anchor directly w
   }
   assert.equal(st.fitHistory.length, 10, 'fitHistory must cap at 10 snapshots');
   assert.deepEqual(st.modelParams, st.marketAnchor, 'Unpinned live modelParams must match 10-snapshot marketAnchor directly');
+
+  // Verify Module 5 trade overlay NEVER mutates base marketAnchor or modelParams
+  const anchorBefore = { ...st.marketAnchor };
+  const modelBefore = { ...st.modelParams };
+  st.ingestTradePrint({ strike: 100, type: 'C', price: 7.50, size: 200, bid: 7.40, ask: 7.50, conditionCode: 'ISOI' }, nowMs + 125000);
+  assert.deepEqual(st.marketAnchor, anchorBefore, 'Module 5 trade overlay must never mutate base marketAnchor');
+  assert.deepEqual(st.modelParams, modelBefore, 'Module 5 trade overlay must never mutate base modelParams');
 
   const v = st.getBlendedVol(100, nowMs + 130000);
   assert.equal(v.volBlended, v.volMarket, 'Blended vol must equal 10-snapshot marketAnchor when unpinned');

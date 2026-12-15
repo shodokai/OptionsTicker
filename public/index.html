@@ -584,12 +584,17 @@
             <span id="pr-loading-badge" class="rh-badge-status hidden">Loading...</span>
             <span id="pr-conf-badge" class="opt-skew-badge opt-skew-conf" title="10-Snapshot Rolling Market Fit (or MANUAL when pinned in Exp)">Fits —</span>
             <span id="pr-htb-badge" class="opt-skew-badge opt-skew-htb hidden" title="Hard-To-Borrow detected">HTB</span>
+            <select id="pr-theo-mode" class="tb-select" style="height:24px; font-size:11px;" title="Select Base Theo engine: Market Theo (pure quote surface) vs Flow-Adjusted Theo (+ Module 5 Auto-Fade Overlay)" aria-label="Theo Base Mode">
+              <option value="market" selected>Base: Market</option>
+              <option value="flow">Base: Flow</option>
+            </select>
             <select id="pr-strikes-select" class="tb-select" style="height:24px; font-size:11px;" title="Strikes visible per expiration" aria-label="Pricer strike range">
               <option value="8">±8 Strikes</option>
               <option value="12" selected>±12 Strikes</option>
               <option value="20">±20 Strikes</option>
               <option value="all">All Strikes</option>
             </select>
+            <button id="btn-pr-rec" type="button" class="btn-export pr-rec-btn" title="Toggle live NDJSON Tick Recorder (saves ticks to data/ticks/YYYY-MM-DD/ for Module 6 Markout Backtesting)">● REC</button>
             <button id="btn-pr-skew" type="button" class="btn-export opt-skew-toggle" title="Toggle Live Skew Curve Drawer inside PRICER">SKEW</button>
             <button id="btn-pr-refresh" type="button" class="btn-export" title="Refresh quotes &amp; re-anchor surfaces">↻</button>
           </div>
@@ -857,6 +862,7 @@
                 <th class="opp-left">Contract</th>
                 <th>Side</th>
                 <th title="Executable dollar edge outside NBBO (2-decimal cent rounded, matches flashing PRICER MID)">Edge $</th>
+                <th title="Net executable edge after subtracting Module 6 underlying delta-hedge Execution Cost (Edge − Hedge Slippage)">Net $</th>
                 <th title="Edge as % of executable Bid/Ask">Edge %</th>
                 <th title="Approximate volatility edge in vol points (Edge / Vega)">Vol Edge</th>
                 <th>FBid × FAsk</th>
@@ -872,7 +878,7 @@
             </thead>
             <tbody id="opp-tbody">
               <tr>
-                <td colspan="15" class="opp-empty-cell">
+                <td colspan="16" class="opp-empty-cell">
                   No resting outside-BBO opportunities yet. Click <b>Scan Watchlist</b> above (or open any symbol in <b>PRICER</b>) to evaluate live markets against your Theo surfaces.
                 </td>
               </tr>
