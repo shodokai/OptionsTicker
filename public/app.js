@@ -3883,24 +3883,23 @@
   function updateOptSkewBadgesAndMetrics(surf) {
     if (els.optSkewConfBadge) {
       if (!surf) {
-        els.optSkewConfBadge.textContent = 'Conf —';
+        els.optSkewConfBadge.textContent = 'Fits —';
         els.optSkewConfBadge.className = 'opt-skew-badge opt-skew-conf';
-        els.optSkewConfBadge.title = 'Dynamic Confidence Blend (c): waiting for anchored chain snapshot';
+        els.optSkewConfBadge.title = '10-Snapshot Rolling Market Fit: waiting for chain snapshot';
+      } else if (surf.manualPinned) {
+        els.optSkewConfBadge.textContent = 'MANUAL';
+        els.optSkewConfBadge.className = 'opt-skew-badge opt-skew-conf conf-med';
+        els.optSkewConfBadge.title = 'Manual parameters pinned from Exp panel (Reset to Live to resume 10-snapshot market fit)';
       } else {
-        const pct = Number(surf.confidencePct || 0);
-        const cls = pct >= 60 ? 'conf-high' : pct >= 30 ? 'conf-med' : '';
-        els.optSkewConfBadge.textContent = `Conf ${pct}%`;
-        els.optSkewConfBadge.className = `opt-skew-badge opt-skew-conf ${cls}`.trim();
-        const b = surf.confidenceBreakdown || {};
+        const fc = Number(surf.fitCount || 0);
+        const mh = Number(surf.maxHistory || 10);
+        els.optSkewConfBadge.textContent = `10-Fit ${fc}/${mh}`;
+        els.optSkewConfBadge.className = 'opt-skew-badge opt-skew-conf';
         els.optSkewConfBadge.title = [
-          `Dynamic Confidence Blend (c): ${pct}% (ATM ${surf.confidenceAtmPct ?? pct}% · Wing ${surf.confidenceWingPct ?? pct}%)`,
-          `• Staleness: +${Math.round((b.staleness || 0) * 100)}%`,
-          `• Spot Move: +${Math.round((b.spotMove || 0) * 100)}%`,
-          `• Live Flow: +${Math.round((b.flowSignal || 0) * 100)}%`,
-          `• Book Noise: +${Math.round((b.bookNoise || 0) * 100)}%`,
-          `• Tight Anchor Pull: -${Math.round((b.freshPull || 0) * 100)}%`,
-          `• Book Stability: ${Math.round((surf.bookStability || 0) * 100)}% (${surf.fitCount || 0} fits)`
-        ].join('\n');
+          `Pure 10-Snapshot Rolling Market Fit (${fc}/${mh} snapshots)`,
+          `• Book Stability: ${Math.round((surf.bookStability || 0) * 100)}%`,
+          surf.fitR2 !== null && surf.fitR2 !== undefined ? `• Latest Fit R²: ${Number(surf.fitR2).toFixed(3)}` : ''
+        ].filter(Boolean).join('\n');
       }
     }
 
@@ -4117,30 +4116,11 @@
       ctx.restore();
     };
 
-    // 4. Three Core Skew Curves:
-    //    - Market Fit (dotted cyan)
-    //    - Our Model (dashed amber)
-    //    - Blended Live Theo (solid bright emerald)
+    // 4. Skew Curves:
+    //    - 10-Fit Market Anchor (dotted cyan)
+    //    - Live Theo (solid bright emerald — matches 10-Fit unless spot-slid or manually pinned)
     strokeSeries('marketIv', '#38bdf8', [2, 4], 1.8);
-    strokeSeries('modelIv', '#f59e0b', [7, 4], 1.8);
     strokeSeries('blendedIv', '#10b981', [], 2.4);
-
-    // 5. Recent clean option trades overlaid as live markers
-    for (const tr of (surf.recentTrades || [])) {
-      const xv = isSigma ? tr.x : tr.strike;
-      if (!Number.isFinite(xv) || xv < xMin || xv > xMax || !Number.isFinite(tr.iv)) continue;
-      if (tr.iv < yMin || tr.iv > yMax) continue;
-      const px = toPxX(xv);
-      const py = toPxY(tr.iv);
-      const isRich = Number(tr.edgeDollar) >= 0;
-      ctx.fillStyle = isRich ? '#34d399' : '#f87171';
-      ctx.strokeStyle = '#0b0e13';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(px, py, tr.isSweep ? 4.2 : 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
 
     // 6. Interactive hover crosshair & tooltip
     if (optSkewHoverClientX !== null) {
@@ -10384,18 +10364,18 @@
       || null;
     if (els.prConfBadge) {
       if (!primarySurf) {
-        els.prConfBadge.textContent = 'Conf —';
+        els.prConfBadge.textContent = 'Fits —';
         els.prConfBadge.className = 'opt-skew-badge opt-skew-conf';
       } else if (primarySurf.manualPinned) {
         els.prConfBadge.textContent = 'MANUAL';
         els.prConfBadge.className = 'opt-skew-badge opt-skew-conf conf-med';
-        els.prConfBadge.title = 'Manual parameters pinned from Exp window (open Exp -> Reset to Live to resume auto-blend)';
+        els.prConfBadge.title = 'Manual parameters pinned from Exp panel (click Reset to Live to resume 10-snapshot market fit)';
       } else {
-        const pct = Number(primarySurf.confidencePct || 0);
-        const cls = pct >= 60 ? 'conf-high' : pct >= 30 ? 'conf-med' : '';
-        els.prConfBadge.textContent = `Conf ${pct}%`;
-        els.prConfBadge.className = `opt-skew-badge opt-skew-conf ${cls}`.trim();
-        els.prConfBadge.title = `Dynamic Confidence Blend: ${pct}% (ATM ${primarySurf.confidenceAtmPct ?? pct}% · Wing ${primarySurf.confidenceWingPct ?? pct}% · Fits ${primarySurf.fitCount || 0})`;
+        const fc = Number(primarySurf.fitCount || 0);
+        const mh = Number(primarySurf.maxHistory || 10);
+        els.prConfBadge.textContent = `10-Fit ${fc}/${mh}`;
+        els.prConfBadge.className = 'opt-skew-badge opt-skew-conf';
+        els.prConfBadge.title = `Pure 10-Snapshot Rolling Market Fit (${fc}/${mh} snapshots · Stability ${Math.round((primarySurf.bookStability || 0) * 100)}%)`;
       }
     }
     if (els.prHtbBadge) {
@@ -11113,7 +11093,7 @@
           <td><input class="pr-param-inp" data-k="dnTail" type="number" step="0.02" value="${Number(p.dnTail || 0).toFixed(3)}" /></td>
           <td><input class="pr-param-inp" data-k="upTail" type="number" step="0.02" value="${Number(p.upTail || 0).toFixed(3)}" /></td>
           <td><input class="pr-param-inp" data-k="spotVolBeta" type="number" step="0.05" min="0" max="1" value="${Number(p.spotVolBeta ?? 0.5).toFixed(2)}" /></td>
-          <td>${s.manualPinned ? 'PIN' : `${s.confidencePct ?? 0}%`}</td>
+          <td>${s.manualPinned ? 'PIN' : `${s.fitCount ?? 0}/${s.maxHistory ?? 10}`}</td>
           <td>${s.isHtb ? `${Number(s.borrowRatePct || 0).toFixed(1)}%` : '—'}</td>
         </tr>
       `;

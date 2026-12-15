@@ -433,14 +433,13 @@
               <span class="opt-skew-title">SKEW SURFACE</span>
               <select id="opt-skew-exp-select" class="tb-select opt-skew-exp-select" aria-label="Skew chart expiration"></select>
               <button id="btn-opt-skew-axis" type="button" class="btn-xs opt-skew-axis-btn" title="Toggle X-axis between Strike ($) and Normalized Moneyness (σ)">X: STRIKE</button>
-              <span id="opt-skew-conf-badge" class="opt-skew-badge opt-skew-conf" title="Dynamic Confidence Blend (c): 0% = Market EWMA Anchor, 100% = Live Model">Conf —</span>
+              <span id="opt-skew-conf-badge" class="opt-skew-badge opt-skew-conf" title="10-Snapshot Rolling Market Fit EWMA (or MANUAL when pinned in Exp)">Fits —</span>
               <span id="opt-skew-htb-badge" class="opt-skew-badge opt-skew-htb hidden" title="Hard-To-Borrow detected via Put-Call Parity vs Structural Forward">HTB</span>
             </div>
             <div class="opt-skew-head-right">
               <div class="opt-skew-legend mono">
-                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-mkt"></i>Market Fit</span>
-                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-mod"></i>Our Model</span>
-                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-blend"></i>Blended Live Theo</span>
+                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-mkt"></i>10-Fit Anchor</span>
+                <span class="opt-leg-item"><i class="opt-leg-line opt-leg-blend"></i>Live Theo</span>
                 <span class="opt-leg-item"><i class="opt-leg-dot opt-leg-mid"></i>Mkt Mid</span>
               </div>
               <div id="opt-skew-metrics" class="opt-skew-metrics mono"></div>
@@ -575,7 +574,7 @@
 
           <div class="pr-ul-right">
             <span id="pr-loading-badge" class="rh-badge-status hidden">Loading...</span>
-            <span id="pr-conf-badge" class="opt-skew-badge opt-skew-conf" title="Dynamic Confidence Blend (c)">Conf —</span>
+            <span id="pr-conf-badge" class="opt-skew-badge opt-skew-conf" title="10-Snapshot Rolling Market Fit (or MANUAL when pinned in Exp)">Fits —</span>
             <span id="pr-htb-badge" class="opt-skew-badge opt-skew-htb hidden" title="Hard-To-Borrow detected">HTB</span>
             <select id="pr-strikes-select" class="tb-select" style="height:24px; font-size:11px;" title="Strikes visible per expiration" aria-label="Pricer strike range">
               <option value="8">±8 Strikes</option>
@@ -733,7 +732,7 @@
                   <th title="Decoupled Put Jump-Tail Lift beyond dnCut (+vol pts, 0% core bleed)">dnTail</th>
                   <th title="Decoupled Call Jump-Tail Lift beyond upCut (+vol pts, 0% core bleed)">upTail</th>
                   <th title="Spot-Vol Slide Beta (0=sticky-Δ, 1=sticky-K)">Beta</th>
-                  <th title="Confidence Blend %">Conf</th>
+                  <th title="10-Snapshot Market Fit count or Manual Pin">Mode</th>
                   <th title="HTB Borrow %">HTB</th>
                 </tr>
               </thead>
@@ -808,7 +807,6 @@
             <button type="button" class="opp-pill active" data-opp-cat="ALL">All Types</button>
             <button type="button" class="opp-pill" data-opp-cat="CORE">Core</button>
             <button type="button" class="opp-pill" data-opp-cat="PINNED">Pinned / Lean</button>
-            <button type="button" class="opp-pill" data-opp-cat="POST_FLOW">Post-Flow</button>
             <button type="button" class="opp-pill" data-opp-cat="WING">Wing</button>
           </div>
 
@@ -1972,6 +1970,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=65"></script>
+  <script src="/app.js?v=66"></script>
 </body>
 </html>

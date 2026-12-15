@@ -13,8 +13,7 @@ import {
   evaluateSkewShape,
   fitSkewFromChain,
   ExpirySkewState,
-  TheoSurfaceManager,
-  isCleanSingleLegTrade
+  TheoSurfaceManager
 } from '../lib/skewModel.js';
 
 function buildSyntheticChain({ spot, expiry, nowMs, params, spread = 0.06, strikeStep = 2.5, countEachSide = 8 }) {
@@ -186,163 +185,44 @@ test('Spot-Vol Slide lifts ATM vol on selloffs, softens on rallies, and stays st
   assert.equal(st.modelParams.atmVol, atmSticky);
 });
 
-test('4-Factor Trade Updater + Edge Sink: ignores multi-leg, absorbs normal spread prints, decouples wings, and triggers delta lead on 60D sweep', () => {
+test('Pure 10-snapshot market-fit engine tracks rolling 10-fit anchor directly with no trade repricing and respects manual Exp pins', () => {
   const nowMs = getEtWallClockMs('2026-12-07', 11, 0);
   const expiry = '2027-01-15';
   const spot = 100;
   const st = new ExpirySkewState('NVDA', expiry);
-  const params = { ...DEFAULT_SKEW_PARAMS, atmVol: 0.40, dnSkew: 0.04, dnCurv: 0.01, upSkew: -0.01, upCurv: 0.008 };
-  const { strikes } = buildSyntheticChain({ spot, expiry, nowMs, params, spread: 0.08 });
-  st.ingestChainSnapshot({ strikes, spot, nowMs });
-
-  // 1. Multi-leg / late prints must be ignored
-  assert.equal(isCleanSingleLegTrade({ strike: 100, price: 5, size: 500, isMultiLeg: true }), false);
-  assert.equal(isCleanSingleLegTrade({ strike: 100, price: 5, size: 500, tags: ['combo_spread'] }), false);
-  assert.equal(st.applyCleanTrade({ strike: 100, price: 5, size: 500, type: 'CALL', isMultiLeg: true }, nowMs + 1000), null);
-
-  // 2. Small mid print inside the half-spread -> absorbed by Edge Sink without whipsawing Theo
-  const preAtm = st.priceStrike(100, true, nowMs + 2000);
-  const atmBefore = st.modelParams.atmVol;
-  const smallPrint = st.applyCleanTrade({
-    strike: 100,
-    type: 'CALL',
-    price: preAtm.price + 0.03,
-    bid: preAtm.price - 0.06,
-    ask: preAtm.price + 0.06,
-    size: 10,
-    side: 'MID',
-    spot
-  }, nowMs + 2000);
-  assert.ok(smallPrint !== null);
-  assert.equal(smallPrint.updates.dAtmVol, 0, 'Small print inside half-spread should be absorbed by Edge Sink');
-  assert.equal(st.modelParams.atmVol, atmBefore);
-  assert.ok(smallPrint.edgeDollar > 0);
-
-  // 3. Large 15D put sweep (K=87.5) printing rich -> lifts atmVol & steepens dnSkew/dnCurv with EXACT 0 distortion to upSkew/upCurv and 0 delta lead
-  const upSkewBefore = st.modelParams.upSkew;
-  const upCurvBefore = st.modelParams.upCurv;
-  const dnSkewBefore = st.modelParams.dnSkew;
-  const atmPrePut = st.modelParams.atmVol;
-  const putQuote = st.priceStrike(87.5, false, nowMs + 3000);
-  const putSweep = st.applyCleanTrade({
-    strike: 87.5,
-    type: 'PUT',
-    price: putQuote.price + 0.35, // rich sweep through ask
-    bid: putQuote.price - 0.04,
-    ask: putQuote.price + 0.04,
-    size: 400,
-    side: 'ABOVE_ASK',
-    isSweep: true,
-    spot
-  }, nowMs + 3000);
-
-  assert.ok(putSweep !== null);
-  assert.ok(st.modelParams.atmVol > atmPrePut, 'Put sweep should lift ATM vol slightly');
-  assert.ok(st.modelParams.dnSkew > dnSkewBefore, 'Put sweep should steepen put skew');
-  assert.equal(st.modelParams.upSkew, upSkewBefore, 'Put sweep must have EXACT 0 distortion to call skew');
-  assert.equal(st.modelParams.upCurv, upCurvBefore, 'Put sweep must have EXACT 0 distortion to call curv');
-  assert.equal(putSweep.updates.dForwardLead, 0, '15D put sweep should have ~0 delta lead');
-
-  // 4. Large 65D call sweep (K=95) printing rich -> triggers positive decaying micro-forward lead deltaF
-  const callItmQuote = st.priceStrike(95, true, nowMs + 4000);
-  const callSweep = st.applyCleanTrade({
-    strike: 95,
-    type: 'CALL',
-    price: callItmQuote.price + 0.55,
-    bid: callItmQuote.price - 0.04,
-    ask: callItmQuote.price + 0.04,
-    size: 500,
-    side: 'ABOVE_ASK',
-    isSweep: true,
-    spot
-  }, nowMs + 4000);
-
-  assert.ok(callSweep !== null);
-  assert.ok(callSweep.updates.dForwardLead > 0, `65D call sweep should produce positive delta lead, got ${callSweep.updates.dForwardLead}`);
-  const leadRightNow = st.microForwardLead;
-  // Micro-forward lead decays over 16s
-  const fwdLater = st.getLiveForward(nowMs + 20000);
-  assert.ok(st.microForwardLead < leadRightNow * 0.35, 'Micro-forward lead should decay smoothly over time');
-  assert.ok(fwdLater > 0);
-});
-
-test('sqrt(T) Term-Structure Spillover moves neighboring expiries coherently while capping 0DTE -> LEAPS noise', () => {
-  const nowMs = getEtWallClockMs('2026-12-07', 11, 0);
   const mgr = new TheoSurfaceManager();
-  const spot = 100;
-  const params = { ...DEFAULT_SKEW_PARAMS, atmVol: 0.35 };
 
-  const exp1 = '2026-12-11'; // 4 DTE
-  const exp2 = '2026-12-18'; // 11 DTE
-  const expLeaps = '2028-01-21'; // ~410 DTE
+  // Confirm trade-repricing APIs are stripped out
+  assert.equal(typeof st.applyCleanTrade, 'undefined');
+  assert.equal(typeof st.applyTermStructureSpillover, 'undefined');
+  assert.equal(typeof mgr.onOptionTrade, 'undefined');
 
-  for (const exp of [exp1, exp2, expLeaps]) {
-    const { strikes } = buildSyntheticChain({ spot, expiry: exp, nowMs, params });
-    mgr.onChainSnapshot({ symbol: 'TSLA', expiry: exp, strikes, spot, nowMs });
+  // Feed 12 snapshots -> fitHistory caps cleanly at 10 and modelParams equals marketAnchor directly
+  for (let i = 0; i < 12; i++) {
+    const params = { ...DEFAULT_SKEW_PARAMS, atmVol: 0.36 + i * 0.002, dnSkew: 0.04, upSkew: -0.01 };
+    const { strikes } = buildSyntheticChain({ spot, expiry, nowMs: nowMs + i * 10000, params, spread: 0.06 });
+    st.ingestChainSnapshot({ strikes, spot, nowMs: nowMs + i * 10000 });
   }
+  assert.equal(st.fitHistory.length, 10, 'fitHistory must cap at 10 snapshots');
+  assert.deepEqual(st.modelParams, st.marketAnchor, 'Unpinned live modelParams must match 10-snapshot marketAnchor directly');
 
-  const nearBefore = mgr.getExpiryState('TSLA', exp2).modelParams.atmVol;
-  const leapsBefore = mgr.getExpiryState('TSLA', expLeaps).modelParams.atmVol;
+  const v = st.getBlendedVol(100, nowMs + 130000);
+  assert.equal(v.volBlended, v.volMarket, 'Blended vol must equal 10-snapshot marketAnchor when unpinned');
+  assert.equal(v.confidence, 0);
 
-  // Sweep in 4 DTE expiry
-  const st1 = mgr.getExpiryState('TSLA', exp1);
-  const px1 = st1.priceStrike(100, true, nowMs + 1000).price;
-  mgr.onOptionTrade({
-    symbol: 'TSLA',
-    expiry: exp1,
-    strike: 100,
-    type: 'CALL',
-    price: px1 + 0.45,
-    bid: px1 - 0.03,
-    ask: px1 + 0.03,
-    size: 500,
-    side: 'ABOVE_ASK',
-    isSweep: true,
-    spot
-  }, nowMs + 1000);
+  // Manual Exp override pins pricing across subsequent snapshots until resetManualParams()
+  st.applyManualParams({ atmVolPct: 45.0 }, nowMs + 140000);
+  assert.equal(st.manualPinned, true);
+  const { strikes: nextStrikes } = buildSyntheticChain({
+    spot, expiry, nowMs: nowMs + 150000, params: { ...DEFAULT_SKEW_PARAMS, atmVol: 0.35 }, spread: 0.06
+  });
+  st.ingestChainSnapshot({ strikes: nextStrikes, spot, nowMs: nowMs + 150000 });
+  assert.equal(st.modelParams.atmVol, 0.45, 'Manual Exp pin must hold across snapshots');
+  assert.equal(st.getBlendedVol(100, nowMs + 150000).confidence, 1);
 
-  const nearDelta = mgr.getExpiryState('TSLA', exp2).modelParams.atmVol - nearBefore;
-  const leapsDelta = mgr.getExpiryState('TSLA', expLeaps).modelParams.atmVol - leapsBefore;
-
-  assert.ok(nearDelta > 0.0005, `Neighboring expiry should receive coherent spillover, got ${nearDelta}`);
-  assert.ok(leapsDelta < nearDelta * 0.15, `Front-week noise should be heavily damped into LEAPS: near=${nearDelta}, leaps=${leapsDelta}`);
-});
-
-test('Dynamic Confidence Blend (c) rises on flow / staleness / spot move and decays when quiet or on fresh tight snapshot', () => {
-  const nowMs = getEtWallClockMs('2026-12-07', 11, 0);
-  const expiry = '2027-01-15';
-  const spot = 100;
-  const st = new ExpirySkewState('META', expiry);
-  const params = { ...DEFAULT_SKEW_PARAMS, atmVol: 0.35 };
-  const { strikes } = buildSyntheticChain({ spot, expiry, nowMs, params, spread: 0.04 });
-  st.ingestChainSnapshot({ strikes, spot, nowMs });
-
-  const cFresh = st.computeConfidence(nowMs).c;
-  assert.ok(cFresh < 0.25, `Fresh tight snapshot should have low c, got ${cFresh}`);
-
-  // Aging snapshot (2 minutes later) pushes c UP
-  const cAged = st.computeConfidence(nowMs + 120000).c;
-  assert.ok(cAged > cFresh + 0.10, `Stale snapshot should raise c: ${cFresh} -> ${cAged}`);
-
-  // Spot move pushes c UP further
-  st.onSpotTick(103.5, nowMs + 125000);
-  const cMoved = st.computeConfidence(nowMs + 125000).c;
-  assert.ok(cMoved > cAged + 0.05, `Spot move should raise c: ${cAged} -> ${cMoved}`);
-
-  // Fresh directional sweep pushes c UP further
-  const q = st.priceStrike(105, true, nowMs + 126000);
-  st.applyCleanTrade({
-    strike: 105, type: 'CALL', price: q.price + 0.50, bid: q.price - 0.03, ask: q.price + 0.03,
-    size: 500, side: 'ABOVE_ASK', isSweep: true, spot: 103.5
-  }, nowMs + 126000);
-  const cFlow = st.computeConfidence(nowMs + 126000).c;
-  assert.ok(cFlow > cMoved, `Fresh directional sweep should raise c: ${cMoved} -> ${cFlow}`);
-
-  // Fresh tight snapshot resets staleness & spot move, pulling c back DOWN
-  const { strikes: freshStrikes } = buildSyntheticChain({ spot: 103.5, expiry, nowMs: nowMs + 420000, params, spread: 0.04 });
-  st.ingestChainSnapshot({ strikes: freshStrikes, spot: 103.5, nowMs: nowMs + 420000 });
-  const cReset = st.computeConfidence(nowMs + 420000).c;
-  assert.ok(cReset < cFlow - 0.15, `Fresh tight snapshot after flow decays should pull c down: ${cFlow} -> ${cReset}`);
+  st.resetManualParams();
+  assert.equal(st.manualPinned, false);
+  assert.deepEqual(st.modelParams, st.marketAnchor, 'resetManualParams must revert directly to 10-snapshot marketAnchor');
 });
 
 test('Two-zone fitter protects core strikes (62.5/65/67.5) from 0.05x0.15 cabinet wing (75C) and preserves C^1 tail decoupling', () => {
@@ -412,56 +292,6 @@ test('Two-zone fitter protects core strikes (62.5/65/67.5) from 0.05x0.15 cabine
       `Strike ${K}C theo=${theo.toFixed(3)} violated market [${row.call.bid}, ${row.call.ask}]`
     );
   }
-});
-
-test('Far-OTM 500-lot call sweep (@ 0.20 on 75C) routes jump repricing to upTail without polluting base ATM vol or blowing out 62.5C', () => {
-  const nowMs = getEtWallClockMs('2026-12-08', 11, 0);
-  const expiry = '2026-12-18';
-  const spot = 60.0;
-  const st = new ExpirySkewState('CYTK', expiry);
-  const baseParams = {
-    ...DEFAULT_SKEW_PARAMS,
-    atmVol: 0.58,
-    dnSkew: 0.04,
-    dnCurv: 0.006,
-    dnCutoff: -1.5,
-    upSkew: -0.015,
-    upCurv: 0.004,
-    upCutoff: 1.5,
-    upTail: 0
-  };
-  const { strikes } = buildSyntheticChain({ spot, expiry, nowMs, params: baseParams, spread: 0.12, strikeStep: 2.5, countEachSide: 6 });
-  st.ingestChainSnapshot({ strikes, spot, nowMs });
-
-  const atmBefore = st.modelParams.atmVol;
-  const upTailBefore = st.modelParams.upTail;
-  const c625Before = st.priceStrike(62.5, true, nowMs + 1000).price;
-  const c75Before = st.priceStrike(75, true, nowMs + 1000).price;
-
-  // Informed 500-lot sweep lifts the Dec 75 calls at $0.20 (huge jump-gap vol residual)
-  const res = st.applyCleanTrade({
-    strike: 75,
-    type: 'CALL',
-    price: 0.20,
-    bid: 0.05,
-    ask: 0.15,
-    size: 500,
-    side: 'ABOVE_ASK',
-    isSweep: true,
-    spot
-  }, nowMs + 1000);
-
-  assert.ok(res !== null);
-  // 1. Primary repricing goes into decoupled upTail
-  assert.ok(res.updates.dUpTail > 0.03, `Expected meaningful upTail lift, got ${res.updates.dUpTail}`);
-  assert.ok(st.modelParams.upTail > upTailBefore + 0.03);
-  // 2. Base ATM vol is shielded (< 0.3 vol pts)
-  assert.ok(Math.abs(st.modelParams.atmVol - atmBefore) < 0.003, `Base ATM vol polluted by tail jump: dAtm=${st.modelParams.atmVol - atmBefore}`);
-  // 3. Core 62.5C barely nudges (< $0.05) while 75C moves up meaningfully
-  const c625After = st.priceStrike(62.5, true, nowMs + 1000).price;
-  const c75After = st.priceStrike(75, true, nowMs + 1000).price;
-  assert.ok(Math.abs(c625After - c625Before) < 0.05, `62.5C moved too much on 75C tail sweep: ${c625Before} -> ${c625After}`);
-  assert.ok(c75After > c75Before + 0.005, `75C should reprice higher on 500-lot @ 0.20 sweep: ${c75Before} -> ${c75After}`);
 });
 
 test('Thin-book chain with only 2 core strikes never dumps cabinet wings (0.05x0.25/0.35) into core fit or violates their asks', () => {

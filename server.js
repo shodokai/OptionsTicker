@@ -1349,9 +1349,6 @@ function ingestPrintIntoTheoEngine(print) {
       markTheoDirty(print.symbol);
     }
   }
-  if (print.expiry && theoEngine.onOptionTrade(print, nowMs)) {
-    markTheoDirty(print.symbol);
-  }
 }
 
 uwClient.on('print', (print) => {
