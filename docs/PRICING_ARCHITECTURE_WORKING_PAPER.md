@@ -191,12 +191,14 @@ To plug in a new market data vendor (e.g., Databento, dxFeed, Polygon OPRA, Thet
   - **Deep-ITM Protection:** ITM fallback is restricted strictly to $|k| \le 0.06$ so wide deep-ITM quotes never pollute wings when an OTM option is zero-bid.
   - Cabinet quotes are excluded from core channel fitting and optionally applied as a light ask-ceiling-only upper bound.
 - **Bid-Ask Channel Objective (`evaluateChannelObjective` + `fitBaseVolSurface`):**
-  - Zero penalty inside $[\sigma_{\text{bid}}, \sigma_{\text{ask}}]$; quadratic penalty outside weighted by $\frac{\text{Vega}}{(\text{VolSpread} + 0.005)^2} \cdot \text{qualityWeight}$, plus a tiny `1.5%` mid-centering tie-breaker inside wide channels.
+  - Zero penalty inside $[\sigma_{\text{bid}}, \sigma_{\text{ask}}]$; quadratic penalty outside weighted by $\frac{\text{Vega}}{(\text{VolSpread} + 0.005)^2} \cdot \text{qualityWeight}$.
+  - **Wide-Quote Channel Fence & Wing-Parsimony Prior:** Mid-centering tie-breaker decays by $\frac{1}{1 + (\text{VolSpread}/0.12)^2}$, and wide books add wing-parsimony regularization on $b^2$ and upside call wing $b(1+\rho)$. Wide asymmetric biotech quotes (e.g., `0.45 x 2.95` on `CYTK Jan 60C`) act purely as bid-ask fences instead of dragging upside wings toward biased arithmetic dollar midpoints.
   - Solved via multi-start 5D Nelder-Mead simplex + polish pass (~`17–38 ms` per expiry).
-- **No-Arbitrage Guardrails (`checkStaticArbitrage` & `checkCalendarArbitrage`):**
+- **No-Arbitrage & Term-Structure Guardrails (`checkStaticArbitrage`, `checkCalendarArbitrage`, `enforceTermStructureSkew`):**
   - **Butterfly convexity (Gatheral $g(k) \ge 0$)** enforced during optimization via hinge penalty + verified analytically and via discrete call butterfly convexity post-fit (with automatic parameter repair if violated).
   - **Vertical spread monotonicity:** $-e^{-rT} \le \frac{\Delta C}{\Delta K} \le 0$ verified across dense strike grid.
   - **Calendar variance monotonicity:** $w(k, T_2) \ge w(k, T_1)$ across expiries $T_2 > T_1$.
+  - **Term-Structure Skew Decay Rule (with Event-Vol Exception):** Farther expiries are not permitted to have steeper skew than nearer liquid expiries (decaying roughly $\propto (T_{\text{near}}/T_{\text{far}})^{0.35}$) **unless** a catalyst sits in the farther window — automatically detected when ATM vol jumps $\ge +4\text{v}$ or forward ATM vol exceeds $1.25\times$ the nearer ATM vol. When damping is triggered, exact ATM variance $w(0)$ is preserved.
 
 #### Live Verification Benchmarks (`2026-12-15` RTH, 3 Expiries Each)
 - **`AAPL` (`2026-12-28`, `2027-01-22`, `2027-02-19`):**

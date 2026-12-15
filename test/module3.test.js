@@ -264,7 +264,7 @@ test('Wide-book biotech fallback (CYTK Jan pattern): $3.50-wide ~60% vol chain r
     { strike: 60.0, call: { bid: 0.4, ask: 3.0 }, put: { bid: 8.0, ask: 11.7 } }
   ];
 
-  // 1) Live PRICER skewModel.js must fit ~59-61% vol instead of failing to 30% default
+  // 1) Live PRICER skewModel.js must fit ~59-61% vol and NOT hallucinate +35v upside skew on 85C
   const skewFit = fitSkewFromChain({
     strikes: wideStrikes,
     spot,
@@ -276,15 +276,65 @@ test('Wide-book biotech fallback (CYTK Jan pattern): $3.50-wide ~60% vol chain r
     nowMs
   });
   assert.equal(skewFit.ok, true);
-  assert.ok(skewFit.params.atmVol > 0.52 && skewFit.params.atmVol < 0.68,
+  assert.ok(skewFit.params.atmVol > 0.54 && skewFit.params.atmVol < 0.65,
     `Expected skewModel ATM vol near ~60%, got ${(skewFit.params.atmVol * 100).toFixed(2)}%`);
+  assert.ok(skewFit.params.upSkew <= 0.015,
+    `Wide book must not hallucinate steep upside skew, got upSkew=${skewFit.params.upSkew}`);
 
-  // 2) Modules 1->2->3 must trigger wideBookMode and produce 100% inside-channel arbitrage-free ~60% surface
+  // 2) Modules 1->2->3 must trigger wideBookMode, produce 100% inside-channel arbitrage-free surface,
+  //    and keep 85C call theo <= $0.05 (not $0.31 from wide-quote midpoint bias)
   const { norm, fit } = runPipelineM123({ strikes: wideStrikes, spot, expiry, nowMs, rateCurve });
   assert.equal(norm.stats.wideBookMode, true);
   assert.equal(fit.ok, true);
   assert.equal(fit.arbitrage.ok, true);
   assert.equal(fit.metrics.insideChannelPct, 100);
-  assert.ok(fit.wings.atmVolPct > 54 && fit.wings.atmVolPct < 66,
-    `Expected Module 3 ATM vol near ~60%, got ${fit.wings.atmVolPct}%`);
+  assert.ok(fit.wings.atmVolPct > 52 && fit.wings.atmVolPct < 66,
+    `Expected Module 3 ATM vol near ~55-62%, got ${fit.wings.atmVolPct}%`);
+  const theo85C = priceAmericanOption({
+    spot,
+    strike: 85,
+    tEff,
+    tCal,
+    r: 0.042,
+    b: 0.042,
+    sigma: fit.evalAtStrike(85).sigma,
+    isCall: true
+  });
+  assert.ok(theo85C <= 0.05, `Expected Jan 85C theo <= $0.05, got $${theo85C.toFixed(3)}`);
+});
+
+test('Module 3: enforceTermStructureSkew damps steeper far-month skew without an event bump, and preserves skew when an ATM event bump is present', async () => {
+  const { enforceTermStructureSkew } = await import('../lib/baseVolSurface.js');
+
+  const makeMockFit = (expiry, tEff, rawParams) => {
+    const params = sanitizeRawSviParams(rawParams);
+    return {
+      ok: true,
+      expiry,
+      forward: 100,
+      tEff,
+      params,
+      wings: sviToJumpWings(params, tEff),
+      arbitrage: checkStaticArbitrage({ params, forward: 100, tEff, r: 0 })
+    };
+  };
+
+  // Case 1: Normal flat ATM term structure (~35% -> ~35%), but far month has artificially steeper skew -> MUST damp
+  const nearNormal = makeMockFit('2027-01-15', 30 / 252, { wMin: 0.013, b: 0.05, rho: -0.60, m: 0.01, s: 0.16 });
+  const farTooSteep = makeMockFit('2027-03-19', 90 / 252, { wMin: 0.036, b: 0.18, rho: -0.75, m: 0.02, s: 0.18 });
+  const resNoEvent = enforceTermStructureSkew([nearNormal, farTooSteep]);
+  assert.equal(resNoEvent.eventExpiries.length, 0);
+  assert.equal(resNoEvent.adjustments.length, 1);
+  const dampedFar = resNoEvent.surfaces[1];
+  assert.ok(Math.abs(dampedFar.wings.atmSkew) < Math.abs(farTooSteep.wings.atmSkew),
+    'Far expiry skew should be damped when no ATM event bump is present');
+  assert.ok(Math.abs(dampedFar.wings.atmVolPct - farTooSteep.wings.atmVolPct) < 0.05,
+    'Damping skew must preserve exact ATM vol');
+  assert.equal(dampedFar.arbitrage.ok, true);
+
+  // Case 2: Genuine catalyst in far month (+12 vol pts ATM bump) -> MUST preserve steeper skew & flag event
+  const farWithEvent = makeMockFit('2027-03-19', 90 / 252, { wMin: 0.072, b: 0.25, rho: -0.75, m: 0.02, s: 0.18 });
+  const resWithEvent = enforceTermStructureSkew([nearNormal, farWithEvent]);
+  assert.equal(resWithEvent.eventExpiries.length, 1);
+  assert.equal(resWithEvent.adjustments.length, 0);
 });
