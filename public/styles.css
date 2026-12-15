@@ -5317,7 +5317,7 @@ body.opt-resizing * {
 .pr-table tbody tr.pr-row.pr-exp-alt td {
   background-color: rgba(255, 255, 255, 0.014);
 }
-.pr-table tbody tr.pr-row:hover td:not(.pr-mid-cell) {
+.pr-table tbody tr.pr-row:hover td:not(.pr-mid-pos-outside):not(.pr-mid-neg-outside) {
   background-color: rgba(56, 189, 248, 0.08) !important;
 }
 .pr-table tbody tr.pr-row.pr-atm-after td {
@@ -5373,14 +5373,14 @@ body.opt-resizing * {
   font-size: 10.5px;
   min-width: 44px;
 }
-/* Inside or equal to BBO: steady light green / light red */
+/* Inside or equal to BBO: no background highlight, clean green / red font */
 .pr-table tbody tr.pr-row td.pr-mid-pos-inside {
-  background-color: rgba(134, 239, 172, 0.28);
-  color: #dcfce7;
+  background-color: transparent;
+  color: #4ade80;
 }
 .pr-table tbody tr.pr-row td.pr-mid-neg-inside {
-  background-color: rgba(252, 165, 165, 0.28);
-  color: #fee2e2;
+  background-color: transparent;
+  color: #f87171;
 }
 /* Outside BBO: dark green / dark red with slow flashing */
 @keyframes pr-mid-flash-green {
@@ -5414,7 +5414,7 @@ body.opt-resizing * {
   animation: pr-mid-flash-red 1.8s ease-in-out infinite;
 }
 .pr-table tbody tr.pr-row td.pr-mid-flat {
-  background-color: rgba(148, 163, 184, 0.08);
+  background-color: transparent;
   color: #94a3b8;
 }
 .pr-mid-na {
