@@ -2,7 +2,7 @@
 
 > **Status:** Living Working Paper · Branch: `feature/realtime-theo-engine`
 > **Last Updated:** 2026-12-15
-> **Current Milestone:** Modules 1–4 implemented & verified (**66/66 tests passing**). Modules 5–6 queued next.
+> **Current Milestone:** Modules 1–5 implemented & verified (**70/70 tests passing**). Module 6 queued next.
 
 ---
 
@@ -56,7 +56,7 @@ This document serves as the canonical architecture and interface reference for t
                               │  Base Market Surface (Stable, Continuous)
                               ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ MODULE 5: Trade-Scoring & Auto-Fade Overlay           [QUEUED NEXT]     │
+│ MODULE 5: Trade-Scoring & Auto-Fade Overlay  (lib/tradeFadeOverlay.js)  │
 │  • Additive decaying overlay in vol points (separate from Base Surface) │
 │  • Toxicity weights + min vega notional + 5s rolling print accumulator  │
 │  • Delta-mapped ATM vs skew/wing shift + exponential decay exp(-dt/tau) │
@@ -64,7 +64,7 @@ This document serves as the canonical architecture and interface reference for t
                               │  Base Surface + Flow Overlay + Inventory
                               ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ MODULE 6: Theo Output Stack & Markout Backtester      [PLANNED]         │
+│ MODULE 6: Theo Output Stack & Markout Backtester       [QUEUED NEXT]    │
 │  • 4 numbers/contract: Market Theo, Flow-Adj Theo, Reservation, ExecCost│
 │  • Historical tick-replay hedged markouts at 1s, 5s, 30s, 2m            │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -80,8 +80,8 @@ This document serves as the canonical architecture and interface reference for t
 | **Module 2** | Implied Forward ($F_T$) & American Exercise Engine | **Built & Live-Verified** | `lib/impliedForward.js`, `lib/pricing.js`, `test/modules12.test.js`, `scripts/verify_modules_1_2.mjs` |
 | **Module 3** | Base Volatility Surface Fitter | **Built & Live-Verified** | `lib/baseVolSurface.js`, `test/module3.test.js`, `scripts/verify_module_3.mjs` |
 | **Module 4** | Adaptive Smoothing & Spot-Vol Backbone | **Built & Verified** | `lib/adaptiveSurface.js`, `test/module4.test.js` |
-| **Module 5** | Trade-Scoring & Auto-Fade Overlay | **Next Up** | TBD |
-| **Module 6** | Theo Output Stack & Markout Backtester | Planned | TBD |
+| **Module 5** | Trade-Scoring & Auto-Fade Overlay | **Built & Verified** | `lib/tradeFadeOverlay.js`, `test/module5.test.js` |
+| **Module 6** | Theo Output Stack & Markout Backtester | **Next Up** | TBD |
 
 ---
 
@@ -225,21 +225,24 @@ To plug in a new market data vendor (e.g., Databento, dxFeed, Polygon OPRA, Thet
 
 ---
 
-### Module 5 — Trade-Scoring & Auto-Fade Overlay *(Queued Next)*
+### Module 5 — Trade-Scoring & Auto-Fade Overlay (`lib/tradeFadeOverlay.js`)
 
-- **Strictly Separate Overlay:** Stored as an additive vol-point perturbation $\Delta \sigma_{\text{flow}}(k, t)$ layered *on top* of Module 4's Base Surface — never fed back into the Base Surface EMA.
-- **Trade Scoring Pipeline:**
-  1. Consumes `classifyOpraTrade` from Module 1 (drops `MLCT`, `FLOOR_CROSS`, `LATE_OR_NONSTANDARD`, `CANCELLED`).
-  2. Computes residual in **vol points**: $r_{\text{vol}} = \sigma_{\text{trade}} - \sigma_{\text{base}}(K)$.
-  3. Applies aggressor direction & toxicity weight (`LIT_SWEEP` > `LIT_SINGLE` > `SINGLE_AUCTION`).
-  4. Enforces minimum **dollar-vega notional** threshold, backed by a **5-second rolling accumulator** per `(symbol, expiry, delta-bucket)` to catch fragmented/swept child orders.
-- **Delta Mapping & Decay:**
-  - Maps faded vol shift to ATM level vs. Put/Call Skew & Wing via trade $|\Delta|$.
-  - Applies continuous exponential decay $e^{-\Delta t / \tau}$ (configurable half-life $\tau$ per bucket) so unconfirmed prints smoothly mean-revert back to the Base Surface.
+**Status:** Built & verified (`test/module5.test.js`).
+
+- **Strictly Separate Additive Overlay (`TradeFadeOverlay`):**
+  - Stores three decaying vol-point channels `{ atmShiftVol, putWingShiftVol, callWingShiftVol }` completely separate from Module 4's Base Surface — evaluated smoothly via $\Delta \sigma_{\text{flow}}(k, t) = \text{atm}(t) + \text{putWing}(t)\tanh(\max(0,-k)/\kappa) + \text{callWing}(t)\tanh(\max(0,k)/\kappa)$ with **exact zero opposite-wing bleed**.
+- **Trade Scoring Pipeline (`scoreOptionTrade`):**
+  1. Consumes Module 1's `classifyOpraTrade` (rejects `MLCT`, `FLOOR_CROSS`, `LATE_OR_NONSTANDARD`, `CANCELLED`).
+  2. Strips American EEP via Module 2's `computeAmericanEep` and inverts European Black-76 trade IV to compute residual in **vol points**: $r_{\text{vol}} = \sigma_{\text{trade}} - \sigma_{\text{base}}(K)$ (clamped to ±25v).
+  3. Applies aggressor direction & OPRA toxicity weight (`LIT_SWEEP` > `LIT_SINGLE` > `SINGLE_AUCTION`), damping toxicity by `0.5x` if aggressor side contradicts residual sign without flipping the true residual sign.
+  4. Enforces **minimum dollar-vega notional** (`minVegaNotional = $250` default), backed by a **5-second rolling cluster accumulator** per delta bucket (`ATM`, `PUT_WING`, `CALL_WING`) so isolated small retail lots are ignored while clustered child sweeps trigger cleanly without double-counting.
+- **Delta Mapping & Exponential Decay (`computeDeltaMappingWeights` + `decay`):**
+  - Maps faded shift between ATM vol and Put/Call Wing via Gaussian bell centered at $|\Delta| = 0.50$ (`50Δ` → 100% ATM, `15Δ` → >80% Wing / 0% opposite wing).
+  - Applies continuous exponential decay $e^{-\Delta t / \tau}$ (`tauAtmSec = 45s`, `tauWingSec = 75s`) until pruning cleanly back to `0`.
 
 ---
 
-### Module 6 — Theo Output Stack & Markout Backtester *(Planned)*
+### Module 6 — Theo Output Stack & Markout Backtester *(Queued Next)*
 
 - **Four Distinct Outputs per Contract:**
   1. **Market Theo:** Priced from Module 4 Base Surface + Module 2 Forward/American exercise (pure fair value from lit quotes).
