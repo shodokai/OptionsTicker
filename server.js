@@ -1941,6 +1941,9 @@ const server = http.createServer(async (req, res) => {
         const snapshot = (uwClient.getStatus().hasApiKey && globalFeed.mode !== 'sim')
           ? await uwClient.getStockSnapshot(sym, { forceRefresh })
           : simulator.getStockSnapshot(sym);
+        if (snapshot && Number.isFinite(Number(snapshot.iv30)) && Number(snapshot.iv30) > 0) {
+          theoEngine.setVolAnchor(sym, Number(snapshot.iv30));
+        }
         if (snapshot && Number.isFinite(snapshot.last)) {
           const nowMs = Date.now();
           st.livePrices[sym] = snapshot.last;
