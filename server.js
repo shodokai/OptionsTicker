@@ -428,6 +428,11 @@ function getWatchlistSymbols(st) {
   return Array.from(st.watchlistSymbolSet || []);
 }
 
+function getOppScopeSymbols(st) {
+  if (!st) return [];
+  return Array.from(st.relevantSymbolSet || []);
+}
+
 function isWatchlistSymbol(st, sym) {
   return Boolean(st && sym) && (st.watchlistSymbolSet ? st.watchlistSymbolSet.has(sym) : st.relevantSymbolSet.has(sym));
 }
@@ -2248,9 +2253,10 @@ const server = http.createServer(async (req, res) => {
       const maxAgeSec = Math.max(10, Math.min(600, Number(url.searchParams.get('maxAgeSec')) || 90));
       const maxSpotDriftPct = Math.max(0.05, Math.min(10, Number(url.searchParams.get('maxSpotDriftPct')) || 0.75));
       const symbolsParam = String(url.searchParams.get('symbols') || '').trim();
+      const scopeSyms = getOppScopeSymbols(st);
       const filterSyms = symbolsParam
         ? symbolsParam.split(',').map(s => sanitizeSymbol(s)).filter(Boolean)
-        : null;
+        : scopeSyms;
       const snap = opportunityBook.getSnapshot({
         symbols: filterSyms,
         excludeSymbols: oppScannerState.excludedSymbols,
@@ -2287,8 +2293,9 @@ const server = http.createServer(async (req, res) => {
             }
           }
         }
-        // Immediately sync active scan queue with exclusions
-        const eligible = orderSymbolsForTheoScan(getWatchlistSymbols(st));
+        // Immediately sync active scan queue with exclusions & active watchlist
+        const scopeSyms = getOppScopeSymbols(st);
+        const eligible = orderSymbolsForTheoScan(scopeSyms);
         oppScannerState.symbols = eligible;
         oppScannerState.totalSymbols = eligible.length;
         if (oppScannerState.scannedCount > eligible.length) {
@@ -2298,6 +2305,7 @@ const server = http.createServer(async (req, res) => {
           ensureAutoOpportunityScan(st, { delayMs: 400 });
         }
         const snap = opportunityBook.getSnapshot({
+          symbols: scopeSyms,
           excludeSymbols: oppScannerState.excludedSymbols,
           livePrices: st.livePrices,
           maxAgeSec: 90,
@@ -2338,6 +2346,7 @@ const server = http.createServer(async (req, res) => {
           if (s) opportunityBook.setLeans(s, body.leans || {});
         }
         const snap = opportunityBook.getSnapshot({
+          symbols: getOppScopeSymbols(st),
           excludeSymbols: oppScannerState.excludedSymbols,
           livePrices: st.livePrices,
           maxAgeSec: 90,
@@ -2359,6 +2368,8 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await readJsonBody(req);
         const action = String(body?.action || 'once').trim().toLowerCase();
+        const scopeSyms = getOppScopeSymbols(st);
+        const scopeSet = new Set(scopeSyms);
 
         if (action === 'stop') {
           stopOpportunityScan(st);
@@ -2373,6 +2384,7 @@ const server = http.createServer(async (req, res) => {
           }
           await scanSingleChainForOpportunities(sym, expiry, st, { priority: 'high', forceRefresh: true, isReverify: true });
           const snap = opportunityBook.getSnapshot({
+            symbols: scopeSyms,
             excludeSymbols: oppScannerState.excludedSymbols,
             livePrices: st.livePrices,
             nowMs: Date.now()
@@ -2398,6 +2410,7 @@ const server = http.createServer(async (req, res) => {
             await scanSingleChainForOpportunities(sym, exp, st, { priority: 'high', forceRefresh: true, isReverify: true });
           }
           const snap = opportunityBook.getSnapshot({
+            symbols: scopeSyms,
             excludeSymbols: oppScannerState.excludedSymbols,
             livePrices: st.livePrices,
             nowMs: Date.now()
@@ -2416,7 +2429,7 @@ const server = http.createServer(async (req, res) => {
             includeCabinet,
             excludeSymbols: oppScannerState.excludedSymbols,
             nowMs: Date.now()
-          }).slice(0, 12);
+          }).filter(item => scopeSet.has(item.symbol)).slice(0, 12);
           void (async () => {
             for (const item of due) {
               if (oppScannerState.excludedSymbols.has(item.symbol)) continue;
@@ -2440,9 +2453,9 @@ const server = http.createServer(async (req, res) => {
 
         const rawSyms = Array.isArray(body?.symbols) && body.symbols.length > 0
           ? body.symbols
-          : (Array.isArray(st.symbols) ? st.symbols : []);
+          : scopeSyms;
         const symbols = Array.from(new Set(rawSyms.map(s => sanitizeSymbol(s)).filter(Boolean)))
-          .filter(s => !oppScannerState.excludedSymbols.has(s))
+          .filter(s => scopeSet.has(s) && !oppScannerState.excludedSymbols.has(s))
           .slice(0, 80);
         if (symbols.length === 0) {
           return sendJson(res, 400, { error: 'No active (non-excluded) watchlist symbols available to scan' });
@@ -2670,7 +2683,7 @@ const server = http.createServer(async (req, res) => {
       const prevWatchlistId = st.config.activeWatchlistId;
       const prevFocused = st.config.focusedSymbol;
       const prevScope = st.config.scope;
-      const prevSymbols = (st.config.portfolio || []).map(p => p.symbol).join(',');
+      const prevSymbols = (st.config.portfolio || []).map(p => `${p.symbol}:${p.enabled !== false ? 1 : 0}`).join(',');
 
       if (body.defaultVolume !== undefined) {
         next.defaultVolume = Math.max(0, Math.floor(Number(body.defaultVolume) || 0));
@@ -2748,7 +2761,7 @@ const server = http.createServer(async (req, res) => {
           flushBatches();
         }
       } else {
-        const currentSymbols = (st.config.portfolio || []).map(p => p.symbol).join(',');
+        const currentSymbols = (st.config.portfolio || []).map(p => `${p.symbol}:${p.enabled !== false ? 1 : 0}`).join(',');
         const symbolsChanged = st.config.activeWatchlistId !== prevWatchlistId ||
           st.config.focusedSymbol !== prevFocused ||
           st.config.scope !== prevScope ||
@@ -2756,7 +2769,12 @@ const server = http.createServer(async (req, res) => {
         ensureDayBackfill(st, { force: symbolsChanged }).catch(() => {});
         hydrateWatchlistQuotes(st, { force: false }).catch(() => {});
         if (symbolsChanged) {
-          ensureAutoOpportunityScan(st, { delayMs: 800 });
+          const ordered = orderSymbolsForTheoScan(getOppScopeSymbols(st));
+          oppScannerState.symbols = ordered;
+          oppScannerState.totalSymbols = ordered.length;
+          oppScannerState.scannedCount = Math.min(oppScannerState.scannedCount, ordered.length);
+          broadcastOpportunitiesSnapshot(st);
+          ensureAutoOpportunityScan(st, { delayMs: 500 });
         }
       }
 
@@ -3069,6 +3087,7 @@ function reEvaluateCachedOpportunitiesForSymbol(sym, st) {
 function broadcastOpportunitiesSnapshot(st) {
   if (!wss || wss.clients.size === 0) return;
   const snap = opportunityBook.getSnapshot({
+    symbols: st ? getOppScopeSymbols(st) : null,
     excludeSymbols: oppScannerState.excludedSymbols,
     livePrices: st?.livePrices || {},
     maxAgeSec: 90,
@@ -3194,7 +3213,7 @@ function startOpportunityScan(st, { symbols = [], maxExpiries = 2, autoLoop = fa
 
 function ensureAutoOpportunityScan(st, { delayMs = 0 } = {}) {
   if (!st || oppScannerState.userPaused || globalFeed.feedPaused) return;
-  const watchlistSyms = getWatchlistSymbols(st);
+  const watchlistSyms = getOppScopeSymbols(st);
   if (!Array.isArray(watchlistSyms) || watchlistSyms.length === 0) return;
 
   // If already auto-looping, seamlessly sync symbol list without interrupting current ticker
@@ -3215,7 +3234,7 @@ function ensureAutoOpportunityScan(st, { delayMs = 0 } = {}) {
     oppScannerState.autoStartTimer = null;
     if (oppScannerState.userPaused || oppScannerState.running || globalFeed.feedPaused) return;
     if (!hasActiveClient()) return;
-    const syms = orderSymbolsForTheoScan(getWatchlistSymbols(st));
+    const syms = orderSymbolsForTheoScan(getOppScopeSymbols(st));
     if (!Array.isArray(syms) || syms.length === 0) return;
     startOpportunityScan(st, {
       symbols: syms,
@@ -3341,7 +3360,7 @@ async function runOpportunityScanLoop(st, token) {
     }
     oppScannerState.scannedCount = 0;
     // Re-order next pass from active watchlist minus exclusions so newly re-enabled names enter immediately
-    oppScannerState.symbols = orderSymbolsForTheoScan(getWatchlistSymbols(st));
+    oppScannerState.symbols = orderSymbolsForTheoScan(getOppScopeSymbols(st));
     oppScannerState.totalSymbols = oppScannerState.symbols.length;
     broadcastOpportunitiesSnapshot(st);
     await sleep(useLive ? 2000 : 800);
@@ -3376,6 +3395,7 @@ wss.on('connection', async (ws, req, user) => {
     }));
     // Immediately push current resting opportunities snapshot to this browser tab
     const oppSnap = opportunityBook.getSnapshot({
+      symbols: getOppScopeSymbols(st),
       excludeSymbols: oppScannerState.excludedSymbols,
       livePrices: st.livePrices,
       maxAgeSec: 90,

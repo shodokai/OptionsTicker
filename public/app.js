@@ -4614,6 +4614,7 @@
     renderTableHeader();
     renderDock();
     renderTapeFull();
+    onOppWatchlistChanged();
   }
 
   function switchToSymbolScope(symInput = null, focusBox = false) {
@@ -4628,6 +4629,7 @@
     renderToolbar();
     renderDock();
     renderTapeFull();
+    onOppWatchlistChanged();
     if (focusBox) {
       setTimeout(() => {
         els.symbolFocusInput.focus();
@@ -5027,6 +5029,7 @@
           renderDock();
           renderTapeFull(true);
           updateDockBellState();
+          onOppWatchlistChanged({ skipFetch: true });
           if (activeView === 'news' && newsScope === 'portfolio') {
             loadNewsFeed(false);
           }
@@ -5240,6 +5243,7 @@
     renderTableHeader();
     renderDock();
     renderTapeFull();
+    onOppWatchlistChanged();
     showToast(`Displaying watchlist: ${getWatchlistDisplayName(targetWl)}`);
   });
 
@@ -11714,24 +11718,38 @@
 
   function getAllWatchlistSymbolsForOpp() {
     const set = new Set();
+    if (serverConfig?.scope === 'symbol') {
+      const focused = sanitizeSymbol(serverConfig?.focusedSymbol);
+      if (focused) set.add(focused);
+      return Array.from(set);
+    }
     const port = Array.isArray(serverConfig?.portfolio) ? serverConfig.portfolio : [];
     for (const p of port) {
+      if (p?.enabled === false) continue;
       const s = sanitizeSymbol(p?.symbol);
       if (s) set.add(s);
     }
-    for (const it of oppRawItems) {
-      const s = sanitizeSymbol(it?.symbol);
-      if (s) set.add(s);
-    }
-    for (const s of oppExcludedSymbols) {
-      if (s) set.add(s);
-    }
-    if (set.size === 0 && prSymbol) set.add(prSymbol);
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }
 
   function getActiveWatchlistSymbolsForOpp() {
     return getAllWatchlistSymbolsForOpp().filter(s => !oppExcludedSymbols.has(s));
+  }
+
+  function onOppWatchlistChanged({ skipFetch = false } = {}) {
+    const scopeSet = new Set(getAllWatchlistSymbolsForOpp());
+    if (oppSoloSymbol && !scopeSet.has(oppSoloSymbol)) {
+      oppSoloSymbol = null;
+    }
+    updateOppTabBadge();
+    if (activeView === 'opportunities') {
+      renderOpportunitiesView();
+    } else {
+      renderOppSymbolControls();
+    }
+    if (!skipFetch && !oppUiPaused) {
+      void fetchOpportunitiesSnapshot();
+    }
   }
 
   async function syncOppExclusionsToServer() {
@@ -11896,6 +11914,9 @@
     const totalCount = allSyms.length;
     const mutedSyms = allSyms.filter(s => oppExcludedSymbols.has(s));
     const activeCount = totalCount - mutedSyms.length;
+    const wlLabel = serverConfig?.scope === 'symbol'
+      ? `Symbol`
+      : (getWatchlistDisplayName(getActiveWatchlist()) || 'Watchlist');
 
     if (els.oppSymTriggerLabel && els.btnOppSymPicker) {
       els.btnOppSymPicker.classList.toggle('is-solo', Boolean(oppSoloSymbol));
@@ -11903,9 +11924,9 @@
       if (oppSoloSymbol) {
         els.oppSymTriggerLabel.textContent = `Solo: ${oppSoloSymbol}`;
       } else if (mutedSyms.length > 0) {
-        els.oppSymTriggerLabel.textContent = `Symbols: ${activeCount}/${totalCount} (${mutedSyms.length} off)`;
+        els.oppSymTriggerLabel.textContent = `${wlLabel}: ${activeCount}/${totalCount} (${mutedSyms.length} off)`;
       } else {
-        els.oppSymTriggerLabel.textContent = `Symbols: All (${totalCount})`;
+        els.oppSymTriggerLabel.textContent = `${wlLabel}: All (${totalCount})`;
       }
     }
 
@@ -12020,7 +12041,8 @@
   }
 
   function getFilteredOppItems() {
-    const liveItems = enrichOppItemsLive(oppRawItems);
+    const scopeSet = new Set(getAllWatchlistSymbolsForOpp());
+    const liveItems = enrichOppItemsLive(oppRawItems).filter(it => scopeSet.has(it.symbol));
     const filtered = liveItems.filter(it => {
       if (oppSoloSymbol) {
         if (it.symbol !== oppSoloSymbol) return false;
