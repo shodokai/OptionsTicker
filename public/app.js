@@ -10487,15 +10487,16 @@
   }
 
   function renderPrMidCell(sideData, adjTh) {
-    const bid = Number(sideData?.bid);
+    const rawBid = Number(sideData?.bid);
+    const bid = Number.isFinite(rawBid) && rawBid > 0 ? rawBid : 0;
     const ask = Number(sideData?.ask);
-    if (!Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= bid || !Number.isFinite(adjTh)) {
+    if (!Number.isFinite(ask) || ask <= 0 || ask <= bid || !Number.isFinite(adjTh)) {
       return '<td class="pr-mid-cell pr-mid-na">na</td>';
     }
     const mid = 0.5 * (bid + ask);
     const diffMid = roundCent(adjTh - mid);
     const edgeAboveAsk = roundCent(adjTh - ask); // > 0 when Theo > Ask (buy edge)
-    const edgeBelowBid = roundCent(bid - adjTh); // > 0 when Theo < Bid (sell edge)
+    const edgeBelowBid = bid > 0 ? roundCent(bid - adjTh) : 0; // > 0 when Theo < Bid (sell edge)
     const execCost = Number.isFinite(Number(sideData?.execCost)) ? Number(sideData.execCost) : 0;
     const hedgeNote = execCost > 0 ? `\nHedge Exec Cost: $${execCost.toFixed(3)}/sh` : '';
 
@@ -10506,7 +10507,7 @@
       const netTxt = execCost > 0 ? ` · Net after Hedge: ${net >= 0 ? '+' : ''}${net.toFixed(2)}` : '';
       return `<td class="pr-mid-cell pr-mid-pos-outside" title="EDGE TO BUY: AdjTh (${adjTh.toFixed(2)}) − Ask (${ask.toFixed(2)}) = ${txt}${netTxt} · vs Mid: ${diffMid >= 0 ? '+' : ''}${diffMid.toFixed(2)}${hedgeNote}">${txt}</td>`;
     }
-    if (edgeBelowBid >= 0.01 - 1e-6) {
+    if (bid > 0 && edgeBelowBid >= 0.01 - 1e-6) {
       const txt = `-${edgeBelowBid.toFixed(2)}`;
       const net = roundCent(edgeBelowBid - execCost);
       const netTxt = execCost > 0 ? ` · Net after Hedge: ${net >= 0 ? '+' : ''}${net.toFixed(2)}` : '';
