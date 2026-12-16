@@ -963,10 +963,10 @@
     tabFundamentals: $('tab-fundamentals'),
 
     oppMain: $('opportunities-main'),
+    btnOppPause: $('btn-opp-pause'),
     btnOppScanOnce: $('btn-opp-scan-once'),
     btnOppAutoLoop: $('btn-opp-auto-loop'),
     btnOppReverifyStale: $('btn-opp-reverify-stale'),
-    btnOppStop: $('btn-opp-stop'),
     oppMaxExp: $('opp-max-exp'),
     oppScanStatus: $('opp-scan-status'),
     oppSymPicker: $('opp-sym-picker'),
@@ -11667,6 +11667,9 @@
   // OPPORTUNITIES TAB — Watchlist Resting Market Edge Scanner
   // ============================================================================
   let oppRawItems = [];
+  let oppUiPaused = false;
+  let oppWasAutoLoopBeforePause = false;
+  let oppBufferedPayload = null;
   let oppScannerState = {
     running: false,
     autoLoop: false,
@@ -11925,13 +11928,20 @@
     }
   }
 
-  function applyOpportunitiesPayload(payload) {
+  function applyOpportunitiesPayload(payload, { force = false } = {}) {
     if (!payload || typeof payload !== 'object') return;
-    if (Array.isArray(payload.items)) {
-      oppRawItems = payload.items;
-    }
     if (payload.scanner && typeof payload.scanner === 'object') {
       oppScannerState = { ...oppScannerState, ...payload.scanner };
+    }
+    if (oppUiPaused && !force) {
+      if (Array.isArray(payload.items)) {
+        oppBufferedPayload = payload;
+      }
+      renderOpportunitiesStatusBar();
+      return;
+    }
+    if (Array.isArray(payload.items)) {
+      oppRawItems = payload.items;
     }
     updateOppTabBadge();
     if (activeView === 'opportunities') {
@@ -12057,13 +12067,16 @@
     const nSyms = sc.totalSymbols || getActiveWatchlistSymbolsForOpp().length;
     const hydTxt = Number.isFinite(Number(sc.hydratedCount)) ? ` · Theo ${sc.hydratedCount}/${nSyms} live` : '';
     if (els.oppScanStatus) {
-      els.oppScanStatus.classList.toggle('scanning', Boolean(sc.running));
-      if (sc.running) {
+      els.oppScanStatus.classList.toggle('scanning', !oppUiPaused && Boolean(sc.running));
+      els.oppScanStatus.classList.toggle('paused', oppUiPaused);
+      if (oppUiPaused) {
+        els.oppScanStatus.textContent = `⏸ Paused${hydTxt} — table frozen & scanner stopped`;
+      } else if (sc.running) {
         const modeTxt = sc.autoLoop ? 'Auto-Loop' : 'Scanning';
         const curTxt = sc.currentSymbol ? ` · ${sc.currentSymbol}` : '';
         els.oppScanStatus.textContent = `${modeTxt} ${sc.scannedCount}/${nSyms}${curTxt}${hydTxt}`;
       } else if (sc.userPaused) {
-        els.oppScanStatus.textContent = `Paused${hydTxt} — click Auto-Loop or Scan Watchlist to resume`;
+        els.oppScanStatus.textContent = `Stopped${hydTxt} — click Auto-Loop or Scan Watchlist to resume`;
       } else if (sc.lastCycleAt) {
         const ago = Math.max(0, Math.round((Date.now() - sc.lastCycleAt) / 1000));
         els.oppScanStatus.textContent = `Last full sweep ${ago}s ago${hydTxt}${sc.lastError ? ` · ${sc.lastError}` : ''}`;
@@ -12071,12 +12084,16 @@
         els.oppScanStatus.textContent = `Starting background Theo Engine (${nSyms} names)...`;
       }
     }
+    if (els.btnOppPause) {
+      els.btnOppPause.classList.toggle('is-paused', oppUiPaused);
+      els.btnOppPause.textContent = oppUiPaused ? '▶ Resume' : '⏸ Pause / Stop';
+      els.btnOppPause.title = oppUiPaused
+        ? 'Resume live Opportunities table updates and background scanner'
+        : 'Pause Opportunities table updates and stop background watchlist scan';
+    }
     if (els.btnOppAutoLoop) {
       els.btnOppAutoLoop.textContent = sc.autoLoop && sc.running ? 'Auto-Loop: ON' : 'Auto-Loop: OFF';
       els.btnOppAutoLoop.classList.toggle('btn-xs-blue', Boolean(sc.autoLoop && sc.running));
-    }
-    if (els.btnOppStop) {
-      els.btnOppStop.classList.toggle('hidden', !sc.running);
     }
   }
 
@@ -12198,8 +12215,12 @@
     }
   }
 
-  async function triggerOpportunityScan(action) {
+  async function triggerOpportunityScan(action, { keepPaused = false, silent = false } = {}) {
     try {
+      if (action !== 'stop' && !keepPaused && oppUiPaused) {
+        oppUiPaused = false;
+        oppBufferedPayload = null;
+      }
       const symbols = getActiveWatchlistSymbolsForOpp();
       const maxExpiries = Math.max(1, Math.min(3, Number(els.oppMaxExp?.value) || 2));
       const data = await fetchJsonSafe('/api/opportunities/scan', {
@@ -12207,15 +12228,45 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, symbols, maxExpiries, includeCabinet: !oppFilters.hideCabinet })
       });
-      applyOpportunitiesPayload(data);
-      if (action === 'stop') showToast('Stopped watchlist opportunity scan');
-      else if (action === 'reverify-stale') {
-        const q = Number(data?.queuedCount || 0);
-        showToast(q > 0 ? `Double-checking ${q} stale series...` : 'No stale opportunity series need double-checking');
-      } else if (action === 'start') showToast(`Auto-looping ${symbols.length} active watchlist symbols (Front ${maxExpiries} Exps)`);
-      else showToast(`Scanning ${symbols.length} active watchlist symbols (Front ${maxExpiries} Exps)...`);
+      applyOpportunitiesPayload(data, { force: !keepPaused });
+      if (!silent) {
+        if (action === 'stop') showToast('Stopped watchlist opportunity scan');
+        else if (action === 'reverify-stale') {
+          const q = Number(data?.queuedCount || 0);
+          showToast(q > 0 ? `Double-checking ${q} stale series...` : 'No stale opportunity series need double-checking');
+        } else if (action === 'start') showToast(`Auto-looping ${symbols.length} active watchlist symbols (Front ${maxExpiries} Exps)`);
+        else showToast(`Scanning ${symbols.length} active watchlist symbols (Front ${maxExpiries} Exps)...`);
+      }
     } catch (err) {
-      showToast(err.message || 'Opportunity scan failed');
+      if (!silent) showToast(err.message || 'Opportunity scan failed');
+    }
+  }
+
+  async function toggleOpportunitiesPause() {
+    if (!oppUiPaused) {
+      oppWasAutoLoopBeforePause = Boolean(oppScannerState.autoLoop && oppScannerState.running);
+      oppUiPaused = true;
+      renderOpportunitiesStatusBar();
+      if (oppScannerState.running) {
+        await triggerOpportunityScan('stop', { keepPaused: true, silent: true });
+      }
+      showToast('Opportunities paused & scanner stopped');
+    } else {
+      oppUiPaused = false;
+      if (oppBufferedPayload) {
+        const buf = oppBufferedPayload;
+        oppBufferedPayload = null;
+        applyOpportunitiesPayload(buf, { force: true });
+      } else {
+        renderOpportunitiesView();
+      }
+      if (oppWasAutoLoopBeforePause) {
+        oppWasAutoLoopBeforePause = false;
+        await triggerOpportunityScan('start');
+      } else {
+        void fetchOpportunitiesSnapshot();
+        showToast('Opportunities resumed');
+      }
     }
   }
 
@@ -12227,7 +12278,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'verify', symbol: sym, expiry: exp })
       });
-      applyOpportunitiesPayload(data);
+      applyOpportunitiesPayload(data, { force: true });
     } catch (err) {
       showToast(err.message || `Verify failed for ${sym}`);
     }
@@ -12249,6 +12300,7 @@
     }
   }
 
+  if (els.btnOppPause) els.btnOppPause.addEventListener('click', () => { void toggleOpportunitiesPause(); });
   if (els.btnOppScanOnce) els.btnOppScanOnce.addEventListener('click', () => triggerOpportunityScan('once'));
   if (els.btnOppAutoLoop) {
     els.btnOppAutoLoop.addEventListener('click', () => {
@@ -12256,7 +12308,6 @@
     });
   }
   if (els.btnOppReverifyStale) els.btnOppReverifyStale.addEventListener('click', () => triggerOpportunityScan('reverify-stale'));
-  if (els.btnOppStop) els.btnOppStop.addEventListener('click', () => triggerOpportunityScan('stop'));
 
   if (els.btnOppSymPicker) {
     els.btnOppSymPicker.addEventListener('click', (e) => {
@@ -12405,6 +12456,7 @@
   // every 4s while OPPORTUNITIES is open (or 8s in background if WS dropped) so updates never stall
   let oppPollTick = 0;
   setInterval(() => {
+    if (oppUiPaused) return;
     oppPollTick += 1;
     if (activeView === 'opportunities') {
       if (oppRawItems.length > 0) renderOpportunitiesView();

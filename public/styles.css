@@ -5873,6 +5873,26 @@ body.opt-resizing * {
   border-color: rgba(56, 189, 248, 0.65);
   background: rgba(14, 116, 144, 0.34);
 }
+.opp-status-pill.paused {
+  color: #fde68a;
+  border-color: rgba(255, 179, 0, 0.65);
+  background: rgba(255, 179, 0, 0.16);
+}
+.btn-opp-pause {
+  font-weight: 700;
+  transition: all 120ms ease;
+}
+.btn-opp-pause.is-paused {
+  background: rgba(255, 179, 0, 0.2);
+  border-color: var(--amber);
+  color: var(--amber);
+  box-shadow: 0 0 7px rgba(255, 179, 0, 0.35);
+}
+.btn-opp-pause.is-paused:hover {
+  background: rgba(255, 179, 0, 0.32);
+  border-color: #ffd043;
+  color: #fff;
+}
 .opp-feed-badge {
   font-size: 10px;
   font-weight: 700;
