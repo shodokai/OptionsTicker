@@ -81,13 +81,14 @@ test('UnusualWhalesClient.getStockSnapshot aggregates quote, IV30/60/90, HV10/20
     if (path.endsWith('/ohlc/1d')) {
       return { data: ohlcBars };
     }
+    const futureDivDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
     if (path.endsWith('/dividends')) {
       return {
         data: {
           ticker: 'FRO',
           dividends: [
             { ex_date: '2026-09-18', amount: 3.41 },
-            { ex_date: '2026-12-09', amount: 2.38 }
+            { ex_date: futureDivDate, amount: 2.38 }
           ]
         }
       };
@@ -95,6 +96,7 @@ test('UnusualWhalesClient.getStockSnapshot aggregates quote, IV30/60/90, HV10/20
     return null;
   };
 
+  const expectedFutureDivDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
   const snap = await client.getStockSnapshot('fro');
   assert.equal(snap.symbol, 'FRO');
   assert.equal(snap.fullName, 'Frontline Plc');
@@ -118,7 +120,7 @@ test('UnusualWhalesClient.getStockSnapshot aggregates quote, IV30/60/90, HV10/20
   assert.equal(snap.earningsDate, '2027-02-26');
   assert.equal(snap.earningsTime, 'BMO');
   assert.equal(snap.earningsConfirmed, false);
-  assert.equal(snap.dividendDate, '2026-12-09');
+  assert.equal(snap.dividendDate, expectedFutureDivDate);
   assert.equal(snap.dividendAmount, 2.38);
   assert.equal(snap.dividendUpcoming, true);
 
@@ -378,6 +380,44 @@ test('UnusualWhalesClient.getQuickLastQuote resolves extended/last trade price &
   assert.equal(emitted[0].prevClose, 139);
 
   client.destroy();
+});
+
+test('UnusualWhalesClient.getFundamentals uses UW /info company profile strictly without external Wikipedia lookups', async () => {
+  const client = new UnusualWhalesClient();
+  client.apiKey = 'test-key-uuid';
+  client.getStockSnapshot = async () => ({ symbol: 'BFLY', fullName: 'Butterfly Network, Inc.', last: 3.25 });
+  client.fetchUwJsonSafe = async (endpoint) => {
+    if (endpoint === '/api/stock/BFLY/info') {
+      return {
+        data: {
+          full_name: 'Butterfly Network, Inc.',
+          sector: 'HEALTHCARE',
+          industry_type: 'Medical Devices',
+          short_description: 'Butterfly Network, Inc. develops handheld ultrasound imaging devices...',
+          website: 'https://www.butterflynetwork.com',
+          has_dividend: false
+        }
+      };
+    }
+    return null;
+  };
+
+  const origFetch = globalThis.fetch;
+  let externalFetchCalled = false;
+  globalThis.fetch = async () => {
+    externalFetchCalled = true;
+    throw new Error('Unexpected external fetch');
+  };
+  try {
+    const fund = await client.getFundamentals('bfly', { forceRefresh: true });
+    assert.equal(externalFetchCalled, false);
+    assert.equal(fund.profile.fullName, 'Butterfly Network, Inc.');
+    assert.equal(fund.profile.description, 'Butterfly Network, Inc. develops handheld ultrasound imaging devices...');
+    assert.equal(fund.profile.website, 'https://www.butterflynetwork.com');
+  } finally {
+    globalThis.fetch = origFetch;
+    client.destroy();
+  }
 });
 
 

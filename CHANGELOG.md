@@ -2,6 +2,14 @@
 
 All notable changes to **OptionsTicker** are documented in this file.
 
+## [2026-12-17] — Strict Unusual Whales Company Profiles (Remove Wikipedia Fallback)
+
+### Fixed
+- **Fundamentals Company Profiles:** Removed the external Wikipedia/Wikidata profile scraper (`fetchCompanyProfileExtra`) that could match personal biographies for tickers like `BFLY`; `getFundamentals` now uses Unusual Whales' `/api/stock/{ticker}/info` company profile fields strictly.
+- **Test Stability:** Updated an aged hardcoded dividend date in `test/quote-snapshot.test.js` to a dynamic future date and added unit test coverage verifying zero external fetches for company profiles.
+
+---
+
 ## [2026-12-09] — Enlarged Centered Options Quote Header & Symbol Sync
 
 ### Added
