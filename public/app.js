@@ -3019,7 +3019,7 @@
     } else if (view === 'strategies') {
       stratUnreadAlerts = 0;
       updateStrategiesBadge();
-      if (!stratLoaded) {
+      if (!stratLoaded || !stratDefs.length) {
         loadStrategiesData();
       } else {
         renderStrategiesView();
@@ -9591,10 +9591,11 @@
   }
 
   function handleStrategyUpdateMsg(msg) {
+    if (Array.isArray(msg.strategies) && msg.strategies.length) stratDefs = msg.strategies;
     if (msg.results) stratResults = msg.results;
     if (msg.alertsEnabled) stratAlertsEnabled = { ...stratAlertsEnabled, ...msg.alertsEnabled };
     if (Array.isArray(msg.recentAlerts)) stratRecentAlerts = msg.recentAlerts;
-    stratLoaded = true;
+    if (stratDefs.length > 0) stratLoaded = true;
     stratRunning = false;
 
     const fresh = Array.isArray(msg.newAlerts) ? msg.newAlerts : [];
@@ -9610,7 +9611,10 @@
         try { playAlertChime(); } catch {}
       }
     }
-    if (activeView === 'strategies') renderStrategiesView();
+    if (activeView === 'strategies') {
+      if (!stratDefs.length) loadStrategiesData();
+      else renderStrategiesView();
+    }
   }
 
   async function loadStrategiesData() {
@@ -9725,20 +9729,29 @@
         </button>`;
       }).join('');
     }
+    const newCountEl = $('strat-new-count');
+    if (newCountEl) newCountEl.textContent = String(stratRecentAlerts.length);
     if (els.stratAlertsFeed) {
       if (!stratRecentAlerts.length) {
-        els.stratAlertsFeed.innerHTML = '<div class="strat-empty-note">No new-entry alerts yet. Alerts fire automatically when a fresh ticker enters a strategy on scheduled or manual runs.</div>';
+        els.stratAlertsFeed.innerHTML = '<div class="strat-empty-note">No new strategy entries yet. Fresh tickers from scheduled (10:00, 12:30, 15:30 ET) or manual runs will appear here.</div>';
       } else {
-        els.stratAlertsFeed.innerHTML = stratRecentAlerts.slice(0, 20).map(a => {
+        els.stratAlertsFeed.innerHTML = stratRecentAlerts.slice(0, 30).map(a => {
+          const isNegAlert = a.strategyId === 'neg-rate-coiled';
+          const tagCls = isNegAlert ? 'neg' : 'deep';
           const detail = a.rebateRate != null
-            ? `Rebate ${a.rebateRate}% · IV ${a.iv30Pct}%`
-            : `IV ${a.iv30Pct}% · Contango ${a.termRatio ?? '-'}${a.callSkewPts != null ? ` · Skew ${a.callSkewPts > 0 ? '+' : ''}${a.callSkewPts}` : ''}`;
-          return `<div class="strat-alert-card" data-alert-sym="${escHtml(a.ticker)}">
-            <div class="strat-alert-top">
-              <span class="mono">${escHtml(a.ticker)} $${Number(a.close || 0).toFixed(2)}</span>
-              <span class="mono">${formatStratTime(a.timestamp)}</span>
+            ? `Rebate ${a.rebateRate}% · IV30 ${a.iv30Pct}%${a.termRatio != null ? ` · IV30/90 ${a.termRatio}` : ''}`
+            : `IV30 ${a.iv30Pct}% · IV30/90 ${a.termRatio ?? '-'}${a.callSkewPts != null ? ` · 25dC-ATM ${a.callSkewPts > 0 ? '+' : ''}${a.callSkewPts}` : ''}${a.recHedge ? ` · Hedge ${a.recHedge}` : ''}`;
+          return `<div class="strat-new-row" data-alert-sym="${escHtml(a.ticker)}">
+            <div class="strat-new-row-left">
+              <strong class="mono">${escHtml(a.ticker)}</strong>
+              <span class="mono">$${Number(a.close || 0).toFixed(2)}</span>
+              <span class="strat-tag ${tagCls}">${escHtml(a.strategyName)}</span>
+              <span class="strat-new-row-metrics mono">${escHtml(detail)}</span>
             </div>
-            <div class="strat-alert-sub">${escHtml(a.strategyName)} · ${escHtml(detail)}</div>
+            <div class="strat-new-row-right mono">
+              <span>${formatStratTime(a.timestamp)}</span>
+              <button type="button" class="strat-mini-link" data-alert-vc="${escHtml(a.ticker)}" title="Open Vol Chart">Vol</button>
+            </div>
           </div>`;
         }).join('');
       }
@@ -10107,8 +10120,30 @@
       renderStrategiesView();
     });
   }
+  const stratNewDrawer = $('strat-new-drawer');
+  const stratNewDrawerHead = $('strat-new-drawer-head');
+  const stratNewChevron = $('strat-new-chevron');
+  let stratNewCollapsed = false;
+  try { stratNewCollapsed = localStorage.getItem('ot_strat_new_collapsed') === '1'; } catch {}
+  function applyStratNewDrawerState() {
+    if (stratNewDrawer) stratNewDrawer.classList.toggle('collapsed', stratNewCollapsed);
+    if (stratNewChevron) stratNewChevron.textContent = stratNewCollapsed ? '▸' : '▾';
+  }
+  applyStratNewDrawerState();
+  if (stratNewDrawerHead) {
+    stratNewDrawerHead.addEventListener('click', () => {
+      stratNewCollapsed = !stratNewCollapsed;
+      try { localStorage.setItem('ot_strat_new_collapsed', stratNewCollapsed ? '1' : '0'); } catch {}
+      applyStratNewDrawerState();
+    });
+  }
   if (els.stratAlertsFeed) {
     els.stratAlertsFeed.addEventListener('click', (e) => {
+      const vcBtn = e.target.closest('[data-alert-vc]');
+      if (vcBtn) {
+        e.stopPropagation();
+        return jumpToSymbolFromStrategy(vcBtn.dataset.alertVc, 'vol-chart');
+      }
       const card = e.target.closest('[data-alert-sym]');
       if (card) jumpToSymbolFromStrategy(card.dataset.alertSym, 'options');
     });

@@ -652,18 +652,10 @@
               </label>
               <div id="strat-list" class="scan-list strat-list"></div>
             </div>
-            <div class="scan-group strat-alerts-group">
-              <div class="scan-group-title">
-                <span>Recent New-Entry Alerts</span>
-              </div>
-              <div id="strat-alerts-feed" class="strat-alerts-feed">
-                <div class="strat-empty-note">No new-entry alerts yet.</div>
-              </div>
-            </div>
           </aside>
 
           <!-- Right Active Strategy Results Area -->
-          <section class="scan-results-pane">
+          <section class="scan-results-pane strat-results-pane">
             <div class="scan-results-head strat-results-head">
               <div class="scan-results-title-wrap">
                 <div class="strat-title-row">
@@ -683,7 +675,7 @@
 
             <div id="strat-funnel-bar" class="strat-funnel-bar mono hidden"></div>
 
-            <div id="strat-scroll" class="tape-scroll scan-scroll">
+            <div id="strat-scroll" class="tape-scroll scan-scroll strat-main-scroll">
               <table id="strat-table" class="tape-table scan-table strat-table">
                 <thead id="strat-thead"></thead>
                 <tbody id="strat-tbody"></tbody>
@@ -691,6 +683,21 @@
               <div id="strat-empty" class="empty-overlay hidden">
                 <h3 id="strat-empty-title">No strategy results yet</h3>
                 <p id="strat-empty-msg">Click <strong>↻ RUN STRATEGY</strong> to execute the live market-wide waterfall scan, or wait for the next scheduled run (10:00, 12:30, 15:30 ET).</p>
+              </div>
+            </div>
+
+            <!-- Collapsible & Scrollable Lower Box: New Strategies -->
+            <div id="strat-new-drawer" class="strat-new-drawer">
+              <div id="strat-new-drawer-head" class="strat-new-drawer-head" role="button" tabindex="0" title="Click to collapse or expand New Strategies">
+                <div class="strat-new-drawer-title">
+                  <span id="strat-new-chevron" class="strat-new-chevron">▾</span>
+                  <span>New Strategies</span>
+                  <span id="strat-new-count" class="strat-item-count mono">0</span>
+                </div>
+                <span class="strat-new-drawer-hint">Fresh entries from scheduled &amp; manual runs · click any row to inspect</span>
+              </div>
+              <div id="strat-alerts-feed" class="strat-new-drawer-body">
+                <div class="strat-empty-note">No new strategy entries yet.</div>
               </div>
             </div>
           </section>
@@ -1566,6 +1573,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=53"></script>
+  <script src="/app.js?v=54"></script>
 </body>
 </html>

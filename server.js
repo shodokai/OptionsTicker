@@ -1199,6 +1199,7 @@ async function runAndRecordStrategies(strategyId = 'all', { forceRefresh = false
   broadcast({
     type: 'strategy-update',
     strategyId,
+    strategies: STRATEGY_DEFS,
     results: strategiesState.results,
     alertsEnabled: strategiesState.alertsEnabled,
     recentAlerts: strategiesState.recentAlerts,
@@ -2283,6 +2284,7 @@ const server = http.createServer(async (req, res) => {
           broadcast({
             type: 'strategy-update',
             strategyId: sid,
+            strategies: STRATEGY_DEFS,
             results: strategiesState.results,
             alertsEnabled: strategiesState.alertsEnabled,
             recentAlerts: strategiesState.recentAlerts,
