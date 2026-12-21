@@ -9885,6 +9885,7 @@
           { key: 'c25Vol', label: 'Vol', num: true },
           { key: 'c25IV', label: '25d IV', num: true },
           { key: 'callSkewPts', label: '25dC-ATM', num: true },
+          { key: 'nextEr', label: 'Next ER' },
           { key: 'recHedge', label: 'Hedge' },
           { key: 'score', label: 'Score', num: true },
           { key: 'actions', label: 'Open' }
@@ -9905,6 +9906,7 @@
             { key: 'c25Vol', label: 'Vol', num: true },
             { key: 'c25IV', label: '25d IV', num: true },
             { key: 'callSkewPts', label: '25dC-ATM', num: true },
+            { key: 'nextEr', label: 'Next ER' },
             { key: 'score', label: 'Score', num: true },
             { key: 'actions', label: 'Open' }
           ]
@@ -9921,6 +9923,7 @@
             { key: 'c25Vol', label: 'Vol', num: true },
             { key: 'c25IV', label: '25d IV', num: true },
             { key: 'callSkewPts', label: '25dC-ATM', num: true },
+            { key: 'nextEr', label: 'Next ER' },
             { key: 'recHedge', label: 'Hedge' },
             { key: 'score', label: 'Score', num: true },
             { key: 'actions', label: 'Open' }
@@ -9965,6 +9968,7 @@
       return (b.score - a.score) || ((a.callSkewPts ?? 99) - (b.callSkewPts ?? 99)) || ((b.avgOptVol || 0) - (a.avgOptVol || 0));
     });
 
+    const nowMsForEr = Date.now();
     els.stratTbody.innerHTML = rows.map(r => {
       const rowStratId = r._strategyId || stratActiveId;
       const newBadge = r.isNew ? '<span class="strat-new-pill">NEW</span>' : '';
@@ -10002,6 +10006,12 @@
         ? `25d Call Strike Vol · OI ${Number(r.c25Oi).toLocaleString()}`
         : 'Chosen 25d Call Strike Volume';
       const c25IvStr = r.c25IV != null ? `${r.c25IV.toFixed(1)}%` : '-';
+      const nextErValid = r.nextEr && r.nextEr !== 'N/A' && /^\d{4}-\d{2}-\d{2}/.test(String(r.nextEr));
+      const nextErDays = nextErValid ? Math.round((Date.parse(r.nextEr) - nowMsForEr) / 86400000) : null;
+      const nextErStr = nextErValid ? String(r.nextEr).slice(5, 10) : '-';
+      const nextErTitle = nextErValid
+        ? `Next Earnings: ${r.nextEr}${nextErDays != null ? ` (${nextErDays}d)` : ''}`
+        : 'No upcoming earnings date reported';
       const isRefreshing = stratRefreshingTickers.has(`${rowStratId}:${r.ticker}`);
       const refreshedTitle = r.refreshedAt ? `Last verified ${formatStratTime(r.refreshedAt)} — click to re-check live` : 'Re-check live price, IV, NBBO & 25d skew — removes row if no longer valid';
       const actionsHtml = `<span class="strat-row-actions">
@@ -10031,6 +10041,7 @@
           <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
           <td class="num mono">${c25IvStr}</td>
           <td class="num mono ${skewCls}">${skewStr}</td>
+          <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td><span class="${hedgeCls}">${escHtml(r.recHedge || '-20d')}</span></td>
           <td class="num mono"><strong>${r.score}</strong></td>
           <td>${actionsHtml}</td>
@@ -10054,6 +10065,7 @@
           <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
           <td class="num mono">${c25IvStr}</td>
           <td class="num mono ${skewCls}">${skewStr}</td>
+          <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td class="num mono"><strong>${r.score}</strong></td>
           <td>${actionsHtml}</td>
         </tr>`;
@@ -10072,6 +10084,7 @@
         <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
         <td class="num mono">${c25IvStr}</td>
         <td class="num mono ${skewCls}">${skewStr}</td>
+        <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
         <td><span class="strat-hedge-pill">${escHtml(r.recHedge || '-20d')}</span></td>
         <td class="num mono"><strong>${r.score}</strong></td>
         <td>${actionsHtml}</td>

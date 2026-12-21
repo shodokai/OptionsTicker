@@ -11,8 +11,10 @@ import {
 test('prefilterScreenerForStrategies filters by price, opt vol, IV cap, and ex-earnings for each strategy', () => {
   const nowMs = Date.parse('2026-12-21T15:00:00Z');
   const rows = [
-    // Valid for both
-    { ticker: 'PLTR', issue_type: 'Common Stock', close: 204, avg_30_day_call_volume: 100000, avg_30_day_put_volume: 80000, iv30d: 0.44, volatility_90: 0.53, iv_percentile_1y: 6, next_earnings_date: '2027-02-01' },
+    // Valid for both (70d to ER — clean ex-ER)
+    { ticker: 'PLTR', issue_type: 'Common Stock', close: 204, avg_30_day_call_volume: 100000, avg_30_day_put_volume: 80000, iv30d: 0.44, volatility_90: 0.53, iv_percentile_1y: 6, next_earnings_date: '2027-03-01' },
+    // Excluded from Deep Contango (42d to ER < 55d earnings-kink window), still allowed in Neg-Rate (>20d)
+    { ticker: 'ERKINK', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.45, iv_percentile_1y: 12, next_earnings_date: '2027-02-01' },
     // Valid for Neg-Rate ($10-$20), excluded from Deep Contango (>$20)
     { ticker: 'HSAI', issue_type: 'ADR', close: 17.3, avg_30_day_call_volume: 800, avg_30_day_put_volume: 425, iv30d: 0.58, volatility_90: 0.65, iv_percentile_1y: 11, next_earnings_date: '2027-02-20' },
     // Excluded: ETF
@@ -22,12 +24,12 @@ test('prefilterScreenerForStrategies filters by price, opt vol, IV cap, and ex-e
     // Excluded: imminent earnings (in 10 days)
     { ticker: 'SOONER', issue_type: 'Common Stock', close: 80, avg_30_day_call_volume: 2000, avg_30_day_put_volume: 1000, iv30d: 0.40, volatility_90: 0.48, iv_percentile_1y: 10, next_earnings_date: '2026-12-31' },
     // Excluded: low option volume (<500)
-    { ticker: 'ILLIQ', issue_type: 'Common Stock', close: 50, avg_30_day_call_volume: 100, avg_30_day_put_volume: 150, iv30d: 0.35, volatility_90: 0.42, iv_percentile_1y: 8, next_earnings_date: '2027-02-20' }
+    { ticker: 'ILLIQ', issue_type: 'Common Stock', close: 50, avg_30_day_call_volume: 100, avg_30_day_put_volume: 150, iv30d: 0.35, volatility_90: 0.42, iv_percentile_1y: 8, next_earnings_date: '2027-03-01' }
   ];
 
   const { deepContangoPre, negRatePre } = prefilterScreenerForStrategies(rows, nowMs);
   assert.deepEqual(deepContangoPre.map(r => r.ticker), ['PLTR']);
-  assert.deepEqual(negRatePre.map(r => r.ticker), ['PLTR', 'HSAI', 'HIGHV']);
+  assert.deepEqual(negRatePre.map(r => r.ticker), ['PLTR', 'ERKINK', 'HSAI', 'HIGHV']);
 });
 
 test('diffNewStrategyEntries suppresses baseline spam, alerts new entries, and enforces 3-day cooldown', () => {
