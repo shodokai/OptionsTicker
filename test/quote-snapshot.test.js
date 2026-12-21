@@ -373,11 +373,17 @@ test('UnusualWhalesClient.getQuickLastQuote resolves extended/last trade price &
 
   const emitted = [];
   client.on('price', (ev) => emitted.push(ev));
+  client.configure({ symbols: ['NVDA'] });
+  client.setExtraPriceSymbols(['ANT']);
   client.handleWsMessage(JSON.stringify(['price', { ticker: 'NVDA', close: '143.10', prev_close: '139.00', time: 1700000000, vol: 12345 }]));
-  assert.equal(emitted.length, 1);
+  client.handleWsMessage(JSON.stringify(['price', { ticker: 'ANT', close: '142.25', prev_close: '155.07', time: 1700000001, vol: 900 }]));
+  client.handleWsMessage(JSON.stringify(['price', { ticker: 'ZZZ', close: '10.00', prev_close: '9.50', time: 1700000002, vol: 100 }]));
+  assert.equal(emitted.length, 2);
   assert.equal(emitted[0].symbol, 'NVDA');
   assert.equal(emitted[0].price, 143.1);
   assert.equal(emitted[0].prevClose, 139);
+  assert.equal(emitted[1].symbol, 'ANT');
+  assert.equal(emitted[1].price, 142.25);
 
   client.destroy();
 });

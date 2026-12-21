@@ -2,6 +2,18 @@
 
 All notable changes to **OptionsTicker** are documented in this file.
 
+## [2026-12-21] — Live Quote Box Streaming, Auto-Refresh & REST/WS Feed Smoothing
+
+### Added
+- **Live WS Prices for Non-Watchlist Quote Box Symbols:** Tracked each user's active `quoteBoxSymbol` on the server (`uwClient.setExtraPriceSymbols`) so any searched ticker (even outside the watchlist, e.g. `ANT`) streams live `LAST`/`CHG` ticks over WebSocket without opening extra option-trade channels or triggering watchlist alerts.
+- **15-Second Quote Box Auto-Refresh:** Added silent 15s background polling for the active Quote Box's `BID/ASK`, `SIZE`, `VOL`, and `IV30` (automatically paused when the browser tab is hidden or the feed is paused).
+
+### Changed
+- **Eliminated 09:30 ET & Boot REST Storms:** Added `150ms` pacing between symbols in background watchlist quote hydration (`hydrateWatchlistQuotes`), switched 09:30 ET open and live-market boot hydration to missing-only (`force: false`), and removed the redundant 66-symbol REST backfill burst at 09:30:00 while WebSocket is live.
+- **Smoother High-Throughput Tape:** Increased server WebSocket batch flush interval from `20ms` to `100ms` (5× less WS frame and DOM re-filter churn during heavy market-open volume).
+
+---
+
 ## [2026-12-17] — Strict Unusual Whales Company Profiles (Remove Wikipedia Fallback)
 
 ### Fixed

@@ -2242,6 +2242,8 @@
     }
   }
 
+  let quoteBoxInFlight = false;
+
   async function loadQuoteBox(rawSymbol, { forceRefresh = false, silent = false } = {}) {
     const sym = sanitizeSymbol(rawSymbol);
     if (!sym) return;
@@ -2250,7 +2252,8 @@
     prefs.quoteBoxSymbol = sym;
     savePrefs();
 
-    if (els.qbRefreshBtn) els.qbRefreshBtn.classList.add('spinning');
+    quoteBoxInFlight = true;
+    if (els.qbRefreshBtn && !silent) els.qbRefreshBtn.classList.add('spinning');
     if (els.qbStatus && !silent) {
       els.qbStatus.textContent = `Loading ${sym}...`;
       els.qbStatus.classList.remove('hidden', 'error');
@@ -2267,17 +2270,24 @@
       renderQuoteBox(json.quote);
     } catch (err) {
       if (seq !== quoteBoxReqSeq) return;
-      if (els.qbStatus) {
+      if (els.qbStatus && !silent) {
         els.qbStatus.textContent = err.message || `Could not load ${sym}`;
         els.qbStatus.classList.remove('hidden');
         els.qbStatus.classList.add('error');
       }
     } finally {
-      if (seq === quoteBoxReqSeq && els.qbRefreshBtn) {
-        els.qbRefreshBtn.classList.remove('spinning');
+      if (seq === quoteBoxReqSeq) {
+        quoteBoxInFlight = false;
+        if (els.qbRefreshBtn) els.qbRefreshBtn.classList.remove('spinning');
       }
     }
   }
+
+  // Keep active Quote Box (Bid/Ask, Size, Vol, IV30) fresh every 15s while tab is visible
+  setInterval(() => {
+    if (!quoteBoxSymbol || quoteBoxInFlight || document.hidden || serverConfig.feedPaused) return;
+    loadQuoteBox(quoteBoxSymbol, { forceRefresh: false, silent: true });
+  }, 15000);
 
   function fmtOptNum(v, decimals = 2) {
     return (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Number(v).toFixed(decimals) : '—';

@@ -685,6 +685,7 @@ function recordNews(item, { broadcastItem = true } = {}) {
 
 function getFilteredLivePrices(st) {
   const desired = new Set(getWatchlistSymbols(st));
+  if (st.quoteBoxSymbol) desired.add(st.quoteBoxSymbol);
   const out = {};
   for (const sym of desired) {
     if (st.livePrices[sym] !== undefined) out[sym] = st.livePrices[sym];
@@ -694,6 +695,7 @@ function getFilteredLivePrices(st) {
 
 function getFilteredPrevCloses(st) {
   const desired = new Set(getWatchlistSymbols(st));
+  if (st.quoteBoxSymbol) desired.add(st.quoteBoxSymbol);
   const out = {};
   for (const sym of desired) {
     if (st.prevCloses[sym] !== undefined) out[sym] = st.prevCloses[sym];
@@ -847,10 +849,19 @@ function getAllDesiredSymbols() {
   return Array.from(union);
 }
 
+function syncUwPriceSymbols() {
+  const extra = new Set();
+  for (const st of userStates.values()) {
+    if (st.quoteBoxSymbol) extra.add(st.quoteBoxSymbol);
+  }
+  uwClient.setExtraPriceSymbols(Array.from(extra));
+}
+
 function syncUwConfig() {
   for (const st of userStates.values()) {
     refreshRelevantSymbolSet(st);
   }
+  syncUwPriceSymbols();
   if (globalFeed.feedPaused) {
     uwClient.pause();
     clearTimeout(simTimer);
@@ -944,7 +955,9 @@ async function hydrateWatchlistQuotes(st, { symbols = null, force = false } = {}
 
   let updated = 0;
   try {
-    for (const sym of toFetch) {
+    const paceMs = toFetch.length > 4 ? 150 : 0;
+    for (let i = 0; i < toFetch.length; i++) {
+      const sym = toFetch[i];
       try {
         const q = await uwClient.getQuickLastQuote(sym, { forceRefresh: force });
         if (!q) continue;
@@ -965,6 +978,9 @@ async function hydrateWatchlistQuotes(st, { symbols = null, force = false } = {}
         }
       } catch {
         // Ignore per-symbol quote hydration errors
+      }
+      if (paceMs > 0 && i < toFetch.length - 1) {
+        await new Promise(r => setTimeout(r, paceMs));
       }
     }
     flushBatches();
@@ -1242,14 +1258,18 @@ uwClient.on('news', (item) => {
 
 uwClient.on('price', ({ symbol, price, prevClose, vol }) => {
   for (const st of userStates.values()) {
-    if (!isWatchlistSymbol(st, symbol)) continue;
+    const inWatchlist = isWatchlistSymbol(st, symbol);
+    const isQuoteBox = st.quoteBoxSymbol === symbol;
+    if (!inWatchlist && !isQuoteBox) continue;
     st.livePrices[symbol] = price;
     st.pendingPrices[symbol] = price;
     if (Number.isFinite(prevClose) && prevClose > 0) {
       st.prevCloses[symbol] = prevClose;
       st.pendingPrevCloses[symbol] = prevClose;
     }
-    evaluateMoveAlert(st, symbol, price, Date.now(), vol);
+    if (inWatchlist) {
+      evaluateMoveAlert(st, symbol, price, Date.now(), vol);
+    }
   }
   if (globalFeed.mode === 'sim') {
     simulator.livePrices[symbol] = price;
@@ -1767,6 +1787,10 @@ const server = http.createServer(async (req, res) => {
       const sym = sanitizeSymbol(rawSym);
       if (!sym) {
         return sendJson(res, 400, { error: 'Invalid ticker symbol' });
+      }
+      if (st.quoteBoxSymbol !== sym) {
+        st.quoteBoxSymbol = sym;
+        syncUwPriceSymbols();
       }
       const forceRefresh = url.searchParams.get('refresh') === '1';
       try {
@@ -2409,7 +2433,7 @@ function flushBatches() {
   }
 }
 
-setInterval(flushBatches, 20);
+setInterval(flushBatches, 100);
 
 setInterval(() => {
   if (wss.clients.size > 0) {
@@ -2479,10 +2503,9 @@ function checkSessionRollover() {
   }
 
   if (!wasOptionsMarketOpen && marketOpenNow) {
-    console.log('US market opened (09:30 ET) — running REST backfill & watchlist quote hydration');
+    console.log('US market opened (09:30 ET) — hydrating missing watchlist quotes (WS live)');
     for (const st of userStates.values()) {
-      hydrateWatchlistQuotes(st, { force: true }).catch(() => {});
-      ensureDayBackfill(st, { force: true }).catch(() => {});
+      hydrateWatchlistQuotes(st, { force: false }).catch(() => {});
     }
   }
   wasOptionsMarketOpen = marketOpenNow;
@@ -2520,7 +2543,7 @@ async function bootstrap() {
   if (globalFeed.mode !== 'sim') {
     const marketOpen = isOptionsMarketOpen();
     for (const st of userStates.values()) {
-      hydrateWatchlistQuotes(st, { force: true }).catch(() => {});
+      hydrateWatchlistQuotes(st, { force: !marketOpen }).catch(() => {});
       const loaded = st.recentPrints.length;
       if (loaded > 0) {
         const gapMs = Date.now() - st.recentPrints[0].timestamp + 10000;
