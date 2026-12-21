@@ -9878,6 +9878,7 @@
           { key: 'avgOptVol', label: 'Avg Opt', num: true },
           { key: 'ret20Pct', label: '20d Ret', num: true },
           { key: 'iv30Pct', label: 'IV30', num: true },
+          { key: 'ivPct1y', label: 'IV30 %', num: true },
           { key: 'termRatio', label: 'IV30/90', num: true },
           { key: 'rebateRate', label: 'Rebate', num: true },
           { key: 'expiry', label: '25d Call' },
@@ -9898,6 +9899,7 @@
             { key: 'feeChg7d', label: '7d Δ', num: true },
             { key: 'ret20Pct', label: '20d Ret', num: true },
             { key: 'iv30Pct', label: 'IV30', num: true },
+            { key: 'ivPct1y', label: 'IV30 %', num: true },
             { key: 'termRatio', label: 'IV30/90', num: true },
             { key: 'expiry', label: '25d Call' },
             { key: 'c25Mid', label: 'NBBO', num: true },
@@ -9912,7 +9914,7 @@
             { key: 'avgOptVol', label: 'Avg Opt', num: true },
             { key: 'ret20Pct', label: '20d Ret', num: true },
             { key: 'iv30Pct', label: 'IV30', num: true },
-            { key: 'ivPct1y', label: '1Y IV%', num: true },
+            { key: 'ivPct1y', label: 'IV30 %', num: true },
             { key: 'ivInHvPct', label: '1Y HV%', num: true },
             { key: 'termRatio', label: 'IV30/90', num: true },
             { key: 'expiry', label: '25d Call' },
@@ -9968,6 +9970,8 @@
       const newBadge = r.isNew ? '<span class="strat-new-pill">NEW</span>' : '';
       const skewStr = r.callSkewPts != null ? `${r.callSkewPts > 0 ? '+' : ''}${r.callSkewPts.toFixed(1)}` : '-';
       const skewCls = r.callSkewPts != null ? (r.callSkewPts <= 0.5 ? 'strat-skew-cheap' : 'strat-skew-rich') : '';
+      const ivPctStr = r.ivPct1y != null ? `${r.ivPct1y}%` : '-';
+      const ivPctCls = r.ivPct1y != null && r.ivPct1y <= 15 ? 'strat-skew-cheap' : '';
       const expShort = r.expiry ? `${r.expiry.slice(5)}${r.preErExp === false ? '*' : ''}` : '';
       const contractLabel = (expShort && r.c25K != null) ? `${expShort} ${r.c25K}C` : (expShort || '-');
       const contractTitle = [
@@ -10007,6 +10011,7 @@
           <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
           <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
           <td class="num mono">${r.iv30Pct}%</td>
+          <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
           <td class="num mono">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           ${rebateCell}
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
@@ -10030,6 +10035,7 @@
           <td class="num mono">${feeChgStr}</td>
           <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
           <td class="num mono">${r.iv30Pct}%</td>
+          <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
           <td class="num mono">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
@@ -10046,7 +10052,7 @@
         <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
         <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
         <td class="num mono">${r.iv30Pct}%</td>
-        <td class="num mono">${r.ivPct1y != null ? r.ivPct1y + '%' : '-'}</td>
+        <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
         <td class="num mono">${r.ivInHvPct != null ? r.ivInHvPct + '%' : '-'}</td>
         <td class="num mono">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
         <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
