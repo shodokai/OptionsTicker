@@ -9704,11 +9704,11 @@
         const activeCls = def.id === stratActiveId ? ' active' : '';
         return `<button type="button" class="strat-item${activeCls}" data-strat-id="${def.id}">
           <div class="strat-item-top">
-            <span class="strat-item-name">${escapeHtml(def.shortName)}</span>
+            <span class="strat-item-name">${escHtml(def.shortName)}</span>
             <span class="strat-item-count mono">${count}</span>
           </div>
           <div class="strat-item-sub">
-            <span>${escapeHtml(def.badge || '')}</span>
+            <span>${escHtml(def.badge || '')}</span>
             <span class="mono">${alertsOn ? '🔔' : '🔕'} ${ranTxt}</span>
           </div>
         </button>`;
@@ -9722,12 +9722,12 @@
           const detail = a.rebateRate != null
             ? `Rebate ${a.rebateRate}% · IV ${a.iv30Pct}%`
             : `IV ${a.iv30Pct}% · Contango ${a.termRatio ?? '-'}${a.callSkewPts != null ? ` · Skew ${a.callSkewPts > 0 ? '+' : ''}${a.callSkewPts}` : ''}`;
-          return `<div class="strat-alert-card" data-alert-sym="${escapeHtml(a.ticker)}">
+          return `<div class="strat-alert-card" data-alert-sym="${escHtml(a.ticker)}">
             <div class="strat-alert-top">
-              <span class="mono">${escapeHtml(a.ticker)} $${Number(a.close || 0).toFixed(2)}</span>
+              <span class="mono">${escHtml(a.ticker)} $${Number(a.close || 0).toFixed(2)}</span>
               <span class="mono">${formatStratTime(a.timestamp)}</span>
             </div>
-            <div class="strat-alert-sub">${escapeHtml(a.strategyName)} · ${escapeHtml(detail)}</div>
+            <div class="strat-alert-sub">${escHtml(a.strategyName)} · ${escHtml(detail)}</div>
           </div>`;
         }).join('');
       }
@@ -9863,15 +9863,15 @@
       const isRefreshing = stratRefreshingTickers.has(`${stratActiveId}:${r.ticker}`);
       const refreshedTitle = r.refreshedAt ? `Last verified ${formatStratTime(r.refreshedAt)} — click to re-check live` : 'Re-check live price, IV & 25d skew — removes row if no longer valid';
       const actionsHtml = `<span class="strat-row-actions">
-        <button type="button" class="strat-mini-link" data-refresh-ticker="${escapeHtml(r.ticker)}" title="${escapeHtml(refreshedTitle)}" ${isRefreshing ? 'disabled' : ''}>${isRefreshing ? '…' : '↻'}</button>
-        <button type="button" class="strat-mini-link" data-jump-opt="${escapeHtml(r.ticker)}" title="Open Options Chain">Chain</button>
-        <button type="button" class="strat-mini-link" data-jump-vc="${escapeHtml(r.ticker)}" title="Open Vol Chart">Vol</button>
+        <button type="button" class="strat-mini-link" data-refresh-ticker="${escHtml(r.ticker)}" title="${escHtml(refreshedTitle)}" ${isRefreshing ? 'disabled' : ''}>${isRefreshing ? '…' : '↻'}</button>
+        <button type="button" class="strat-mini-link" data-jump-opt="${escHtml(r.ticker)}" title="Open Options Chain">Chain</button>
+        <button type="button" class="strat-mini-link" data-jump-vc="${escHtml(r.ticker)}" title="Open Vol Chart">Vol</button>
       </span>`;
 
       if (isNeg) {
         const feeChgStr = r.feeChg7d != null ? `${r.feeChg7d > 0 ? '+' : ''}${r.feeChg7d.toFixed(1)}%` : '-';
         return `<tr>
-          <td class="mono"><strong>${escapeHtml(r.ticker)}</strong>${newBadge}</td>
+          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${newBadge}</td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
           <td class="num mono">${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}</td>
@@ -9890,7 +9890,7 @@
       }
 
       return `<tr>
-        <td class="mono"><strong>${escapeHtml(r.ticker)}</strong>${newBadge}</td>
+        <td class="mono"><strong>${escHtml(r.ticker)}</strong>${newBadge}</td>
         <td class="num mono">$${Number(r.close).toFixed(2)}</td>
         <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
         <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
@@ -9902,7 +9902,7 @@
         <td class="mono">${expStr}</td>
         <td class="num mono">${r.c25K ?? '-'}</td>
         <td class="num mono ${skewCls}">${skewStr}</td>
-        <td><span class="strat-hedge-pill">${escapeHtml(r.recHedge || '-20d')}</span></td>
+        <td><span class="strat-hedge-pill">${escHtml(r.recHedge || '-20d')}</span></td>
         <td class="num mono"><strong>${r.score}</strong></td>
         <td>${actionsHtml}</td>
       </tr>`;
