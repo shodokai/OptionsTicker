@@ -9968,6 +9968,15 @@
     els.stratTbody.innerHTML = rows.map(r => {
       const rowStratId = r._strategyId || stratActiveId;
       const newBadge = r.isNew ? '<span class="strat-new-pill">NEW</span>' : '';
+      const isExtreme = Boolean(r.extremeContango) || (r.termRatio != null && Number(r.termRatio) <= 0.80);
+      const extremeBadge = isExtreme
+        ? '<span class="strat-extreme-pill" title="Extreme Contango (IV30/IV90 ≤ 0.80 — highest PF tier)">EXTREME</span>'
+        : '';
+      const rowClsAttr = isExtreme ? ' class="strat-row-extreme"' : '';
+      const termCls = isExtreme ? 'strat-term-extreme' : (r.termRatio != null && Number(r.termRatio) <= 0.88 ? 'strat-skew-cheap' : '');
+      const termTitle = isExtreme
+        ? 'Extreme Contango (IV30/IV90 ≤ 0.80)'
+        : (r.termRatio != null && Number(r.termRatio) <= 0.88 ? 'Deep Contango (IV30/IV90 ≤ 0.88)' : 'IV30 / IV90 Term Ratio');
       const skewStr = r.callSkewPts != null ? `${r.callSkewPts > 0 ? '+' : ''}${r.callSkewPts.toFixed(1)}` : '-';
       const skewCls = r.callSkewPts != null ? (r.callSkewPts <= 0.5 ? 'strat-skew-cheap' : 'strat-skew-rich') : '';
       const ivPctStr = r.ivPct1y != null ? `${r.ivPct1y}%` : '-';
@@ -10004,15 +10013,15 @@
         const rebateCell = r.rebateRate != null
           ? `<td class="num mono strat-neg-rebate">${r.rebateRate.toFixed(1)}%</td>`
           : `<td class="num mono muted">ETB</td>`;
-        return `<tr>
-          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${newBadge}</td>
+        return `<tr${rowClsAttr}>
+          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${extremeBadge}${newBadge}</td>
           <td><span class="strat-tag ${tagCls}">${escHtml(r._strategyName || rowStratId)}</span></td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
           <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
           <td class="num mono">${r.iv30Pct}%</td>
           <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
-          <td class="num mono">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
+          <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           ${rebateCell}
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
@@ -10026,8 +10035,8 @@
 
       if (isNeg) {
         const feeChgStr = r.feeChg7d != null ? `${r.feeChg7d > 0 ? '+' : ''}${r.feeChg7d.toFixed(1)}%` : '-';
-        return `<tr>
-          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${newBadge}</td>
+        return `<tr${rowClsAttr}>
+          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${extremeBadge}${newBadge}</td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
           <td class="num mono">${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}</td>
@@ -10036,7 +10045,7 @@
           <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
           <td class="num mono">${r.iv30Pct}%</td>
           <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
-          <td class="num mono">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
+          <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
           <td class="num mono">${c25IvStr}</td>
@@ -10046,15 +10055,15 @@
         </tr>`;
       }
 
-      return `<tr>
-        <td class="mono"><strong>${escHtml(r.ticker)}</strong>${newBadge}</td>
+      return `<tr${rowClsAttr}>
+        <td class="mono"><strong>${escHtml(r.ticker)}</strong>${extremeBadge}${newBadge}</td>
         <td class="num mono">$${Number(r.close).toFixed(2)}</td>
         <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
         <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
         <td class="num mono">${r.iv30Pct}%</td>
         <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
         <td class="num mono">${r.ivInHvPct != null ? r.ivInHvPct + '%' : '-'}</td>
-        <td class="num mono">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
+        <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
         <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
         <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
         <td class="num mono">${c25IvStr}</td>

@@ -4,6 +4,7 @@ import {
   prefilterScreenerForStrategies,
   diffNewStrategyEntries,
   getDueScheduledSlot,
+  scoreDeepContango,
   StrategyEngine
 } from '../lib/strategies.js';
 
@@ -235,3 +236,80 @@ test('StrategyEngine.getLive25dSkew extracts 25d call NBBO market, mid, spread %
   assert.equal(skew.callSkewPts, -3.0);
   assert.equal(skew.cheapCallWing, true);
 });
+
+test('scoreDeepContango weights Extreme Contango (<=0.80) and steep 25d call discounts highest', () => {
+  // Max possible score = 12
+  const extremeMax = scoreDeepContango({
+    termRatio: 0.78,
+    callSkewPts: -3.2,
+    cheapCallWing: true,
+    iv30: 0.28,
+    ivPct1y: 0.10,
+    bottomHv: true,
+    near52w: true,
+    callDom: true
+  });
+  assert.equal(extremeMax, 12);
+
+  // Extreme contango (<=0.80) outscores deep (0.84) which outscores borderline (0.87)
+  const sExtreme = scoreDeepContango({ termRatio: 0.79, callSkewPts: -1.0, cheapCallWing: true, iv30: 0.40, ivPct1y: 0.25 });
+  const sDeep = scoreDeepContango({ termRatio: 0.84, callSkewPts: -1.0, cheapCallWing: true, iv30: 0.40, ivPct1y: 0.25 });
+  const sBorder = scoreDeepContango({ termRatio: 0.87, callSkewPts: -1.0, cheapCallWing: true, iv30: 0.40, ivPct1y: 0.25 });
+  assert.equal(sExtreme - sDeep, 1);
+  assert.equal(sDeep - sBorder, 1);
+  assert.equal(sBorder, 3); // +2 contango, +1 cheap wing
+});
+
+test('StrategyEngine.refreshSingleTicker enforces hard contango gate (<=0.88) and flags extremeContango (<=0.80)', async () => {
+  const out30 = [];
+  const out90 = [];
+  let px = 100;
+  let iv = 0.55;
+  const baseMs = Date.parse('2026-09-01');
+  for (let i = 0; i < 70; i++) {
+    const d = new Date(baseMs + i * 86400000).toISOString().slice(0, 10);
+    const step = i % 3 === 0 ? -0.4 : 0.9;
+    px += step;
+    iv = Math.max(0.25, iv - step * 0.006);
+    out30.push({ date: d, price: px, implied_volatility: iv });
+    out90.push({ date: d, implied_volatility: iv / 0.82 });
+  }
+
+  let liveIv30 = 0.36;
+  let liveIv90 = 0.46; // 0.783 -> Extreme Contango!
+
+  const mockUw = {
+    async fetchUwJsonSafe(ep, params = {}) {
+      if (ep.includes('/stock-state')) return { data: { close: 134.5 } };
+      if (ep.includes('/interpolated-iv')) return { data: [{ days: 30, volatility: liveIv30 }, { days: 90, volatility: liveIv90 }] };
+      if (ep.includes('/volatility/realized')) return { data: params.days === 63 ? out90 : out30 };
+      if (ep.includes('/options-volume')) return { data: [] };
+      if (ep.includes('/expiry-breakdown')) return { data: [{ expires: '2027-01-29' }] };
+      if (ep.includes('/greeks')) {
+        return {
+          data: [
+            { strike: 135, call_delta: 0.50, call_volatility: 0.40 },
+            { strike: 150, call_delta: 0.25, call_volatility: 0.38 }
+          ]
+        };
+      }
+      return { data: [] };
+    }
+  };
+
+  const engine = new StrategyEngine(mockUw);
+
+  // 1. Extreme contango (0.78) -> valid, extremeContango = true, profile = 'Extreme Contango'
+  const extRes = await engine.refreshSingleTicker('deep-contango-25d', 'EXTM', { ticker: 'EXTM', close: 130, nextEr: '2027-02-20' });
+  assert.equal(extRes.stillValid, true);
+  assert.equal(extRes.row.extremeContango, true);
+  assert.equal(extRes.row.profile, 'Extreme Contango');
+
+  // 2. Term structure flattens to 0.91 (> 0.88) -> rejected even though IV30% is low!
+  liveIv30 = 0.42;
+  liveIv90 = 0.46;
+  const flatRes = await engine.refreshSingleTicker('deep-contango-25d', 'EXTM', extRes.row);
+  assert.equal(flatRes.stillValid, false);
+  assert.ok(flatRes.reasons.some(r => r.includes('No longer in deep contango')));
+});
+

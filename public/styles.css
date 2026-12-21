@@ -5156,6 +5156,32 @@ body.opt-resizing * {
   color: #7dd3fc;
   border: 1px solid rgba(56, 189, 248, 0.3);
 }
+.strat-row-extreme {
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.14) 0%, rgba(16, 185, 129, 0.08) 45%, rgba(16, 185, 129, 0.03) 100%) !important;
+}
+.strat-row-extreme:hover {
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.22) 0%, rgba(16, 185, 129, 0.14) 45%, rgba(16, 185, 129, 0.07) 100%) !important;
+}
+.strat-row-extreme td:first-child {
+  box-shadow: inset 3px 0 0 #facc15;
+}
+.strat-extreme-pill {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(250, 204, 21, 0.22);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  vertical-align: middle;
+}
+.strat-term-extreme {
+  color: #fde047;
+  font-weight: 800;
+}
 .strat-tag.neg {
   background: rgba(245, 158, 11, 0.16);
   color: #fbbf24;
