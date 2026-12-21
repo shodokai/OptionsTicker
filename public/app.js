@@ -9972,14 +9972,17 @@
     els.stratTbody.innerHTML = rows.map(r => {
       const rowStratId = r._strategyId || stratActiveId;
       const newBadge = r.isNew ? '<span class="strat-new-pill">NEW</span>' : '';
-      const isExtreme = Boolean(r.extremeContango) || (r.termRatio != null && Number(r.termRatio) <= 0.80);
+      const nextErValid = r.nextEr && r.nextEr !== 'N/A' && /^\d{4}-\d{2}-\d{2}/.test(String(r.nextEr));
+      const nextErDays = nextErValid ? Math.round((Date.parse(r.nextEr) - nowMsForEr) / 86400000) : null;
+      const cleanErForExtreme = nextErDays == null || nextErDays >= 55 || nextErDays < 0;
+      const isExtreme = cleanErForExtreme && (Boolean(r.extremeContango) || (r.termRatio != null && Number(r.termRatio) <= 0.80));
       const extremeBadge = isExtreme
-        ? '<span class="strat-extreme-pill" title="Extreme Contango (IV30/IV90 ≤ 0.80 — highest PF tier)">EXTREME</span>'
+        ? '<span class="strat-extreme-pill" title="Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80, ≥55d to ER)">EXTREME</span>'
         : '';
       const rowClsAttr = isExtreme ? ' class="strat-row-extreme"' : '';
       const termCls = isExtreme ? 'strat-term-extreme' : (r.termRatio != null && Number(r.termRatio) <= 0.88 ? 'strat-skew-cheap' : '');
       const termTitle = isExtreme
-        ? 'Extreme Contango (IV30/IV90 ≤ 0.80)'
+        ? 'Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80)'
         : (r.termRatio != null && Number(r.termRatio) <= 0.88 ? 'Deep Contango (IV30/IV90 ≤ 0.88)' : 'IV30 / IV90 Term Ratio');
       const skewStr = r.callSkewPts != null ? `${r.callSkewPts > 0 ? '+' : ''}${r.callSkewPts.toFixed(1)}` : '-';
       const skewCls = r.callSkewPts != null ? (r.callSkewPts <= 0.5 ? 'strat-skew-cheap' : 'strat-skew-rich') : '';
@@ -10006,8 +10009,6 @@
         ? `25d Call Strike Vol · OI ${Number(r.c25Oi).toLocaleString()}`
         : 'Chosen 25d Call Strike Volume';
       const c25IvStr = r.c25IV != null ? `${r.c25IV.toFixed(1)}%` : '-';
-      const nextErValid = r.nextEr && r.nextEr !== 'N/A' && /^\d{4}-\d{2}-\d{2}/.test(String(r.nextEr));
-      const nextErDays = nextErValid ? Math.round((Date.parse(r.nextEr) - nowMsForEr) / 86400000) : null;
       const nextErStr = nextErValid ? String(r.nextEr).slice(5, 10) : '-';
       const nextErTitle = nextErValid
         ? `Next Earnings: ${r.nextEr}${nextErDays != null ? ` (${nextErDays}d)` : ''}`
