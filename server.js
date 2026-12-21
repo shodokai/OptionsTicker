@@ -9,6 +9,14 @@ import { WebSocketServer } from 'ws';
 import { UnusualWhalesClient } from './lib/uwClient.js';
 import { FlowSimulator } from './lib/simulator.js';
 import {
+  STRATEGY_DEFS,
+  STRATEGY_MAP,
+  STRATEGY_SCHEDULE_ET,
+  StrategyEngine,
+  getDueScheduledSlot,
+  diffNewStrategyEntries
+} from './lib/strategies.js';
+import {
   MAX_USERS,
   SESSION_COOKIE_NAME,
   SESSION_TTL_MS,
@@ -1055,6 +1063,175 @@ async function sendMoveAlertPush(userId, alertObj) {
   }
 }
 
+// ==================== STRATEGIES ENGINE, PERSISTENCE & 3x/DAY ET SCHEDULER ====================
+const strategyEngine = new StrategyEngine(uwClient);
+const STRATEGIES_STATE_FILE = path.join(DATA_DIR, 'strategies-state.json');
+const ranStrategySlots = new Set();
+
+const strategiesState = {
+  results: {},
+  seenMaps: {},
+  alertsEnabled: {
+    'deep-contango-25d': true,
+    'neg-rate-coiled': true
+  },
+  recentAlerts: []
+};
+
+async function loadStrategiesState() {
+  try {
+    let saved = null;
+    if (isDbEnabled()) {
+      saved = await loadDbConfig('__strategies__');
+    } else if (fs.existsSync(STRATEGIES_STATE_FILE)) {
+      saved = JSON.parse(fs.readFileSync(STRATEGIES_STATE_FILE, 'utf8'));
+    }
+    if (saved && typeof saved === 'object') {
+      if (saved.results && typeof saved.results === 'object') strategiesState.results = saved.results;
+      if (saved.seenMaps && typeof saved.seenMaps === 'object') strategiesState.seenMaps = saved.seenMaps;
+      if (saved.alertsEnabled && typeof saved.alertsEnabled === 'object') {
+        strategiesState.alertsEnabled = { ...strategiesState.alertsEnabled, ...saved.alertsEnabled };
+      }
+      if (Array.isArray(saved.recentAlerts)) {
+        strategiesState.recentAlerts = saved.recentAlerts.slice(0, 60);
+      }
+    }
+  } catch (err) {
+    console.error('Failed to load strategies state:', err.message);
+  }
+}
+
+async function saveStrategiesState() {
+  try {
+    if (isDbEnabled()) {
+      await saveDbConfig('__strategies__', strategiesState);
+    } else {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(STRATEGIES_STATE_FILE, JSON.stringify(strategiesState, null, 2));
+    }
+  } catch (err) {
+    console.error('Failed to save strategies state:', err.message);
+  }
+}
+
+async function sendStrategyPushNotification(strategyDef, newRows) {
+  if (!Array.isArray(newRows) || newRows.length === 0) return;
+  try {
+    await ensureVapidKeys();
+    const tickers = newRows.slice(0, 5).map(r => r.ticker).join(', ');
+    const extra = newRows.length > 5 ? ` +${newRows.length - 5} more` : '';
+    const title = `New ${strategyDef.shortName}: ${tickers}${extra}`;
+    const first = newRows[0];
+    const detail = first.rebateRate != null
+      ? `${first.ticker} $${first.close} • Rebate ${first.rebateRate}% • IV30 ${first.iv30Pct}%`
+      : `${first.ticker} $${first.close} • IV30 ${first.iv30Pct}% • Contango ${first.termRatio ?? '-'}`;
+    const payload = JSON.stringify({
+      title,
+      body: detail,
+      symbol: first.ticker,
+      url: `/?sym=${encodeURIComponent(first.ticker)}`,
+      tag: `strategy-${strategyDef.id}-${first.ticker}`
+    });
+
+    for (const userId of userStates.keys()) {
+      const subs = await listPushSubscriptions(userId);
+      if (!subs || subs.length === 0) continue;
+      await Promise.all(subs.map(async (sub) => {
+        try {
+          await webpush.sendNotification(sub, payload);
+        } catch (err) {
+          if (err && (err.statusCode === 404 || err.statusCode === 410)) {
+            await deletePushSubscription(userId, sub.endpoint);
+          }
+        }
+      }));
+    }
+  } catch {
+    // Non-fatal push error
+  }
+}
+
+async function runAndRecordStrategies(strategyId = 'all', { forceRefresh = false, trigger = 'manual' } = {}) {
+  if (!uwClient.getStatus().hasApiKey || globalFeed.mode === 'sim') {
+    throw new Error('Live Unusual Whales API key required to run market-wide strategies');
+  }
+  const rawResults = await strategyEngine.runStrategies(strategyId, { forceRefresh });
+  const nowMs = Date.now();
+  const allNewAlerts = [];
+
+  for (const [sid, res] of Object.entries(rawResults)) {
+    const def = STRATEGY_MAP.get(sid);
+    const prevSeen = strategiesState.seenMaps[sid] || {};
+    const isBaseline = !strategiesState.results[sid] && Object.keys(prevSeen).length === 0;
+    const { newAlerts, updatedSeenMap, markedRows } = diffNewStrategyEntries(res.rows, prevSeen, nowMs, { isBaseline });
+
+    strategiesState.seenMaps[sid] = updatedSeenMap;
+    strategiesState.results[sid] = {
+      ...res,
+      trigger,
+      rows: markedRows
+    };
+
+    if (newAlerts.length > 0 && strategiesState.alertsEnabled[sid] !== false) {
+      const alertItems = newAlerts.map(r => ({
+        id: `strat:${sid}:${r.ticker}:${nowMs}`,
+        strategyId: sid,
+        strategyName: def?.shortName || sid,
+        ticker: r.ticker,
+        close: r.close,
+        iv30Pct: r.iv30Pct,
+        termRatio: r.termRatio ?? null,
+        callSkewPts: r.callSkewPts ?? null,
+        rebateRate: r.rebateRate ?? null,
+        recHedge: r.recHedge || null,
+        timestamp: nowMs,
+        trigger
+      }));
+      allNewAlerts.push(...alertItems);
+      strategiesState.recentAlerts = [...alertItems, ...strategiesState.recentAlerts].slice(0, 60);
+      if (def) {
+        sendStrategyPushNotification(def, newAlerts).catch(() => {});
+      }
+    }
+  }
+
+  await saveStrategiesState();
+  broadcast({
+    type: 'strategy-update',
+    strategyId,
+    results: strategiesState.results,
+    alertsEnabled: strategiesState.alertsEnabled,
+    recentAlerts: strategiesState.recentAlerts,
+    newAlerts: allNewAlerts
+  });
+
+  return {
+    results: strategiesState.results,
+    newAlerts: allNewAlerts,
+    alertsEnabled: strategiesState.alertsEnabled,
+    recentAlerts: strategiesState.recentAlerts
+  };
+}
+
+function checkStrategySchedule() {
+  if (globalFeed.mode === 'sim' || globalFeed.feedPaused || !uwClient.getStatus().hasApiKey) return;
+  const dueSlot = getDueScheduledSlot(Date.now(), ranStrategySlots);
+  if (!dueSlot) return;
+  ranStrategySlots.add(dueSlot);
+  if (ranStrategySlots.size > 30) {
+    const oldest = ranStrategySlots.values().next().value;
+    if (oldest) ranStrategySlots.delete(oldest);
+  }
+  console.log(`[Strategies] Running scheduled scan for slot ${dueSlot} ET`);
+  runAndRecordStrategies('all', { forceRefresh: true, trigger: `sched:${dueSlot}` })
+    .then(({ newAlerts }) => {
+      console.log(`[Strategies] Slot ${dueSlot} complete — ${newAlerts.length} new alerts`);
+    })
+    .catch((err) => {
+      console.error(`[Strategies] Scheduled run ${dueSlot} failed:`, err.message);
+    });
+}
+
 function evaluateMoveAlert(st, symbol, price, now = Date.now(), vol = null) {
   if (!st || !symbol || !Number.isFinite(price) || price <= 0) return null;
   if (!isRegularEquityMarketOpen(now) && !isEquityExtendedHours(now)) return null;
@@ -2025,6 +2202,108 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (pathname === '/api/strategies' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        ok: true,
+        strategies: STRATEGY_DEFS,
+        scheduleEt: STRATEGY_SCHEDULE_ET,
+        results: strategiesState.results,
+        alertsEnabled: strategiesState.alertsEnabled,
+        recentAlerts: strategiesState.recentAlerts,
+        running: strategyEngine.inFlight.size > 0
+      }, req);
+    }
+
+    if (pathname === '/api/strategies/run' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const sid = body?.strategyId && (body.strategyId === 'all' || STRATEGY_MAP.has(body.strategyId))
+          ? body.strategyId
+          : 'all';
+        const forceRefresh = Boolean(body?.forceRefresh);
+        const out = await runAndRecordStrategies(sid, { forceRefresh, trigger: 'manual' });
+        return sendJson(res, 200, {
+          ok: true,
+          strategies: STRATEGY_DEFS,
+          scheduleEt: STRATEGY_SCHEDULE_ET,
+          ...out,
+          running: strategyEngine.inFlight.size > 0
+        }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || 'Failed to run strategies' });
+      }
+    }
+
+    if (pathname === '/api/strategies/settings' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const sid = String(body?.strategyId || '');
+        if (!STRATEGY_MAP.has(sid)) {
+          return sendJson(res, 400, { error: 'Unknown strategyId' });
+        }
+        strategiesState.alertsEnabled[sid] = Boolean(body?.alertsEnabled);
+        await saveStrategiesState();
+        broadcast({
+          type: 'strategy-settings',
+          alertsEnabled: strategiesState.alertsEnabled
+        });
+        return sendJson(res, 200, { ok: true, alertsEnabled: strategiesState.alertsEnabled }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || 'Failed to save strategy settings' });
+      }
+    }
+
+    if (pathname === '/api/strategies/refresh-ticker' && req.method === 'POST') {
+      try {
+        if (!uwClient.getStatus().hasApiKey || globalFeed.mode === 'sim') {
+          return sendJson(res, 400, { error: 'Live Unusual Whales API key required to refresh ticker' });
+        }
+        const body = await readJsonBody(req);
+        const sid = String(body?.strategyId || '');
+        const ticker = sanitizeSymbol(body?.ticker || '');
+        if (!STRATEGY_MAP.has(sid) || !ticker) {
+          return sendJson(res, 400, { error: 'Valid strategyId and ticker required' });
+        }
+        const stratRes = strategiesState.results[sid];
+        const existingRow = Array.isArray(stratRes?.rows)
+          ? stratRes.rows.find(r => r.ticker === ticker) || null
+          : null;
+
+        const check = await strategyEngine.refreshSingleTicker(sid, ticker, existingRow);
+        if (stratRes && Array.isArray(stratRes.rows)) {
+          if (check.stillValid) {
+            const idx = stratRes.rows.findIndex(r => r.ticker === ticker);
+            if (idx >= 0) stratRes.rows[idx] = check.row;
+            else stratRes.rows.push(check.row);
+          } else {
+            stratRes.rows = stratRes.rows.filter(r => r.ticker !== ticker);
+          }
+          if (stratRes.funnel) stratRes.funnel.finalCount = stratRes.rows.length;
+          await saveStrategiesState();
+          broadcast({
+            type: 'strategy-update',
+            strategyId: sid,
+            results: strategiesState.results,
+            alertsEnabled: strategiesState.alertsEnabled,
+            recentAlerts: strategiesState.recentAlerts,
+            newAlerts: []
+          });
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          strategyId: sid,
+          ticker,
+          stillValid: check.stillValid,
+          reasons: check.reasons || [],
+          row: check.row || null,
+          results: strategiesState.results
+        }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || 'Failed to refresh strategy ticker' });
+      }
+    }
+
     if (pathname === '/api/poll' && req.method === 'GET') {
       if (globalFeed.feedPaused) {
         return sendJson(res, 200, {
@@ -2512,6 +2791,7 @@ function checkSessionRollover() {
 }
 setInterval(checkSessionRollover, 30000);
 setInterval(() => expireMoveAlerts(Date.now()), 2000);
+setInterval(checkStrategySchedule, 60000);
 
 // During pre-market (04:00-09:30 ET) and after-hours (16:00-20:00 ET), periodically refresh
 // last traded price & prev_close via low-priority REST so extended-hours moves stay live.
@@ -2526,6 +2806,7 @@ setInterval(() => {
 async function bootstrap() {
   await initDb();
   await ensureVapidKeys().catch(() => {});
+  await loadStrategiesState();
   if (isDbEnabled()) {
     await cleanupDbSessions(currentSessionDate);
   }

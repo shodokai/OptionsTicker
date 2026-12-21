@@ -1,0 +1,206 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  prefilterScreenerForStrategies,
+  diffNewStrategyEntries,
+  getDueScheduledSlot,
+  StrategyEngine
+} from '../lib/strategies.js';
+
+test('prefilterScreenerForStrategies filters by price, opt vol, IV cap, and ex-earnings for each strategy', () => {
+  const nowMs = Date.parse('2026-12-21T15:00:00Z');
+  const rows = [
+    // Valid for both
+    { ticker: 'PLTR', issue_type: 'Common Stock', close: 204, avg_30_day_call_volume: 100000, avg_30_day_put_volume: 80000, iv30d: 0.44, volatility_90: 0.53, iv_percentile_1y: 6, next_earnings_date: '2027-02-01' },
+    // Valid for Neg-Rate ($10-$20), excluded from Deep Contango (>$20)
+    { ticker: 'HSAI', issue_type: 'ADR', close: 17.3, avg_30_day_call_volume: 800, avg_30_day_put_volume: 425, iv30d: 0.58, volatility_90: 0.65, iv_percentile_1y: 11, next_earnings_date: '2027-02-20' },
+    // Excluded: ETF
+    { ticker: 'SPY', issue_type: 'ETF', close: 250, avg_30_day_call_volume: 500000, avg_30_day_put_volume: 500000, iv30d: 0.18, volatility_90: 0.22, iv_percentile_1y: 5, next_earnings_date: null },
+    // Excluded: IV > 70% for Deep Contango, but <= 85% for Neg-Rate
+    { ticker: 'HIGHV', issue_type: 'Common Stock', close: 45, avg_30_day_call_volume: 1000, avg_30_day_put_volume: 500, iv30d: 0.78, volatility_90: 0.85, iv_percentile_1y: 25, next_earnings_date: '2027-03-01' },
+    // Excluded: imminent earnings (in 10 days)
+    { ticker: 'SOONER', issue_type: 'Common Stock', close: 80, avg_30_day_call_volume: 2000, avg_30_day_put_volume: 1000, iv30d: 0.40, volatility_90: 0.48, iv_percentile_1y: 10, next_earnings_date: '2026-12-31' },
+    // Excluded: low option volume (<500)
+    { ticker: 'ILLIQ', issue_type: 'Common Stock', close: 50, avg_30_day_call_volume: 100, avg_30_day_put_volume: 150, iv30d: 0.35, volatility_90: 0.42, iv_percentile_1y: 8, next_earnings_date: '2027-02-20' }
+  ];
+
+  const { deepContangoPre, negRatePre } = prefilterScreenerForStrategies(rows, nowMs);
+  assert.deepEqual(deepContangoPre.map(r => r.ticker), ['PLTR']);
+  assert.deepEqual(negRatePre.map(r => r.ticker), ['PLTR', 'HSAI', 'HIGHV']);
+});
+
+test('diffNewStrategyEntries suppresses baseline spam, alerts new entries, and enforces 3-day cooldown', () => {
+  const t0 = Date.parse('2026-12-21T15:00:00Z');
+  // Baseline run
+  const base = diffNewStrategyEntries([{ ticker: 'PLTR' }, { ticker: 'GEO' }], {}, t0, { isBaseline: true });
+  assert.equal(base.newAlerts.length, 0);
+  assert.ok(base.updatedSeenMap.PLTR > 0);
+
+  // 2 hours later: GTLB enters, PLTR stays -> only GTLB alerts
+  const t1 = t0 + 2 * 3600 * 1000;
+  const run2 = diffNewStrategyEntries([{ ticker: 'PLTR' }, { ticker: 'GTLB' }], base.updatedSeenMap, t1, { isBaseline: false });
+  assert.deepEqual(run2.newAlerts.map(r => r.ticker), ['GTLB']);
+  assert.equal(run2.markedRows.find(r => r.ticker === 'GTLB').isNew, true);
+  assert.equal(run2.markedRows.find(r => r.ticker === 'PLTR').isNew, false);
+
+  // 1 day later: GEO flickers back in -> still inside 3-day cooldown, should NOT re-alert
+  const t2 = t0 + 24 * 3600 * 1000;
+  const run3 = diffNewStrategyEntries([{ ticker: 'GEO' }], run2.updatedSeenMap, t2, { isBaseline: false });
+  assert.equal(run3.newAlerts.length, 0);
+
+  // 4 days later: GEO re-enters after cooldown -> SHOULD alert again
+  const t3 = t0 + 4 * 24 * 3600 * 1000;
+  const run4 = diffNewStrategyEntries([{ ticker: 'GEO' }], run3.updatedSeenMap, t3, { isBaseline: false });
+  assert.deepEqual(run4.newAlerts.map(r => r.ticker), ['GEO']);
+});
+
+test('getDueScheduledSlot fires on 10:00, 12:30, 15:30 ET weekdays and skips weekends or already-ran slots', () => {
+  const ran = new Set();
+  // Mon Dec 21, 2026 10:03 ET = 15:03 UTC (EST = UTC-5)
+  const mon1003 = Date.parse('2026-12-21T15:03:00Z');
+  const slot1 = getDueScheduledSlot(mon1003, ran);
+  assert.equal(slot1, '2026-12-21@10:00');
+  ran.add(slot1);
+  // Second check in same window returns null
+  assert.equal(getDueScheduledSlot(mon1003 + 60000, ran), null);
+
+  // Mon Dec 21, 2026 11:00 ET = 16:00 UTC -> not due
+  assert.equal(getDueScheduledSlot(Date.parse('2026-12-21T16:00:00Z'), ran), null);
+
+  // Mon Dec 21, 2026 15:32 ET = 20:32 UTC -> 15:30 slot due
+  assert.equal(getDueScheduledSlot(Date.parse('2026-12-21T20:32:00Z'), ran), '2026-12-21@15:30');
+
+  // Sun Dec 20, 2026 10:03 ET -> weekend, returns null
+  assert.equal(getDueScheduledSlot(Date.parse('2026-12-20T15:03:00Z'), new Set()), null);
+});
+
+test('StrategyEngine runs shared waterfall, caches daily history, and skips borrow/greeks calls for filtered-out tickers', async () => {
+  const calls = [];
+  // Build 70-day synthetic uptrending series with negative spot-vol correlation for GOOD, and downtrend for BAD
+  function makeSeries(isUp) {
+    const out30 = [];
+    const out90 = [];
+    let px = 100;
+    let iv = 0.55;
+    const baseMs = Date.parse('2026-09-01');
+    for (let i = 0; i < 70; i++) {
+      const d = new Date(baseMs + i * 86400000).toISOString().slice(0, 10);
+      const step = isUp ? (i % 3 === 0 ? -0.4 : 0.9) : (i % 3 === 0 ? 0.3 : -0.9);
+      px = Math.max(25, px + step);
+      iv = Math.max(0.25, Math.min(0.65, iv - step * 0.006));
+      out30.push({ date: d, price: px, implied_volatility: iv });
+      out90.push({ date: d, implied_volatility: iv / 0.82 }); // 0.82 contango
+    }
+    return { out30, out90 };
+  }
+  const goodSeries = makeSeries(true);
+  const badSeries = makeSeries(false);
+
+  const mockUw = {
+    async fetchUwJsonSafe(ep, params = {}) {
+      calls.push(ep);
+      if (ep === '/api/screener/stocks') {
+        return {
+          data: [
+            { ticker: 'GOOD', issue_type: 'Common Stock', close: 130, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 1000, iv30d: 0.38, volatility_90: 0.46, iv_percentile_1y: 5, next_earnings_date: '2027-02-20' },
+            { ticker: 'BAD', issue_type: 'Common Stock', close: 60, avg_30_day_call_volume: 2000, avg_30_day_put_volume: 1000, iv30d: 0.45, volatility_90: 0.55, iv_percentile_1y: 8, next_earnings_date: '2027-02-20' }
+          ]
+        };
+      }
+      if (ep.includes('/GOOD/volatility/realized')) return { data: params.days === 63 ? goodSeries.out90 : goodSeries.out30 };
+      if (ep.includes('/BAD/volatility/realized')) return { data: params.days === 63 ? badSeries.out90 : badSeries.out30 };
+      if (ep.includes('/options-volume')) return { data: [] };
+      if (ep === '/api/shorts/GOOD/data') {
+        return { data: [{ timestamp: '2026-12-21T10:00:00Z', fee_rate: '15.0', rebate_rate: '-10.8', short_shares_available: 150000 }] };
+      }
+      if (ep.includes('/expiry-breakdown')) return { data: [{ expires: '2027-01-29' }] };
+      if (ep.includes('/greeks')) {
+        return {
+          data: [
+            { strike: 130, call_delta: 0.50, call_volatility: 0.42 },
+            { strike: 145, call_delta: 0.25, call_volatility: 0.39 }
+          ]
+        };
+      }
+      return { data: [] };
+    }
+  };
+
+  const engine = new StrategyEngine(mockUw);
+  const res = await engine.runStrategies('all', { forceRefresh: true });
+
+  assert.equal(res['deep-contango-25d'].rows.length, 1);
+  assert.equal(res['deep-contango-25d'].rows[0].ticker, 'GOOD');
+  assert.equal(res['deep-contango-25d'].rows[0].callSkewPts, -3.0);
+
+  assert.equal(res['neg-rate-coiled'].rows.length, 1);
+  assert.equal(res['neg-rate-coiled'].rows[0].ticker, 'GOOD');
+  assert.equal(res['neg-rate-coiled'].rows[0].rebateRate, -10.8);
+
+  // Verify waterfall efficiency: BAD (below 50-DMA) must NEVER trigger /shorts/BAD/data or /BAD/greeks!
+  assert.equal(calls.some(c => c.includes('/shorts/BAD/')), false);
+  assert.equal(calls.some(c => c.includes('/BAD/greeks')), false);
+
+  // Verify daily history cache: GOOD's volatility/realized was only fetched ONCE (2 calls: days=21 & 63), NOT twice across both strategies!
+  const goodVolCalls = calls.filter(c => c.includes('/GOOD/volatility/realized')).length;
+  assert.equal(goodVolCalls, 2);
+});
+
+test('StrategyEngine.refreshSingleTicker updates still-valid row live and invalidates when skew bids up or rebate flips positive', async () => {
+  const out30 = [];
+  const out90 = [];
+  let px = 100;
+  let iv = 0.55;
+  const baseMs = Date.parse('2026-09-01');
+  for (let i = 0; i < 70; i++) {
+    const d = new Date(baseMs + i * 86400000).toISOString().slice(0, 10);
+    const step = i % 3 === 0 ? -0.4 : 0.9;
+    px += step;
+    iv = Math.max(0.25, iv - step * 0.006);
+    out30.push({ date: d, price: px, implied_volatility: iv });
+    out90.push({ date: d, implied_volatility: iv / 0.82 });
+  }
+
+  let live25dIv = 0.39; // starts cheap vs 0.42 ATM
+  let liveRebate = -8.5;
+
+  const mockUw = {
+    async fetchUwJsonSafe(ep, params = {}) {
+      if (ep.includes('/stock-state')) return { data: { close: 134.5 } };
+      if (ep.includes('/interpolated-iv')) return { data: [{ days: 30, volatility: 0.38 }, { days: 90, volatility: 0.47 }] };
+      if (ep.includes('/volatility/realized')) return { data: params.days === 63 ? out90 : out30 };
+      if (ep.includes('/options-volume')) return { data: [] };
+      if (ep.includes('/shorts/TEST/data')) return { data: [{ timestamp: '2026-12-21T15:00:00Z', fee_rate: String(4.2 - liveRebate), rebate_rate: String(liveRebate), short_shares_available: 100000 }] };
+      if (ep.includes('/expiry-breakdown')) return { data: [{ expires: '2027-01-29' }] };
+      if (ep.includes('/greeks')) {
+        return {
+          data: [
+            { strike: 135, call_delta: 0.50, call_volatility: 0.42 },
+            { strike: 150, call_delta: 0.25, call_volatility: live25dIv }
+          ]
+        };
+      }
+      return { data: [] };
+    }
+  };
+
+  const engine = new StrategyEngine(mockUw);
+
+  // 1. Deep Contango still valid -> updates close and callSkewPts
+  const okRes = await engine.refreshSingleTicker('deep-contango-25d', 'TEST', { ticker: 'TEST', close: 130, nextEr: '2027-02-20' });
+  assert.equal(okRes.stillValid, true);
+  assert.equal(okRes.row.close, 134.5);
+  assert.equal(okRes.row.callSkewPts, -3.0);
+
+  // 2. Call wing bids up (+2.0 pts over ATM) -> invalidated with reason!
+  live25dIv = 0.44;
+  const badSkew = await engine.refreshSingleTicker('deep-contango-25d', 'TEST', okRes.row);
+  assert.equal(badSkew.stillValid, false);
+  assert.ok(badSkew.reasons.some(r => r.includes('25d call wing bid up')));
+
+  // 3. Neg-Rate: rebate flips positive -> invalidated with reason!
+  liveRebate = 1.5;
+  const badReb = await engine.refreshSingleTicker('neg-rate-coiled', 'TEST', { ticker: 'TEST', close: 134.5, nextEr: '2027-02-20' });
+  assert.equal(badReb.stillValid, false);
+  assert.ok(badReb.reasons.some(r => r.includes('Rebate no longer negative')));
+});

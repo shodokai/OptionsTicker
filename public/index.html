@@ -45,6 +45,10 @@
         <button id="tab-scanner" type="button" class="tab-item" title="LiveVol-style Custom Stock &amp; Volatility Scanner">
           <span>Scanner</span>
         </button>
+        <button id="tab-strategies" type="button" class="tab-item" title="Scheduled Options Volatility Strategies (Deep Contango 25d Call &amp; Negative-Rebate Squeeze)">
+          <span>Strategies</span>
+          <span id="tab-strategies-count" class="tab-count mono hidden">0</span>
+        </button>
         <button id="tab-news" type="button" class="tab-item" title="Live WebSocket &amp; REST Market and Portfolio News">
           <span>News</span>
           <span id="tab-news-count" class="tab-count mono">0</span>
@@ -621,6 +625,64 @@
               <div id="scan-empty" class="empty-overlay hidden">
                 <h3>No matching symbols</h3>
                 <p>Adjust your scan filters in the Scan Constructor or click <strong>RUN SCAN</strong> to refresh market data.</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <!-- Right Full-Bleed Scheduled Volatility Strategies Pane -->
+      <main id="strategies-main" class="tape-pane scan-pane hidden">
+        <div class="scan-layout">
+          <!-- Left Strategy Selector & Recent Alerts Sidebar -->
+          <aside class="scan-sidebar strat-sidebar">
+            <div class="scan-sidebar-head">
+              <span>Strategies</span>
+              <span id="strat-schedule-pill" class="strat-sched-pill mono" title="Auto-runs Mon–Fri during market hours">3x/day ET</span>
+            </div>
+            <div class="scan-group">
+              <div class="scan-group-title">Select Strategy</div>
+              <div id="strat-list" class="scan-list strat-list"></div>
+            </div>
+            <div class="scan-group strat-alerts-group">
+              <div class="scan-group-title">
+                <span>Recent New-Entry Alerts</span>
+              </div>
+              <div id="strat-alerts-feed" class="strat-alerts-feed">
+                <div class="strat-empty-note">No new-entry alerts yet.</div>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Right Active Strategy Results Area -->
+          <section class="scan-results-pane">
+            <div class="scan-results-head strat-results-head">
+              <div class="scan-results-title-wrap">
+                <div class="strat-title-row">
+                  <h2 id="strat-active-title" class="scan-results-title">Deep Contango — Hedged 25d Call</h2>
+                  <span id="strat-active-badge" class="strat-badge">Core Workhorse</span>
+                </div>
+                <span id="strat-active-desc" class="scan-results-desc"></span>
+              </div>
+              <div class="scan-results-actions">
+                <span id="strat-loading-badge" class="rh-badge-status hidden">Running waterfall...</span>
+                <span id="strat-meta-pill" class="scan-total-pill mono">Not run yet</span>
+                <button id="btn-strat-alerts-toggle" type="button" class="btn-xs" title="Toggle push &amp; in-app alerts when new tickers enter this strategy">🔔 Alerts ON</button>
+                <button id="btn-strat-run-one" type="button" class="btn-xs btn-xs-blue" title="Run selected strategy now">↻ RUN STRATEGY</button>
+                <button id="btn-strat-run-all" type="button" class="btn-xs" title="Run all strategies using shared waterfall cache">↻ RUN ALL</button>
+              </div>
+            </div>
+
+            <div id="strat-funnel-bar" class="strat-funnel-bar mono hidden"></div>
+
+            <div id="strat-scroll" class="tape-scroll scan-scroll">
+              <table id="strat-table" class="tape-table scan-table strat-table">
+                <thead id="strat-thead"></thead>
+                <tbody id="strat-tbody"></tbody>
+              </table>
+              <div id="strat-empty" class="empty-overlay hidden">
+                <h3 id="strat-empty-title">No strategy results yet</h3>
+                <p id="strat-empty-msg">Click <strong>↻ RUN STRATEGY</strong> to execute the live market-wide waterfall scan, or wait for the next scheduled run (10:00, 12:30, 15:30 ET).</p>
               </div>
             </div>
           </section>

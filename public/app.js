@@ -953,6 +953,26 @@
     tabOptions: $('tab-options'),
     tabVolChart: $('tab-vol-chart'),
     tabScanner: $('tab-scanner'),
+    tabStrategies: $('tab-strategies'),
+    tabStrategiesCount: $('tab-strategies-count'),
+    strategiesMain: $('strategies-main'),
+    stratSchedulePill: $('strat-schedule-pill'),
+    stratList: $('strat-list'),
+    stratAlertsFeed: $('strat-alerts-feed'),
+    stratActiveTitle: $('strat-active-title'),
+    stratActiveBadge: $('strat-active-badge'),
+    stratActiveDesc: $('strat-active-desc'),
+    stratLoadingBadge: $('strat-loading-badge'),
+    stratMetaPill: $('strat-meta-pill'),
+    btnStratAlertsToggle: $('btn-strat-alerts-toggle'),
+    btnStratRunOne: $('btn-strat-run-one'),
+    btnStratRunAll: $('btn-strat-run-all'),
+    stratFunnelBar: $('strat-funnel-bar'),
+    stratThead: $('strat-thead'),
+    stratTbody: $('strat-tbody'),
+    stratEmpty: $('strat-empty'),
+    stratEmptyTitle: $('strat-empty-title'),
+    stratEmptyMsg: $('strat-empty-msg'),
     tabNews: $('tab-news'),
     tabNewsCount: $('tab-news-count'),
     tabFundamentals: $('tab-fundamentals'),
@@ -2927,6 +2947,7 @@
     if (els.tabOptions) els.tabOptions.classList.toggle('active', view === 'options');
     if (els.tabVolChart) els.tabVolChart.classList.toggle('active', view === 'vol-chart');
     if (els.tabScanner) els.tabScanner.classList.toggle('active', view === 'scanner');
+    if (els.tabStrategies) els.tabStrategies.classList.toggle('active', view === 'strategies');
     if (els.tabNews) els.tabNews.classList.toggle('active', view === 'news');
     if (els.tabFundamentals) els.tabFundamentals.classList.toggle('active', view === 'fundamentals');
     if (els.tabTs) els.tabTs.classList.toggle('active', view === 'ts');
@@ -2936,10 +2957,11 @@
     if (els.optionsMain) els.optionsMain.classList.toggle('hidden', view !== 'options');
     if (els.volChartMain) els.volChartMain.classList.toggle('hidden', view !== 'vol-chart');
     if (els.scannerMain) els.scannerMain.classList.toggle('hidden', view !== 'scanner');
+    if (els.strategiesMain) els.strategiesMain.classList.toggle('hidden', view !== 'strategies');
     if (els.newsMain) els.newsMain.classList.toggle('hidden', view !== 'news');
     if (els.fundMain) els.fundMain.classList.toggle('hidden', view !== 'fundamentals');
     if (els.tsMain) els.tsMain.classList.toggle('hidden', view !== 'ts');
-    if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'vol-chart' || view === 'scanner' || view === 'ts' || view === 'news' || view === 'fundamentals');
+    if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'vol-chart' || view === 'scanner' || view === 'strategies' || view === 'ts' || view === 'news' || view === 'fundamentals');
 
     if (view === 'tape') {
       if (tapeDirty) {
@@ -2988,6 +3010,14 @@
         loadScannerUniverse(false);
       } else {
         runActiveScan();
+      }
+    } else if (view === 'strategies') {
+      stratUnreadAlerts = 0;
+      updateStrategiesBadge();
+      if (!stratLoaded) {
+        loadStrategiesData();
+      } else {
+        renderStrategiesView();
       }
     } else if (view === 'ts') {
       if (els.tsDateInput && !els.tsDateInput.value) {
@@ -4541,6 +4571,13 @@
           clearMoveAlertSymbols(syms);
         } else if (msg.type === 'news') {
           ingestNewsItem(msg.item);
+        } else if (msg.type === 'strategy-update') {
+          handleStrategyUpdateMsg(msg);
+        } else if (msg.type === 'strategy-settings') {
+          if (msg.alertsEnabled) {
+            stratAlertsEnabled = { ...stratAlertsEnabled, ...msg.alertsEnabled };
+            if (activeView === 'strategies') renderStrategiesView();
+          }
         } else if (msg.type === 'config') {
           serverConfig = msg.config;
           syncCustomScansFromServer(msg.config);
@@ -9515,6 +9552,452 @@
       showToast('Failed to trigger test alert');
     }
   });
+
+  // ==================== SCHEDULED VOLATILITY STRATEGIES TAB ====================
+  let stratDefs = [];
+  let stratScheduleEt = ['10:00', '12:30', '15:30'];
+  let stratResults = {};
+  let stratAlertsEnabled = { 'deep-contango-25d': true, 'neg-rate-coiled': true };
+  let stratRecentAlerts = [];
+  let stratActiveId = 'deep-contango-25d';
+  let stratLoaded = false;
+  let stratRunning = false;
+  let stratUnreadAlerts = 0;
+  let stratSort = { key: 'score', dir: 'desc' };
+
+  function updateStrategiesBadge() {
+    if (!els.tabStrategiesCount) return;
+    els.tabStrategiesCount.textContent = String(stratUnreadAlerts);
+    els.tabStrategiesCount.classList.toggle('hidden', stratUnreadAlerts <= 0);
+  }
+
+  function formatStratTime(ts) {
+    if (!ts) return 'Never';
+    try {
+      return new Date(ts).toLocaleTimeString('en-US', {
+        timeZone: 'America/New_York',
+        hour: '2-digit',
+        minute: '2-digit'
+      }) + ' ET';
+    } catch {
+      return '';
+    }
+  }
+
+  function handleStrategyUpdateMsg(msg) {
+    if (msg.results) stratResults = msg.results;
+    if (msg.alertsEnabled) stratAlertsEnabled = { ...stratAlertsEnabled, ...msg.alertsEnabled };
+    if (Array.isArray(msg.recentAlerts)) stratRecentAlerts = msg.recentAlerts;
+    stratLoaded = true;
+    stratRunning = false;
+
+    const fresh = Array.isArray(msg.newAlerts) ? msg.newAlerts : [];
+    if (fresh.length > 0) {
+      if (activeView !== 'strategies') {
+        stratUnreadAlerts += fresh.length;
+        updateStrategiesBadge();
+      }
+      const tickers = fresh.slice(0, 4).map(a => a.ticker).join(', ');
+      const extra = fresh.length > 4 ? ` +${fresh.length - 4}` : '';
+      showToast(`New ${fresh[0].strategyName} setup: ${tickers}${extra}`);
+      if (typeof playAlertChime === 'function' && prefs?.rhSoundEnabled !== false) {
+        try { playAlertChime(); } catch {}
+      }
+    }
+    if (activeView === 'strategies') renderStrategiesView();
+  }
+
+  async function loadStrategiesData() {
+    try {
+      const res = await fetch('/api/strategies');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to load strategies');
+      stratDefs = Array.isArray(data.strategies) ? data.strategies : [];
+      if (Array.isArray(data.scheduleEt)) stratScheduleEt = data.scheduleEt;
+      stratResults = data.results || {};
+      stratAlertsEnabled = { ...stratAlertsEnabled, ...(data.alertsEnabled || {}) };
+      stratRecentAlerts = Array.isArray(data.recentAlerts) ? data.recentAlerts : [];
+      stratRunning = Boolean(data.running);
+      stratLoaded = true;
+      if (stratDefs.length && !stratDefs.some(s => s.id === stratActiveId)) {
+        stratActiveId = stratDefs[0].id;
+      }
+      renderStrategiesView();
+    } catch (err) {
+      showToast(err.message || 'Failed to load strategies');
+    }
+  }
+
+  async function runStrategiesNow(strategyId) {
+    if (stratRunning) return;
+    stratRunning = true;
+    renderStrategiesHeader();
+    try {
+      const res = await fetch('/api/strategies/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ strategyId, forceRefresh: true })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || `Strategy run failed (HTTP ${res.status})`);
+      if (Array.isArray(data.strategies)) stratDefs = data.strategies;
+      stratResults = data.results || stratResults;
+      stratAlertsEnabled = { ...stratAlertsEnabled, ...(data.alertsEnabled || {}) };
+      stratRecentAlerts = Array.isArray(data.recentAlerts) ? data.recentAlerts : stratRecentAlerts;
+      stratLoaded = true;
+      const freshCount = Array.isArray(data.newAlerts) ? data.newAlerts.length : 0;
+      showToast(freshCount > 0
+        ? `Scan complete — ${freshCount} new ticker${freshCount === 1 ? '' : 's'} entered`
+        : 'Strategy scan complete');
+    } catch (err) {
+      showToast(err.message || 'Failed to run strategy');
+    } finally {
+      stratRunning = false;
+      renderStrategiesView();
+    }
+  }
+
+  async function toggleActiveStrategyAlerts() {
+    const nextVal = stratAlertsEnabled[stratActiveId] === false;
+    stratAlertsEnabled[stratActiveId] = nextVal;
+    renderStrategiesHeader();
+    try {
+      const res = await fetch('/api/strategies/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ strategyId: stratActiveId, alertsEnabled: nextVal })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to save alert setting');
+      if (data.alertsEnabled) stratAlertsEnabled = { ...stratAlertsEnabled, ...data.alertsEnabled };
+      showToast(`New-entry alerts ${nextVal ? 'ENABLED' : 'MUTED'} for ${stratDefs.find(s => s.id === stratActiveId)?.shortName || stratActiveId}`);
+    } catch (err) {
+      showToast(err.message || 'Failed to update strategy alert setting');
+    }
+  }
+
+  function jumpToSymbolFromStrategy(ticker, targetView) {
+    const sym = sanitizeSymbol(ticker);
+    if (!sym) return;
+    quoteBoxSymbol = sym;
+    if (targetView === 'vol-chart') {
+      vcSymbol = sym;
+      switchView('vol-chart');
+      loadVolChart(sym);
+    } else {
+      optChainSymbol = sym;
+      switchView('options');
+      loadOptionsSymbol(sym);
+    }
+  }
+
+  function renderStrategiesSidebar() {
+    if (els.stratSchedulePill) {
+      els.stratSchedulePill.textContent = stratScheduleEt.join(' · ') + ' ET';
+    }
+    if (els.stratList) {
+      els.stratList.innerHTML = stratDefs.map(def => {
+        const res = stratResults[def.id];
+        const count = res?.rows?.length ?? 0;
+        const ranTxt = res?.ranAt ? formatStratTime(res.ranAt) : 'Not run';
+        const alertsOn = stratAlertsEnabled[def.id] !== false;
+        const activeCls = def.id === stratActiveId ? ' active' : '';
+        return `<button type="button" class="strat-item${activeCls}" data-strat-id="${def.id}">
+          <div class="strat-item-top">
+            <span class="strat-item-name">${escapeHtml(def.shortName)}</span>
+            <span class="strat-item-count mono">${count}</span>
+          </div>
+          <div class="strat-item-sub">
+            <span>${escapeHtml(def.badge || '')}</span>
+            <span class="mono">${alertsOn ? '🔔' : '🔕'} ${ranTxt}</span>
+          </div>
+        </button>`;
+      }).join('');
+    }
+    if (els.stratAlertsFeed) {
+      if (!stratRecentAlerts.length) {
+        els.stratAlertsFeed.innerHTML = '<div class="strat-empty-note">No new-entry alerts yet. Alerts fire automatically when a fresh ticker enters a strategy on scheduled or manual runs.</div>';
+      } else {
+        els.stratAlertsFeed.innerHTML = stratRecentAlerts.slice(0, 20).map(a => {
+          const detail = a.rebateRate != null
+            ? `Rebate ${a.rebateRate}% · IV ${a.iv30Pct}%`
+            : `IV ${a.iv30Pct}% · Contango ${a.termRatio ?? '-'}${a.callSkewPts != null ? ` · Skew ${a.callSkewPts > 0 ? '+' : ''}${a.callSkewPts}` : ''}`;
+          return `<div class="strat-alert-card" data-alert-sym="${escapeHtml(a.ticker)}">
+            <div class="strat-alert-top">
+              <span class="mono">${escapeHtml(a.ticker)} $${Number(a.close || 0).toFixed(2)}</span>
+              <span class="mono">${formatStratTime(a.timestamp)}</span>
+            </div>
+            <div class="strat-alert-sub">${escapeHtml(a.strategyName)} · ${escapeHtml(detail)}</div>
+          </div>`;
+        }).join('');
+      }
+    }
+  }
+
+  function renderStrategiesHeader() {
+    const def = stratDefs.find(s => s.id === stratActiveId);
+    const res = stratResults[stratActiveId];
+    if (els.stratActiveTitle) els.stratActiveTitle.textContent = def?.name || 'Strategy';
+    if (els.stratActiveBadge) {
+      els.stratActiveBadge.textContent = def?.badge || '';
+      els.stratActiveBadge.classList.toggle('convex', stratActiveId === 'neg-rate-coiled');
+    }
+    if (els.stratActiveDesc) els.stratActiveDesc.textContent = def?.summary || '';
+    if (els.stratLoadingBadge) els.stratLoadingBadge.classList.toggle('hidden', !stratRunning);
+    if (els.btnStratRunOne) els.btnStratRunOne.disabled = stratRunning;
+    if (els.btnStratRunAll) els.btnStratRunAll.disabled = stratRunning;
+
+    const alertsOn = stratAlertsEnabled[stratActiveId] !== false;
+    if (els.btnStratAlertsToggle) {
+      els.btnStratAlertsToggle.textContent = alertsOn ? '🔔 Alerts ON' : '🔕 Alerts OFF';
+      els.btnStratAlertsToggle.classList.toggle('btn-xs-blue', alertsOn);
+    }
+    if (els.stratMetaPill) {
+      if (res?.ranAt) {
+        const sec = res.durationMs ? ` (${(res.durationMs / 1000).toFixed(1)}s)` : '';
+        els.stratMetaPill.textContent = `${res.rows.length} setups · ${formatStratTime(res.ranAt)}${sec}`;
+      } else {
+        els.stratMetaPill.textContent = 'Not run yet';
+      }
+    }
+    if (els.stratFunnelBar) {
+      const f = res?.funnel;
+      if (f) {
+        const parts = [
+          `Screener: ${f.screenerTotal?.toLocaleString() ?? '-'}`,
+          `Pass 0 (Price/OptVol/IV/Ex-ER): ${f.pass0Pre ?? '-'}`,
+          `Pass 1 (>50DMA & Vol): ${f.pass1TrendVol ?? '-'}`
+        ];
+        if (f.pass2NegRebate != null) parts.push(`Pass 2 (Rebate < 0%): ${f.pass2NegRebate}`);
+        parts.push(`Final Cheap-Wing Setups: ${f.finalCount ?? 0}`);
+        els.stratFunnelBar.textContent = `Waterfall: ${parts.join('  →  ')}`;
+        els.stratFunnelBar.classList.remove('hidden');
+      } else {
+        els.stratFunnelBar.classList.add('hidden');
+      }
+    }
+  }
+
+  function renderStrategiesTable() {
+    if (!els.stratThead || !els.stratTbody) return;
+    const res = stratResults[stratActiveId];
+    const rows = Array.isArray(res?.rows) ? [...res.rows] : [];
+    const isNeg = stratActiveId === 'neg-rate-coiled';
+
+    const cols = isNeg
+      ? [
+          { key: 'ticker', label: 'Ticker' },
+          { key: 'close', label: 'Price', num: true },
+          { key: 'avgOptVol', label: 'Avg Opt', num: true },
+          { key: 'feeRate', label: 'Borrow Fee', num: true },
+          { key: 'rebateRate', label: 'Rebate', num: true },
+          { key: 'feeChg7d', label: '7d Fee Δ', num: true },
+          { key: 'ret20Pct', label: '20d Ret', num: true },
+          { key: 'iv30Pct', label: 'IV30', num: true },
+          { key: 'ivPct1y', label: '1Y IV%', num: true },
+          { key: 'termRatio', label: 'IV30/90', num: true },
+          { key: 'expiry', label: 'Exp' },
+          { key: 'c25K', label: '25d K', num: true },
+          { key: 'callSkewPts', label: '25dC-ATM', num: true },
+          { key: 'score', label: 'Score', num: true },
+          { key: 'actions', label: 'Open' }
+        ]
+      : [
+          { key: 'ticker', label: 'Ticker' },
+          { key: 'close', label: 'Price', num: true },
+          { key: 'avgOptVol', label: 'Avg Opt', num: true },
+          { key: 'ret20Pct', label: '20d Ret', num: true },
+          { key: 'iv30Pct', label: 'IV30', num: true },
+          { key: 'ivPct1y', label: '1Y IV%', num: true },
+          { key: 'ivInHvPct', label: '1Y HV%', num: true },
+          { key: 'termRatio', label: 'IV30/90', num: true },
+          { key: 'corrSv30', label: 'Corr30', num: true },
+          { key: 'expiry', label: 'Exp' },
+          { key: 'c25K', label: '25d K', num: true },
+          { key: 'callSkewPts', label: '25dC-ATM', num: true },
+          { key: 'recHedge', label: 'Hedge' },
+          { key: 'score', label: 'Score', num: true },
+          { key: 'actions', label: 'Open' }
+        ];
+
+    els.stratThead.innerHTML = '<tr>' + cols.map(c => {
+      const arrow = stratSort.key === c.key ? (stratSort.dir === 'asc' ? ' ▲' : ' ▼') : '';
+      const cls = c.num ? 'num' : '';
+      return `<th class="${cls}" data-strat-sort="${c.key}" style="cursor:${c.key === 'actions' ? 'default' : 'pointer'}">${c.label}${arrow}</th>`;
+    }).join('') + '</tr>';
+
+    if (rows.length === 0) {
+      els.stratTbody.innerHTML = '';
+      if (els.stratEmpty) els.stratEmpty.classList.remove('hidden');
+      if (els.stratEmptyTitle) els.stratEmptyTitle.textContent = res?.ranAt ? 'No matching stocks right now' : 'No strategy results yet';
+      if (els.stratEmptyMsg) {
+        els.stratEmptyMsg.innerHTML = res?.ranAt
+          ? 'No stocks currently pass every filter in this waterfall. Scheduled runs will alert you automatically when a new name enters.'
+          : 'Click <strong>↻ RUN STRATEGY</strong> to execute the live market-wide waterfall scan, or wait for the next scheduled run (10:00, 12:30, 15:30 ET).';
+      }
+      return;
+    }
+
+    if (els.stratEmpty) els.stratEmpty.classList.add('hidden');
+
+    const { key, dir } = stratSort;
+    rows.sort((a, b) => {
+      const va = a[key];
+      const vb = b[key];
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      if (typeof va === 'number' && typeof vb === 'number') {
+        return dir === 'asc' ? va - vb : vb - va;
+      }
+      return dir === 'asc'
+        ? String(va).localeCompare(String(vb))
+        : String(vb).localeCompare(String(va));
+    });
+
+    els.stratTbody.innerHTML = rows.map(r => {
+      const newBadge = r.isNew ? '<span class="strat-new-pill">NEW</span>' : '';
+      const skewStr = r.callSkewPts != null ? `${r.callSkewPts > 0 ? '+' : ''}${r.callSkewPts.toFixed(1)}` : '-';
+      const skewCls = r.callSkewPts != null ? (r.callSkewPts <= 0.5 ? 'strat-skew-cheap' : 'strat-skew-rich') : '';
+      const expStr = r.expiry ? `${r.expiry.slice(5)}${r.preErExp === false ? '*' : ''}` : '-';
+      const isRefreshing = stratRefreshingTickers.has(`${stratActiveId}:${r.ticker}`);
+      const refreshedTitle = r.refreshedAt ? `Last verified ${formatStratTime(r.refreshedAt)} — click to re-check live` : 'Re-check live price, IV & 25d skew — removes row if no longer valid';
+      const actionsHtml = `<span class="strat-row-actions">
+        <button type="button" class="strat-mini-link" data-refresh-ticker="${escapeHtml(r.ticker)}" title="${escapeHtml(refreshedTitle)}" ${isRefreshing ? 'disabled' : ''}>${isRefreshing ? '…' : '↻'}</button>
+        <button type="button" class="strat-mini-link" data-jump-opt="${escapeHtml(r.ticker)}" title="Open Options Chain">Chain</button>
+        <button type="button" class="strat-mini-link" data-jump-vc="${escapeHtml(r.ticker)}" title="Open Vol Chart">Vol</button>
+      </span>`;
+
+      if (isNeg) {
+        const feeChgStr = r.feeChg7d != null ? `${r.feeChg7d > 0 ? '+' : ''}${r.feeChg7d.toFixed(1)}%` : '-';
+        return `<tr>
+          <td class="mono"><strong>${escapeHtml(r.ticker)}</strong>${newBadge}</td>
+          <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+          <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
+          <td class="num mono">${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}</td>
+          <td class="num mono strat-neg-rebate">${r.rebateRate != null ? r.rebateRate.toFixed(1) + '%' : '-'}</td>
+          <td class="num mono">${feeChgStr}</td>
+          <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
+          <td class="num mono">${r.iv30Pct}%</td>
+          <td class="num mono">${r.ivPct1y != null ? r.ivPct1y + '%' : '-'}</td>
+          <td class="num mono">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
+          <td class="mono">${expStr}</td>
+          <td class="num mono">${r.c25K ?? '-'}</td>
+          <td class="num mono ${skewCls}">${skewStr}</td>
+          <td class="num mono"><strong>${r.score}</strong></td>
+          <td>${actionsHtml}</td>
+        </tr>`;
+      }
+
+      return `<tr>
+        <td class="mono"><strong>${escapeHtml(r.ticker)}</strong>${newBadge}</td>
+        <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+        <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
+        <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
+        <td class="num mono">${r.iv30Pct}%</td>
+        <td class="num mono">${r.ivPct1y != null ? r.ivPct1y + '%' : '-'}</td>
+        <td class="num mono">${r.ivInHvPct != null ? r.ivInHvPct + '%' : '-'}</td>
+        <td class="num mono">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
+        <td class="num mono">${r.corrSv30 != null ? r.corrSv30.toFixed(2) : '-'}</td>
+        <td class="mono">${expStr}</td>
+        <td class="num mono">${r.c25K ?? '-'}</td>
+        <td class="num mono ${skewCls}">${skewStr}</td>
+        <td><span class="strat-hedge-pill">${escapeHtml(r.recHedge || '-20d')}</span></td>
+        <td class="num mono"><strong>${r.score}</strong></td>
+        <td>${actionsHtml}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  const stratRefreshingTickers = new Set();
+
+  async function refreshStrategyTickerRow(ticker) {
+    const sym = sanitizeSymbol(ticker);
+    if (!sym) return;
+    const key = `${stratActiveId}:${sym}`;
+    if (stratRefreshingTickers.has(key)) return;
+    stratRefreshingTickers.add(key);
+    renderStrategiesTable();
+    try {
+      const res = await fetch('/api/strategies/refresh-ticker', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ strategyId: stratActiveId, ticker: sym })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error || `Refresh failed (HTTP ${res.status})`);
+      if (data.results) stratResults = data.results;
+      if (data.stillValid && data.row) {
+        const skewNote = data.row.callSkewPts != null ? `, 25dC-ATM ${data.row.callSkewPts > 0 ? '+' : ''}${data.row.callSkewPts}` : '';
+        showToast(`${sym} still qualifies ($${Number(data.row.close).toFixed(2)}, IV30 ${data.row.iv30Pct}%${skewNote})`);
+      } else {
+        const reason = Array.isArray(data.reasons) && data.reasons.length ? data.reasons[0] : 'no longer meets strategy criteria';
+        showToast(`Removed ${sym} — ${reason}`);
+      }
+    } catch (err) {
+      showToast(err.message || `Failed to refresh ${sym}`);
+    } finally {
+      stratRefreshingTickers.delete(key);
+      renderStrategiesView();
+    }
+  }
+
+  function renderStrategiesView() {
+    renderStrategiesSidebar();
+    renderStrategiesHeader();
+    renderStrategiesTable();
+  }
+
+  if (els.tabStrategies) {
+    els.tabStrategies.addEventListener('click', () => switchView('strategies'));
+  }
+  if (els.stratList) {
+    els.stratList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-strat-id]');
+      if (!btn) return;
+      stratActiveId = btn.dataset.stratId;
+      stratSort = { key: 'score', dir: 'desc' };
+      renderStrategiesView();
+    });
+  }
+  if (els.stratAlertsFeed) {
+    els.stratAlertsFeed.addEventListener('click', (e) => {
+      const card = e.target.closest('[data-alert-sym]');
+      if (card) jumpToSymbolFromStrategy(card.dataset.alertSym, 'options');
+    });
+  }
+  if (els.btnStratRunOne) {
+    els.btnStratRunOne.addEventListener('click', () => runStrategiesNow(stratActiveId));
+  }
+  if (els.btnStratRunAll) {
+    els.btnStratRunAll.addEventListener('click', () => runStrategiesNow('all'));
+  }
+  if (els.btnStratAlertsToggle) {
+    els.btnStratAlertsToggle.addEventListener('click', () => toggleActiveStrategyAlerts());
+  }
+  if (els.stratThead) {
+    els.stratThead.addEventListener('click', (e) => {
+      const th = e.target.closest('[data-strat-sort]');
+      if (!th || th.dataset.stratSort === 'actions') return;
+      const k = th.dataset.stratSort;
+      if (stratSort.key === k) {
+        stratSort.dir = stratSort.dir === 'desc' ? 'asc' : 'desc';
+      } else {
+        stratSort = { key: k, dir: k === 'ticker' ? 'asc' : 'desc' };
+      }
+      renderStrategiesTable();
+    });
+  }
+  if (els.stratTbody) {
+    els.stratTbody.addEventListener('click', (e) => {
+      const refBtn = e.target.closest('[data-refresh-ticker]');
+      if (refBtn) return refreshStrategyTickerRow(refBtn.dataset.refreshTicker);
+      const optBtn = e.target.closest('[data-jump-opt]');
+      if (optBtn) return jumpToSymbolFromStrategy(optBtn.dataset.jumpOpt, 'options');
+      const vcBtn = e.target.closest('[data-jump-vc]');
+      if (vcBtn) return jumpToSymbolFromStrategy(vcBtn.dataset.jumpVc, 'vol-chart');
+    });
+  }
 
   // Boot
   const isMobileViewport = window.innerWidth <= 768;

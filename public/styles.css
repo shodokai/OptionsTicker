@@ -4923,3 +4923,191 @@ body.opt-resizing * {
 
 
 
+
+
+/* --- Scheduled Volatility Strategies Tab --- */
+.strat-sidebar {
+  width: 268px;
+  min-width: 240px;
+}
+.strat-sched-pill {
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+.strat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.strat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  transition: background 0.12s, border-color 0.12s;
+}
+.strat-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.strat-item.active {
+  background: rgba(18, 97, 196, 0.22);
+  border-color: #38bdf8;
+}
+.strat-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.strat-item-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.strat-item-count {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-bright);
+}
+.strat-item-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+.strat-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.strat-badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.strat-badge.convex {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.strat-funnel-bar {
+  padding: 5px 12px;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: rgba(15, 23, 42, 0.55);
+  border-bottom: 1px solid var(--border);
+}
+.strat-new-pill {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: #059669;
+  color: #fff;
+  vertical-align: middle;
+}
+.strat-hedge-pill {
+  display: inline-block;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+.strat-hedge-pill.unhedged {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+.strat-skew-cheap {
+  color: #34d399;
+  font-weight: 600;
+}
+.strat-skew-rich {
+  color: #f87171;
+  font-weight: 600;
+}
+.strat-neg-rebate {
+  color: #fbbf24;
+  font-weight: 700;
+}
+.strat-alerts-group {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+.strat-alerts-feed {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 360px;
+}
+.strat-alert-card {
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  background: rgba(16, 185, 129, 0.08);
+  cursor: pointer;
+  font-size: 11px;
+}
+.strat-alert-card:hover {
+  background: rgba(16, 185, 129, 0.16);
+}
+.strat-alert-top {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+  color: var(--text-bright);
+}
+.strat-alert-sub {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.strat-empty-note {
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 6px 2px;
+}
+.strat-row-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+.strat-mini-link {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--border);
+  color: var(--text-bright);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 10px;
+  cursor: pointer;
+}
+.strat-mini-link:hover {
+  background: #1261c4;
+  border-color: #38bdf8;
+}
