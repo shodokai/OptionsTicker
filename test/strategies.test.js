@@ -204,3 +204,34 @@ test('StrategyEngine.refreshSingleTicker updates still-valid row live and invali
   assert.equal(badReb.stillValid, false);
   assert.ok(badReb.reasons.some(r => r.includes('Rebate no longer negative')));
 });
+
+test('StrategyEngine.getLive25dSkew extracts 25d call NBBO market, mid, spread %, delta, and IV from /option-contracts', async () => {
+  const mockUw = {
+    async fetchUwJsonSafe(ep) {
+      if (ep.includes('/expiry-breakdown')) return { data: [{ expires: '2027-01-29' }] };
+      if (ep.includes('/option-contracts')) {
+        return {
+          data: [
+            { option_symbol: 'PLTR270129C00205000', delta: 0.51, implied_volatility: 0.445, nbbo_bid: 12.10, nbbo_ask: 12.40, volume: 900, open_interest: 4200 },
+            { option_symbol: 'PLTR270129C00230000', delta: 0.24, implied_volatility: 0.415, nbbo_bid: 3.25, nbbo_ask: 3.55, volume: 246, open_interest: 580 },
+            { option_symbol: 'PLTR270129P00205000', delta: -0.49, implied_volatility: 0.460, nbbo_bid: 11.50, nbbo_ask: 11.80, volume: 500, open_interest: 2100 }
+          ]
+        };
+      }
+      return { data: [] };
+    }
+  };
+  const engine = new StrategyEngine(mockUw);
+  const skew = await engine.getLive25dSkew('PLTR', '2027-02-01', Date.parse('2026-12-21T15:00:00Z'));
+  assert.equal(skew.expiry, '2027-01-29');
+  assert.equal(skew.preErExp, true);
+  assert.equal(skew.c25K, 230);
+  assert.equal(skew.c25Delta, 0.24);
+  assert.equal(skew.c25IV, 41.5);
+  assert.equal(skew.c25Bid, 3.25);
+  assert.equal(skew.c25Ask, 3.55);
+  assert.equal(skew.c25Mid, 3.4);
+  assert.equal(skew.c25SpreadPct, 8.8);
+  assert.equal(skew.callSkewPts, -3.0);
+  assert.equal(skew.cheapCallWing, true);
+});
