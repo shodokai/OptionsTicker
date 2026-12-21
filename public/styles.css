@@ -5111,3 +5111,53 @@ body.opt-resizing * {
   background: #1261c4;
   border-color: #38bdf8;
 }
+
+.strat-all-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  margin-bottom: 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s, border-color 0.12s;
+}
+.strat-all-box:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.strat-all-box.active {
+  background: rgba(18, 97, 196, 0.22);
+  border-color: #38bdf8;
+}
+.strat-all-box input[type="checkbox"] {
+  accent-color: #38bdf8;
+  cursor: pointer;
+  margin: 0;
+}
+.strat-all-label {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.strat-tag {
+  display: inline-block;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.strat-tag.deep {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+.strat-tag.neg {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}

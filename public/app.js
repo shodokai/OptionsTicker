@@ -957,6 +957,9 @@
     tabStrategiesCount: $('tab-strategies-count'),
     strategiesMain: $('strategies-main'),
     stratSchedulePill: $('strat-schedule-pill'),
+    stratAllBox: $('strat-all-box'),
+    chkStratAll: $('chk-strat-all'),
+    stratAllCount: $('strat-all-count'),
     stratList: $('strat-list'),
     stratAlertsFeed: $('strat-alerts-feed'),
     stratActiveTitle: $('strat-active-title'),
@@ -9560,6 +9563,7 @@
   let stratAlertsEnabled = { 'deep-contango-25d': true, 'neg-rate-coiled': true };
   let stratRecentAlerts = [];
   let stratActiveId = 'deep-contango-25d';
+  let stratShowAll = true;
   let stratLoaded = false;
   let stratRunning = false;
   let stratUnreadAlerts = 0;
@@ -9695,13 +9699,18 @@
     if (els.stratSchedulePill) {
       els.stratSchedulePill.textContent = stratScheduleEt.join(' · ') + ' ET';
     }
+    const totalCount = stratDefs.reduce((sum, def) => sum + (stratResults[def.id]?.rows?.length ?? 0), 0);
+    if (els.stratAllCount) els.stratAllCount.textContent = String(totalCount);
+    if (els.chkStratAll) els.chkStratAll.checked = stratShowAll;
+    if (els.stratAllBox) els.stratAllBox.classList.toggle('active', stratShowAll);
+
     if (els.stratList) {
       els.stratList.innerHTML = stratDefs.map(def => {
         const res = stratResults[def.id];
         const count = res?.rows?.length ?? 0;
         const ranTxt = res?.ranAt ? formatStratTime(res.ranAt) : 'Not run';
         const alertsOn = stratAlertsEnabled[def.id] !== false;
-        const activeCls = def.id === stratActiveId ? ' active' : '';
+        const activeCls = (!stratShowAll && def.id === stratActiveId) ? ' active' : '';
         return `<button type="button" class="strat-item${activeCls}" data-strat-id="${def.id}">
           <div class="strat-item-top">
             <span class="strat-item-name">${escHtml(def.shortName)}</span>
@@ -9735,6 +9744,37 @@
   }
 
   function renderStrategiesHeader() {
+    if (stratShowAll) {
+      const totalCount = stratDefs.reduce((sum, def) => sum + (stratResults[def.id]?.rows?.length ?? 0), 0);
+      const latestRan = stratDefs.reduce((mx, def) => Math.max(mx, stratResults[def.id]?.ranAt || 0), 0);
+      if (els.stratActiveTitle) els.stratActiveTitle.textContent = 'All Strategies — Combined Opportunities';
+      if (els.stratActiveBadge) {
+        els.stratActiveBadge.textContent = 'Ranked Best → Worst';
+        els.stratActiveBadge.classList.remove('convex');
+      }
+      if (els.stratActiveDesc) {
+        els.stratActiveDesc.textContent = 'All active setups across every strategy combined and ranked by conviction score. Click any individual strategy on the left to filter.';
+      }
+      if (els.stratLoadingBadge) els.stratLoadingBadge.classList.toggle('hidden', !stratRunning);
+      if (els.btnStratRunOne) els.btnStratRunOne.classList.add('hidden');
+      if (els.btnStratAlertsToggle) els.btnStratAlertsToggle.classList.add('hidden');
+      if (els.btnStratRunAll) {
+        els.btnStratRunAll.disabled = stratRunning;
+        els.btnStratRunAll.classList.add('btn-xs-blue');
+      }
+      if (els.stratMetaPill) {
+        els.stratMetaPill.textContent = latestRan
+          ? `${totalCount} total setups · ${formatStratTime(latestRan)}`
+          : 'Not run yet';
+      }
+      if (els.stratFunnelBar) {
+        const parts = stratDefs.map(def => `${def.shortName}: ${stratResults[def.id]?.rows?.length ?? 0}`);
+        els.stratFunnelBar.textContent = `Combined View  |  ${parts.join('   ·   ')}`;
+        els.stratFunnelBar.classList.toggle('hidden', !latestRan);
+      }
+      return;
+    }
+
     const def = stratDefs.find(s => s.id === stratActiveId);
     const res = stratResults[stratActiveId];
     if (els.stratActiveTitle) els.stratActiveTitle.textContent = def?.name || 'Strategy';
@@ -9744,11 +9784,18 @@
     }
     if (els.stratActiveDesc) els.stratActiveDesc.textContent = def?.summary || '';
     if (els.stratLoadingBadge) els.stratLoadingBadge.classList.toggle('hidden', !stratRunning);
-    if (els.btnStratRunOne) els.btnStratRunOne.disabled = stratRunning;
-    if (els.btnStratRunAll) els.btnStratRunAll.disabled = stratRunning;
+    if (els.btnStratRunOne) {
+      els.btnStratRunOne.classList.remove('hidden');
+      els.btnStratRunOne.disabled = stratRunning;
+    }
+    if (els.btnStratRunAll) {
+      els.btnStratRunAll.disabled = stratRunning;
+      els.btnStratRunAll.classList.remove('btn-xs-blue');
+    }
 
     const alertsOn = stratAlertsEnabled[stratActiveId] !== false;
     if (els.btnStratAlertsToggle) {
+      els.btnStratAlertsToggle.classList.remove('hidden');
       els.btnStratAlertsToggle.textContent = alertsOn ? '🔔 Alerts ON' : '🔕 Alerts OFF';
       els.btnStratAlertsToggle.classList.toggle('btn-xs-blue', alertsOn);
     }
@@ -9780,45 +9827,87 @@
 
   function renderStrategiesTable() {
     if (!els.stratThead || !els.stratTbody) return;
-    const res = stratResults[stratActiveId];
-    const rows = Array.isArray(res?.rows) ? [...res.rows] : [];
-    const isNeg = stratActiveId === 'neg-rate-coiled';
 
-    const cols = isNeg
+    let rows = [];
+    let hasRun = false;
+    if (stratShowAll) {
+      for (const def of stratDefs) {
+        const res = stratResults[def.id];
+        if (res?.ranAt) hasRun = true;
+        if (Array.isArray(res?.rows)) {
+          for (const r of res.rows) {
+            rows.push({
+              ...r,
+              _strategyId: def.id,
+              _strategyName: def.shortName
+            });
+          }
+        }
+      }
+    } else {
+      const res = stratResults[stratActiveId];
+      hasRun = Boolean(res?.ranAt);
+      if (Array.isArray(res?.rows)) {
+        const def = stratDefs.find(s => s.id === stratActiveId);
+        rows = res.rows.map(r => ({ ...r, _strategyId: stratActiveId, _strategyName: def?.shortName || stratActiveId }));
+      }
+    }
+
+    const isNeg = !stratShowAll && stratActiveId === 'neg-rate-coiled';
+
+    const cols = stratShowAll
       ? [
           { key: 'ticker', label: 'Ticker' },
+          { key: '_strategyName', label: 'Strategy' },
           { key: 'close', label: 'Price', num: true },
           { key: 'avgOptVol', label: 'Avg Opt', num: true },
-          { key: 'feeRate', label: 'Borrow Fee', num: true },
+          { key: 'ret20Pct', label: '20d Ret', num: true },
+          { key: 'iv30Pct', label: 'IV30', num: true },
+          { key: 'ivPct1y', label: '1Y IV%', num: true },
+          { key: 'termRatio', label: 'IV30/90', num: true },
           { key: 'rebateRate', label: 'Rebate', num: true },
-          { key: 'feeChg7d', label: '7d Fee Δ', num: true },
-          { key: 'ret20Pct', label: '20d Ret', num: true },
-          { key: 'iv30Pct', label: 'IV30', num: true },
-          { key: 'ivPct1y', label: '1Y IV%', num: true },
-          { key: 'termRatio', label: 'IV30/90', num: true },
-          { key: 'expiry', label: 'Exp' },
-          { key: 'c25K', label: '25d K', num: true },
-          { key: 'callSkewPts', label: '25dC-ATM', num: true },
-          { key: 'score', label: 'Score', num: true },
-          { key: 'actions', label: 'Open' }
-        ]
-      : [
-          { key: 'ticker', label: 'Ticker' },
-          { key: 'close', label: 'Price', num: true },
-          { key: 'avgOptVol', label: 'Avg Opt', num: true },
-          { key: 'ret20Pct', label: '20d Ret', num: true },
-          { key: 'iv30Pct', label: 'IV30', num: true },
-          { key: 'ivPct1y', label: '1Y IV%', num: true },
-          { key: 'ivInHvPct', label: '1Y HV%', num: true },
-          { key: 'termRatio', label: 'IV30/90', num: true },
-          { key: 'corrSv30', label: 'Corr30', num: true },
           { key: 'expiry', label: 'Exp' },
           { key: 'c25K', label: '25d K', num: true },
           { key: 'callSkewPts', label: '25dC-ATM', num: true },
           { key: 'recHedge', label: 'Hedge' },
           { key: 'score', label: 'Score', num: true },
           { key: 'actions', label: 'Open' }
-        ];
+        ]
+      : isNeg
+        ? [
+            { key: 'ticker', label: 'Ticker' },
+            { key: 'close', label: 'Price', num: true },
+            { key: 'avgOptVol', label: 'Avg Opt', num: true },
+            { key: 'feeRate', label: 'Borrow Fee', num: true },
+            { key: 'rebateRate', label: 'Rebate', num: true },
+            { key: 'feeChg7d', label: '7d Fee Δ', num: true },
+            { key: 'ret20Pct', label: '20d Ret', num: true },
+            { key: 'iv30Pct', label: 'IV30', num: true },
+            { key: 'ivPct1y', label: '1Y IV%', num: true },
+            { key: 'termRatio', label: 'IV30/90', num: true },
+            { key: 'expiry', label: 'Exp' },
+            { key: 'c25K', label: '25d K', num: true },
+            { key: 'callSkewPts', label: '25dC-ATM', num: true },
+            { key: 'score', label: 'Score', num: true },
+            { key: 'actions', label: 'Open' }
+          ]
+        : [
+            { key: 'ticker', label: 'Ticker' },
+            { key: 'close', label: 'Price', num: true },
+            { key: 'avgOptVol', label: 'Avg Opt', num: true },
+            { key: 'ret20Pct', label: '20d Ret', num: true },
+            { key: 'iv30Pct', label: 'IV30', num: true },
+            { key: 'ivPct1y', label: '1Y IV%', num: true },
+            { key: 'ivInHvPct', label: '1Y HV%', num: true },
+            { key: 'termRatio', label: 'IV30/90', num: true },
+            { key: 'corrSv30', label: 'Corr30', num: true },
+            { key: 'expiry', label: 'Exp' },
+            { key: 'c25K', label: '25d K', num: true },
+            { key: 'callSkewPts', label: '25dC-ATM', num: true },
+            { key: 'recHedge', label: 'Hedge' },
+            { key: 'score', label: 'Score', num: true },
+            { key: 'actions', label: 'Open' }
+          ];
 
     els.stratThead.innerHTML = '<tr>' + cols.map(c => {
       const arrow = stratSort.key === c.key ? (stratSort.dir === 'asc' ? ' ▲' : ' ▼') : '';
@@ -9829,11 +9918,11 @@
     if (rows.length === 0) {
       els.stratTbody.innerHTML = '';
       if (els.stratEmpty) els.stratEmpty.classList.remove('hidden');
-      if (els.stratEmptyTitle) els.stratEmptyTitle.textContent = res?.ranAt ? 'No matching stocks right now' : 'No strategy results yet';
+      if (els.stratEmptyTitle) els.stratEmptyTitle.textContent = hasRun ? 'No matching stocks right now' : 'No strategy results yet';
       if (els.stratEmptyMsg) {
-        els.stratEmptyMsg.innerHTML = res?.ranAt
-          ? 'No stocks currently pass every filter in this waterfall. Scheduled runs will alert you automatically when a new name enters.'
-          : 'Click <strong>↻ RUN STRATEGY</strong> to execute the live market-wide waterfall scan, or wait for the next scheduled run (10:00, 12:30, 15:30 ET).';
+        els.stratEmptyMsg.innerHTML = hasRun
+          ? 'No stocks currently pass every filter. Scheduled runs will alert you automatically when a new name enters.'
+          : 'Click <strong>↻ RUN ALL</strong> to execute the live market-wide waterfall scan, or wait for the next scheduled run (10:00, 12:30, 15:30 ET).';
       }
       return;
     }
@@ -9844,29 +9933,60 @@
     rows.sort((a, b) => {
       const va = a[key];
       const vb = b[key];
-      if (va == null && vb == null) return 0;
+      if (va == null && vb == null) return (b.score - a.score) || ((a.callSkewPts ?? 99) - (b.callSkewPts ?? 99));
       if (va == null) return 1;
       if (vb == null) return -1;
+      let cmp = 0;
       if (typeof va === 'number' && typeof vb === 'number') {
-        return dir === 'asc' ? va - vb : vb - va;
+        cmp = dir === 'asc' ? va - vb : vb - va;
+      } else {
+        cmp = dir === 'asc'
+          ? String(va).localeCompare(String(vb))
+          : String(vb).localeCompare(String(va));
       }
-      return dir === 'asc'
-        ? String(va).localeCompare(String(vb))
-        : String(vb).localeCompare(String(va));
+      if (cmp !== 0) return cmp;
+      return (b.score - a.score) || ((a.callSkewPts ?? 99) - (b.callSkewPts ?? 99)) || ((b.avgOptVol || 0) - (a.avgOptVol || 0));
     });
 
     els.stratTbody.innerHTML = rows.map(r => {
+      const rowStratId = r._strategyId || stratActiveId;
       const newBadge = r.isNew ? '<span class="strat-new-pill">NEW</span>' : '';
       const skewStr = r.callSkewPts != null ? `${r.callSkewPts > 0 ? '+' : ''}${r.callSkewPts.toFixed(1)}` : '-';
       const skewCls = r.callSkewPts != null ? (r.callSkewPts <= 0.5 ? 'strat-skew-cheap' : 'strat-skew-rich') : '';
       const expStr = r.expiry ? `${r.expiry.slice(5)}${r.preErExp === false ? '*' : ''}` : '-';
-      const isRefreshing = stratRefreshingTickers.has(`${stratActiveId}:${r.ticker}`);
+      const isRefreshing = stratRefreshingTickers.has(`${rowStratId}:${r.ticker}`);
       const refreshedTitle = r.refreshedAt ? `Last verified ${formatStratTime(r.refreshedAt)} — click to re-check live` : 'Re-check live price, IV & 25d skew — removes row if no longer valid';
       const actionsHtml = `<span class="strat-row-actions">
-        <button type="button" class="strat-mini-link" data-refresh-ticker="${escHtml(r.ticker)}" title="${escHtml(refreshedTitle)}" ${isRefreshing ? 'disabled' : ''}>${isRefreshing ? '…' : '↻'}</button>
+        <button type="button" class="strat-mini-link" data-refresh-ticker="${escHtml(r.ticker)}" data-refresh-strat="${escHtml(rowStratId)}" title="${escHtml(refreshedTitle)}" ${isRefreshing ? 'disabled' : ''}>${isRefreshing ? '…' : '↻'}</button>
         <button type="button" class="strat-mini-link" data-jump-opt="${escHtml(r.ticker)}" title="Open Options Chain">Chain</button>
         <button type="button" class="strat-mini-link" data-jump-vc="${escHtml(r.ticker)}" title="Open Vol Chart">Vol</button>
       </span>`;
+
+      if (stratShowAll) {
+        const isRowNeg = rowStratId === 'neg-rate-coiled';
+        const tagCls = isRowNeg ? 'neg' : 'deep';
+        const hedgeCls = isRowNeg ? 'strat-hedge-pill unhedged' : 'strat-hedge-pill';
+        const rebateCell = r.rebateRate != null
+          ? `<td class="num mono strat-neg-rebate">${r.rebateRate.toFixed(1)}%</td>`
+          : `<td class="num mono muted">ETB</td>`;
+        return `<tr>
+          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${newBadge}</td>
+          <td><span class="strat-tag ${tagCls}">${escHtml(r._strategyName || rowStratId)}</span></td>
+          <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+          <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
+          <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
+          <td class="num mono">${r.iv30Pct}%</td>
+          <td class="num mono">${r.ivPct1y != null ? r.ivPct1y + '%' : '-'}</td>
+          <td class="num mono">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
+          ${rebateCell}
+          <td class="mono">${expStr}</td>
+          <td class="num mono">${r.c25K ?? '-'}</td>
+          <td class="num mono ${skewCls}">${skewStr}</td>
+          <td><span class="${hedgeCls}">${escHtml(r.recHedge || '-20d')}</span></td>
+          <td class="num mono"><strong>${r.score}</strong></td>
+          <td>${actionsHtml}</td>
+        </tr>`;
+      }
 
       if (isNeg) {
         const feeChgStr = r.feeChg7d != null ? `${r.feeChg7d > 0 ? '+' : ''}${r.feeChg7d.toFixed(1)}%` : '-';
@@ -9911,10 +10031,11 @@
 
   const stratRefreshingTickers = new Set();
 
-  async function refreshStrategyTickerRow(ticker) {
+  async function refreshStrategyTickerRow(ticker, targetStrategyId) {
     const sym = sanitizeSymbol(ticker);
-    if (!sym) return;
-    const key = `${stratActiveId}:${sym}`;
+    const sid = targetStrategyId || stratActiveId;
+    if (!sym || !sid) return;
+    const key = `${sid}:${sym}`;
     if (stratRefreshingTickers.has(key)) return;
     stratRefreshingTickers.add(key);
     renderStrategiesTable();
@@ -9922,7 +10043,7 @@
       const res = await fetch('/api/strategies/refresh-ticker', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ strategyId: stratActiveId, ticker: sym })
+        body: JSON.stringify({ strategyId: sid, ticker: sym })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || `Refresh failed (HTTP ${res.status})`);
@@ -9951,10 +10072,18 @@
   if (els.tabStrategies) {
     els.tabStrategies.addEventListener('click', () => switchView('strategies'));
   }
+  if (els.chkStratAll) {
+    els.chkStratAll.addEventListener('change', () => {
+      stratShowAll = Boolean(els.chkStratAll.checked);
+      stratSort = { key: 'score', dir: 'desc' };
+      renderStrategiesView();
+    });
+  }
   if (els.stratList) {
     els.stratList.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-strat-id]');
       if (!btn) return;
+      stratShowAll = false;
       stratActiveId = btn.dataset.stratId;
       stratSort = { key: 'score', dir: 'desc' };
       renderStrategiesView();
@@ -9991,7 +10120,7 @@
   if (els.stratTbody) {
     els.stratTbody.addEventListener('click', (e) => {
       const refBtn = e.target.closest('[data-refresh-ticker]');
-      if (refBtn) return refreshStrategyTickerRow(refBtn.dataset.refreshTicker);
+      if (refBtn) return refreshStrategyTickerRow(refBtn.dataset.refreshTicker, refBtn.dataset.refreshStrat);
       const optBtn = e.target.closest('[data-jump-opt]');
       if (optBtn) return jumpToSymbolFromStrategy(optBtn.dataset.jumpOpt, 'options');
       const vcBtn = e.target.closest('[data-jump-vc]');
