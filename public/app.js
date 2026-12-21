@@ -9875,7 +9875,6 @@
           { key: 'ticker', label: 'Ticker' },
           { key: '_strategyName', label: 'Strategy' },
           { key: 'close', label: 'Price', num: true },
-          { key: 'avgOptVol', label: 'Avg Opt', num: true },
           { key: 'ret20Pct', label: '20d Ret', num: true },
           { key: 'iv30Pct', label: 'IV30', num: true },
           { key: 'ivPct1y', label: 'IV30 %', num: true },
@@ -9883,6 +9882,7 @@
           { key: 'rebateRate', label: 'Rebate', num: true },
           { key: 'expiry', label: '25d Call' },
           { key: 'c25Mid', label: 'NBBO', num: true },
+          { key: 'c25Vol', label: 'Vol', num: true },
           { key: 'c25IV', label: '25d IV', num: true },
           { key: 'callSkewPts', label: '25dC-ATM', num: true },
           { key: 'recHedge', label: 'Hedge' },
@@ -9893,7 +9893,6 @@
         ? [
             { key: 'ticker', label: 'Ticker' },
             { key: 'close', label: 'Price', num: true },
-            { key: 'avgOptVol', label: 'Avg Opt', num: true },
             { key: 'feeRate', label: 'Fee', num: true },
             { key: 'rebateRate', label: 'Rebate', num: true },
             { key: 'feeChg7d', label: '7d Δ', num: true },
@@ -9903,6 +9902,7 @@
             { key: 'termRatio', label: 'IV30/90', num: true },
             { key: 'expiry', label: '25d Call' },
             { key: 'c25Mid', label: 'NBBO', num: true },
+            { key: 'c25Vol', label: 'Vol', num: true },
             { key: 'c25IV', label: '25d IV', num: true },
             { key: 'callSkewPts', label: '25dC-ATM', num: true },
             { key: 'score', label: 'Score', num: true },
@@ -9911,7 +9911,6 @@
         : [
             { key: 'ticker', label: 'Ticker' },
             { key: 'close', label: 'Price', num: true },
-            { key: 'avgOptVol', label: 'Avg Opt', num: true },
             { key: 'ret20Pct', label: '20d Ret', num: true },
             { key: 'iv30Pct', label: 'IV30', num: true },
             { key: 'ivPct1y', label: 'IV30 %', num: true },
@@ -9919,6 +9918,7 @@
             { key: 'termRatio', label: 'IV30/90', num: true },
             { key: 'expiry', label: '25d Call' },
             { key: 'c25Mid', label: 'NBBO', num: true },
+            { key: 'c25Vol', label: 'Vol', num: true },
             { key: 'c25IV', label: '25d IV', num: true },
             { key: 'callSkewPts', label: '25dC-ATM', num: true },
             { key: 'recHedge', label: 'Hedge' },
@@ -9997,6 +9997,10 @@
       const nbboTitle = (r.c25Mid != null)
         ? `Mid $${r.c25Mid.toFixed(2)}${r.c25SpreadPct != null ? ` · Spread ${r.c25SpreadPct}%` : ''}`
         : 'Click ↻ to load live NBBO';
+      const c25VolStr = r.c25Vol != null ? Number(r.c25Vol).toLocaleString() : '-';
+      const c25VolTitle = r.c25Oi != null
+        ? `25d Call Strike Vol · OI ${Number(r.c25Oi).toLocaleString()}`
+        : 'Chosen 25d Call Strike Volume';
       const c25IvStr = r.c25IV != null ? `${r.c25IV.toFixed(1)}%` : '-';
       const isRefreshing = stratRefreshingTickers.has(`${rowStratId}:${r.ticker}`);
       const refreshedTitle = r.refreshedAt ? `Last verified ${formatStratTime(r.refreshedAt)} — click to re-check live` : 'Re-check live price, IV, NBBO & 25d skew — removes row if no longer valid';
@@ -10017,7 +10021,6 @@
           <td class="mono"><strong>${escHtml(r.ticker)}</strong>${extremeBadge}${newBadge}</td>
           <td><span class="strat-tag ${tagCls}">${escHtml(r._strategyName || rowStratId)}</span></td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
-          <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
           <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
           <td class="num mono">${r.iv30Pct}%</td>
           <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
@@ -10025,6 +10028,7 @@
           ${rebateCell}
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
           <td class="num mono">${c25IvStr}</td>
           <td class="num mono ${skewCls}">${skewStr}</td>
           <td><span class="${hedgeCls}">${escHtml(r.recHedge || '-20d')}</span></td>
@@ -10038,7 +10042,6 @@
         return `<tr${rowClsAttr}>
           <td class="mono"><strong>${escHtml(r.ticker)}</strong>${extremeBadge}${newBadge}</td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
-          <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
           <td class="num mono">${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}</td>
           <td class="num mono strat-neg-rebate">${r.rebateRate != null ? r.rebateRate.toFixed(1) + '%' : '-'}</td>
           <td class="num mono">${feeChgStr}</td>
@@ -10048,6 +10051,7 @@
           <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
           <td class="num mono">${c25IvStr}</td>
           <td class="num mono ${skewCls}">${skewStr}</td>
           <td class="num mono"><strong>${r.score}</strong></td>
@@ -10058,7 +10062,6 @@
       return `<tr${rowClsAttr}>
         <td class="mono"><strong>${escHtml(r.ticker)}</strong>${extremeBadge}${newBadge}</td>
         <td class="num mono">$${Number(r.close).toFixed(2)}</td>
-        <td class="num mono">${Number(r.avgOptVol || 0).toLocaleString()}</td>
         <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
         <td class="num mono">${r.iv30Pct}%</td>
         <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
@@ -10066,6 +10069,7 @@
         <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
         <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
         <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+        <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
         <td class="num mono">${c25IvStr}</td>
         <td class="num mono ${skewCls}">${skewStr}</td>
         <td><span class="strat-hedge-pill">${escHtml(r.recHedge || '-20d')}</span></td>
