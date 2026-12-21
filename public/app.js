@@ -1362,6 +1362,8 @@
     els.popColumns.classList.add('hidden');
     if (els.popRhColumns) els.popRhColumns.classList.add('hidden');
     if (els.popOptColumns) els.popOptColumns.classList.add('hidden');
+    const popG = $('popover-global-columns');
+    if (popG) popG.classList.add('hidden');
     if (els.vcStudiesModal) els.vcStudiesModal.classList.add('hidden');
     els.popQty.classList.add('hidden');
   }
@@ -10144,6 +10146,487 @@
     });
   }
 
+  // ==================== PROGRAM-WIDE COLUMN CHOOSER, DRAG-REORDER & RESIZE ====================
+  const TABLE_LAYOUTS_STORAGE_KEY = 'ot_table_layouts_v1';
+  let tableLayouts = {};
+  try {
+    tableLayouts = JSON.parse(localStorage.getItem(TABLE_LAYOUTS_STORAGE_KEY) || '{}') || {};
+  } catch {
+    tableLayouts = {};
+  }
+  function saveTableLayouts() {
+    try {
+      localStorage.setItem(TABLE_LAYOUTS_STORAGE_KEY, JSON.stringify(tableLayouts));
+    } catch {}
+  }
+
+  const btnGlobalColumns = $('btn-global-columns');
+  const popGlobalColumns = $('popover-global-columns');
+  const globalColTitle = $('global-col-title');
+  const globalColList = $('global-col-list');
+  const btnGlobalColClose = $('btn-global-col-close');
+  const btnGlobalColShowAll = $('btn-global-col-showall');
+  const btnGlobalColReset = $('btn-global-col-reset');
+
+  function getTableContextForView(view) {
+    if (view === 'tape') {
+      return { key: 'tape', title: 'Trade Tape Columns', table: document.querySelector('#tape-main table.tape-table'), allowReorder: true, allowHide: true };
+    }
+    if (view === 'ts') {
+      return { key: 'ts', title: 'Time & Sales Columns', table: document.querySelector('#ts-main table.ts-table'), allowReorder: true, allowHide: true };
+    }
+    if (view === 'rh') {
+      return { key: 'rh', title: 'Repeated Hits Columns', table: document.querySelector('#rh-main table.rh-table'), allowReorder: true, allowHide: true };
+    }
+    if (view === 'options') {
+      return { key: 'options', title: 'Options Chain Columns', table: document.querySelector('#options-main table.opt-table'), allowReorder: false, allowHide: false, useNativeOptPop: true };
+    }
+    if (view === 'scanner') {
+      return { key: 'scanner', title: 'Scanner Columns', table: $('scan-table'), allowReorder: true, allowHide: true };
+    }
+    if (view === 'strategies') {
+      const subKey = stratShowAll ? 'all' : stratActiveId;
+      const subTitle = stratShowAll ? 'All Strategies' : (stratDefs.find(s => s.id === stratActiveId)?.shortName || stratActiveId);
+      return { key: `strategies:${subKey}`, title: `${subTitle} Columns`, table: $('strat-table'), allowReorder: true, allowHide: true };
+    }
+    if (view === 'news') {
+      return { key: 'news', title: 'News Columns', table: $('news-table'), allowReorder: true, allowHide: true };
+    }
+    return null;
+  }
+
+  function getHeaderRow(table) {
+    if (!table || !table.tHead || !table.tHead.rows.length) return null;
+    // Use the last header row (handles multi-row headers like Options Chain cleanly)
+    return table.tHead.rows[table.tHead.rows.length - 1];
+  }
+
+  function deriveColKey(th, idx) {
+    if (th.dataset.colKey) return th.dataset.colKey;
+    const raw = th.dataset.col || th.dataset.stratSort || th.dataset.sort || th.dataset.scanSort || th.textContent.replace(/[▲▼]/g, '').trim();
+    const norm = String(raw || `col_${idx}`).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const key = norm || `col_${idx}`;
+    th.dataset.colKey = key;
+    return key;
+  }
+
+  function deriveColLabel(th, key) {
+    const txt = th.textContent.replace(/[▲▼]/g, '').trim();
+    return txt || key.toUpperCase();
+  }
+
+  function ensureResizeHandle(th, getLayoutKey) {
+    if (th.querySelector('.col-resize-handle')) return;
+    const handle = document.createElement('span');
+    handle.className = 'col-resize-handle';
+    handle.title = 'Drag to resize column (double-click to reset)';
+    handle.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    handle.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const colKey = th.dataset.colKey;
+      const lKey = getLayoutKey();
+      if (lKey && colKey && tableLayouts[lKey]?.widths) {
+        delete tableLayouts[lKey].widths[colKey];
+        saveTableLayouts();
+      }
+      th.style.width = '';
+      th.style.minWidth = '';
+    });
+    handle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startW = th.getBoundingClientRect().width;
+      handle.classList.add('resizing');
+      document.body.style.cursor = 'col-resize';
+      const table = th.closest('table');
+      if (table) table._otSuppressClickUntil = Date.now() + 300;
+
+      const onMove = (me) => {
+        const nextW = Math.max(42, Math.min(600, Math.round(startW + (me.clientX - startX))));
+        th.style.width = `${nextW}px`;
+        th.style.minWidth = `${nextW}px`;
+      };
+      const onUp = (ue) => {
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        handle.classList.remove('resizing');
+        document.body.style.cursor = '';
+        if (table) table._otSuppressClickUntil = Date.now() + 200;
+        const finalW = Math.max(42, Math.min(600, Math.round(startW + (ue.clientX - startX))));
+        const lKey = getLayoutKey();
+        const colKey = th.dataset.colKey;
+        if (lKey && colKey) {
+          if (!tableLayouts[lKey]) tableLayouts[lKey] = {};
+          if (!tableLayouts[lKey].widths) tableLayouts[lKey].widths = {};
+          tableLayouts[lKey].widths[colKey] = finalW;
+          saveTableLayouts();
+        }
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+    th.appendChild(handle);
+  }
+
+  let dragColState = null;
+
+  function applyTableLayout(table, layoutKey, { allowReorder = true, allowHide = true } = {}) {
+    if (!table || table._otApplying) return;
+    const hRow = getHeaderRow(table);
+    if (!hRow) return;
+    const ths = Array.from(hRow.children).filter(el => el.tagName === 'TH');
+    if (ths.length < 2) return;
+
+    table._otApplying = true;
+    try {
+      // Tag every TH with a unique stable key
+      const seenKeys = new Map();
+      const keys = ths.map((th, idx) => {
+        let k = deriveColKey(th, idx);
+        const count = seenKeys.get(k) || 0;
+        seenKeys.set(k, count + 1);
+        if (count > 0) {
+          k = `${k}_${count}`;
+          th.dataset.colKey = k;
+        }
+        return k;
+      });
+
+      const layout = tableLayouts[layoutKey] || {};
+      const widths = layout.widths || {};
+      const hiddenSet = new Set(Array.isArray(layout.hidden) ? layout.hidden : []);
+
+      // 1. Reorder columns if custom order exists and matches current table columns
+      let activeKeys = keys;
+      if (allowReorder && Array.isArray(layout.order) && layout.order.length > 0) {
+        const currentSet = new Set(keys);
+        const desired = layout.order.filter(k => currentSet.has(k));
+        for (const k of keys) if (!desired.includes(k)) desired.push(k);
+
+        const needsMove = desired.some((k, i) => keys[i] !== k);
+        if (needsMove) {
+          const idxByKey = new Map(keys.map((k, i) => [k, i]));
+          const perm = desired.map(k => idxByKey.get(k));
+
+          // Reorder header cells
+          const reorderedThs = perm.map(i => ths[i]);
+          for (const th of reorderedThs) hRow.appendChild(th);
+
+          // Reorder matching tbody rows
+          const bodies = Array.from(table.tBodies || []);
+          for (const tbody of bodies) {
+            for (const tr of Array.from(tbody.rows)) {
+              if (tr.children.length !== ths.length) continue;
+              const cells = Array.from(tr.children);
+              for (const idx of perm) tr.appendChild(cells[idx]);
+            }
+          }
+          activeKeys = desired;
+        }
+      }
+
+      // 2. Apply widths, visibility, resize handles & drag handlers
+      const finalThs = Array.from(hRow.children).filter(el => el.tagName === 'TH');
+      const getLKey = () => table._otLayoutKey || layoutKey;
+
+      for (let i = 0; i < finalThs.length; i++) {
+        const th = finalThs[i];
+        const k = activeKeys[i] || th.dataset.colKey;
+        const w = widths[k];
+        if (Number.isFinite(w) && w >= 40) {
+          th.style.width = `${w}px`;
+          th.style.minWidth = `${w}px`;
+        } else {
+          th.style.width = '';
+          th.style.minWidth = '';
+        }
+
+        const isHidden = allowHide && hiddenSet.has(k);
+        th.style.display = isHidden ? 'none' : '';
+
+        ensureResizeHandle(th, getLKey);
+
+        if (allowReorder && !th._otDragBound) {
+          th._otDragBound = true;
+          th.classList.add('col-draggable');
+          th.setAttribute('draggable', 'true');
+          th.addEventListener('dragstart', (e) => {
+            if (e.target.closest('.col-resize-handle')) {
+              e.preventDefault();
+              return;
+            }
+            dragColState = { table, colKey: th.dataset.colKey, layoutKey: getLKey() };
+            th.classList.add('col-dragging');
+            try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', th.dataset.colKey); } catch {}
+          });
+          th.addEventListener('dragend', () => {
+            th.classList.remove('col-dragging');
+            for (const x of hRow.children) x.classList.remove('col-drop-left', 'col-drop-right');
+            dragColState = null;
+          });
+          th.addEventListener('dragover', (e) => {
+            if (!dragColState || dragColState.table !== table || dragColState.colKey === th.dataset.colKey) return;
+            e.preventDefault();
+            const rect = th.getBoundingClientRect();
+            const isRight = (e.clientX - rect.left) > rect.width / 2;
+            th.classList.toggle('col-drop-left', !isRight);
+            th.classList.toggle('col-drop-right', isRight);
+          });
+          th.addEventListener('dragleave', () => {
+            th.classList.remove('col-drop-left', 'col-drop-right');
+          });
+          th.addEventListener('drop', (e) => {
+            if (!dragColState || dragColState.table !== table || dragColState.colKey === th.dataset.colKey) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = th.getBoundingClientRect();
+            const insertAfter = (e.clientX - rect.left) > rect.width / 2;
+            th.classList.remove('col-drop-left', 'col-drop-right');
+
+            const lKey = dragColState.layoutKey;
+            const curOrder = Array.from(hRow.children).filter(el => el.tagName === 'TH').map(el => el.dataset.colKey);
+            const fromIdx = curOrder.indexOf(dragColState.colKey);
+            if (fromIdx === -1) return;
+            curOrder.splice(fromIdx, 1);
+            let toIdx = curOrder.indexOf(th.dataset.colKey);
+            if (toIdx === -1) return;
+            if (insertAfter) toIdx += 1;
+            curOrder.splice(toIdx, 0, dragColState.colKey);
+
+            if (!tableLayouts[lKey]) tableLayouts[lKey] = {};
+            tableLayouts[lKey].order = curOrder;
+            saveTableLayouts();
+            table._otSuppressClickUntil = Date.now() + 200;
+            applyTableLayout(table, lKey, { allowReorder: true, allowHide: true });
+            if (popGlobalColumns && !popGlobalColumns.classList.contains('hidden')) {
+              renderGlobalColumnsPopover();
+            }
+          });
+        }
+      }
+
+      // Apply visibility to tbody cells
+      if (allowHide) {
+        const bodies = Array.from(table.tBodies || []);
+        for (const tbody of bodies) {
+          for (const tr of Array.from(tbody.rows)) {
+            if (tr.children.length !== finalThs.length) continue;
+            for (let i = 0; i < finalThs.length; i++) {
+              const k = activeKeys[i] || finalThs[i].dataset.colKey;
+              tr.children[i].style.display = hiddenSet.has(k) ? 'none' : '';
+            }
+          }
+        }
+      }
+    } finally {
+      table._otApplying = false;
+    }
+  }
+
+  function observeManagedTable(table, getContext) {
+    if (!table || table._otObserved) return;
+    table._otObserved = true;
+
+    // Prevent sort click right after resize/drag
+    table.addEventListener('click', (e) => {
+      if (table._otSuppressClickUntil && Date.now() < table._otSuppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
+    let rafId = 0;
+    const schedule = () => {
+      if (table._otApplying || rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const ctx = getContext();
+        if (!ctx) return;
+        table._otLayoutKey = ctx.key;
+        applyTableLayout(table, ctx.key, { allowReorder: ctx.allowReorder, allowHide: ctx.allowHide });
+      });
+    };
+
+    const obs = new MutationObserver(schedule);
+    obs.observe(table, { childList: true, subtree: true });
+    schedule();
+  }
+
+  function renderGlobalColumnsPopover() {
+    if (!popGlobalColumns || !globalColList) return;
+    const ctx = getTableContextForView(activeView);
+    if (!ctx || !ctx.table) {
+      if (globalColTitle) globalColTitle.textContent = 'Columns';
+      globalColList.innerHTML = '<div class="strat-empty-note">No configurable table on this tab.</div>';
+      return;
+    }
+
+    if (globalColTitle) globalColTitle.textContent = ctx.title;
+    const hRow = getHeaderRow(ctx.table);
+    if (!hRow) {
+      globalColList.innerHTML = '<div class="strat-empty-note">Table has not loaded yet.</div>';
+      return;
+    }
+
+    const ths = Array.from(hRow.children).filter(el => el.tagName === 'TH');
+    const layout = tableLayouts[ctx.key] || {};
+    const hiddenSet = new Set(Array.isArray(layout.hidden) ? layout.hidden : []);
+
+    globalColList.innerHTML = ths.map((th, idx) => {
+      const k = deriveColKey(th, idx);
+      const label = deriveColLabel(th, k);
+      const checked = !hiddenSet.has(k);
+      return `<div class="global-col-item" data-gcol-key="${escHtml(k)}">
+        <input type="checkbox" ${checked ? 'checked' : ''} data-gcol-toggle="${escHtml(k)}" />
+        <span class="global-col-name">${escHtml(label)}</span>
+        <span class="global-col-move">
+          <button type="button" data-gcol-up="${escHtml(k)}" title="Move column left" ${idx === 0 ? 'disabled' : ''}>◀</button>
+          <button type="button" data-gcol-dn="${escHtml(k)}" title="Move column right" ${idx === ths.length - 1 ? 'disabled' : ''}>▶</button>
+        </span>
+      </div>`;
+    }).join('');
+  }
+
+  function closeGlobalColumnsPopover() {
+    if (popGlobalColumns) popGlobalColumns.classList.add('hidden');
+  }
+
+  if (btnGlobalColumns) {
+    btnGlobalColumns.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const ctx = getTableContextForView(activeView);
+      if (ctx?.useNativeOptPop && els.btnOptColumns) {
+        closeGlobalColumnsPopover();
+        els.btnOptColumns.click();
+        return;
+      }
+      if (!ctx || !ctx.table) {
+        showToast('Switch to a table tab (Tape, T&S, RH, Options, Scanner, Strategies, or News) to customize columns');
+        return;
+      }
+      const wasOpen = popGlobalColumns && !popGlobalColumns.classList.contains('hidden');
+      closePopovers();
+      if (!wasOpen && popGlobalColumns) {
+        ctx.table._otLayoutKey = ctx.key;
+        applyTableLayout(ctx.table, ctx.key, { allowReorder: ctx.allowReorder, allowHide: ctx.allowHide });
+        renderGlobalColumnsPopover();
+        const rect = btnGlobalColumns.getBoundingClientRect();
+        popGlobalColumns.style.top = `${rect.bottom + 6}px`;
+        popGlobalColumns.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+        popGlobalColumns.classList.remove('hidden');
+      }
+    });
+  }
+
+  if (btnGlobalColClose) {
+    btnGlobalColClose.addEventListener('click', closeGlobalColumnsPopover);
+  }
+
+  if (globalColList) {
+    globalColList.addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-gcol-toggle]');
+      if (!cb) return;
+      const ctx = getTableContextForView(activeView);
+      if (!ctx || !ctx.table) return;
+      const k = cb.dataset.gcolToggle;
+      if (!tableLayouts[ctx.key]) tableLayouts[ctx.key] = {};
+      const hidden = new Set(Array.isArray(tableLayouts[ctx.key].hidden) ? tableLayouts[ctx.key].hidden : []);
+      const hRow = getHeaderRow(ctx.table);
+      const totalCols = hRow ? Array.from(hRow.children).filter(el => el.tagName === 'TH').length : 0;
+
+      if (!cb.checked) {
+        if (totalCols - hidden.size <= 2) {
+          cb.checked = true;
+          showToast('Keep at least 2 columns visible');
+          return;
+        }
+        hidden.add(k);
+      } else {
+        hidden.delete(k);
+      }
+      tableLayouts[ctx.key].hidden = Array.from(hidden);
+      saveTableLayouts();
+      applyTableLayout(ctx.table, ctx.key, { allowReorder: ctx.allowReorder, allowHide: ctx.allowHide });
+    });
+
+    globalColList.addEventListener('click', (e) => {
+      const upBtn = e.target.closest('[data-gcol-up]');
+      const dnBtn = e.target.closest('[data-gcol-dn]');
+      const targetBtn = upBtn || dnBtn;
+      if (!targetBtn) return;
+      const ctx = getTableContextForView(activeView);
+      if (!ctx || !ctx.table) return;
+      const hRow = getHeaderRow(ctx.table);
+      if (!hRow) return;
+      const k = upBtn ? upBtn.dataset.gcolUp : dnBtn.dataset.gcolDn;
+      const curOrder = Array.from(hRow.children).filter(el => el.tagName === 'TH').map((el, i) => deriveColKey(el, i));
+      const idx = curOrder.indexOf(k);
+      if (idx === -1) return;
+      const swapIdx = upBtn ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= curOrder.length) return;
+      [curOrder[idx], curOrder[swapIdx]] = [curOrder[swapIdx], curOrder[idx]];
+
+      if (!tableLayouts[ctx.key]) tableLayouts[ctx.key] = {};
+      tableLayouts[ctx.key].order = curOrder;
+      saveTableLayouts();
+      applyTableLayout(ctx.table, ctx.key, { allowReorder: ctx.allowReorder, allowHide: ctx.allowHide });
+      renderGlobalColumnsPopover();
+    });
+  }
+
+  if (btnGlobalColShowAll) {
+    btnGlobalColShowAll.addEventListener('click', () => {
+      const ctx = getTableContextForView(activeView);
+      if (!ctx || !ctx.table) return;
+      if (!tableLayouts[ctx.key]) tableLayouts[ctx.key] = {};
+      tableLayouts[ctx.key].hidden = [];
+      saveTableLayouts();
+      applyTableLayout(ctx.table, ctx.key, { allowReorder: ctx.allowReorder, allowHide: ctx.allowHide });
+      renderGlobalColumnsPopover();
+    });
+  }
+
+  if (btnGlobalColReset) {
+    btnGlobalColReset.addEventListener('click', () => {
+      const ctx = getTableContextForView(activeView);
+      if (!ctx || !ctx.table) return;
+      delete tableLayouts[ctx.key];
+      saveTableLayouts();
+      if (activeView === 'strategies') renderStrategiesTable();
+      else if (activeView === 'scanner') runActiveScan();
+      else if (activeView === 'tape') { renderTableHeader(); renderTapeFull(true); }
+      else if (activeView === 'rh') { renderRhHeader(); renderRhTable(); }
+      else if (activeView === 'ts') renderTsHeader();
+      else applyTableLayout(ctx.table, ctx.key, { allowReorder: ctx.allowReorder, allowHide: ctx.allowHide });
+      renderGlobalColumnsPopover();
+      showToast(`Reset ${ctx.title} to default`);
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (popGlobalColumns && !popGlobalColumns.classList.contains('hidden')) {
+      if (!popGlobalColumns.contains(e.target) && e.target !== btnGlobalColumns) {
+        closeGlobalColumnsPopover();
+      }
+    }
+  });
+
+  function initProgramWideTableManager() {
+    observeManagedTable(document.querySelector('#tape-main table.tape-table'), () => getTableContextForView('tape'));
+    observeManagedTable(document.querySelector('#ts-main table.ts-table'), () => getTableContextForView('ts'));
+    observeManagedTable(document.querySelector('#rh-main table.rh-table'), () => getTableContextForView('rh'));
+    observeManagedTable(document.querySelector('#options-main table.opt-table'), () => getTableContextForView('options'));
+    observeManagedTable($('scan-table'), () => getTableContextForView('scanner'));
+    observeManagedTable($('strat-table'), () => getTableContextForView('strategies'));
+    observeManagedTable($('news-table'), () => getTableContextForView('news'));
+  }
+
   // Boot
   const isMobileViewport = window.innerWidth <= 768;
   setDockOpen(isMobileViewport ? false : prefs.dockOpen);
@@ -10155,6 +10638,7 @@
   renderVcStudiesModal();
   renderScanSidebar();
   renderToolbar();
+  initProgramWideTableManager();
   connectStream();
   setTimeout(() => {
     if (!wsInitReceived) loadInitialStateFromHttp();

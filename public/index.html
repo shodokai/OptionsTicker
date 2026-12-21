@@ -59,6 +59,9 @@
       </div>
 
       <div class="tabs-right">
+        <button id="btn-global-columns" type="button" class="mini-top-btn" title="Choose visible columns, reorder by dragging headers, or drag column edges to resize">
+          ⊞ Columns
+        </button>
         <button id="btn-logout" type="button" class="mini-top-btn" title="Account settings, change password, or sign out">
           Account
         </button>
@@ -1542,6 +1545,20 @@
     </div>
   </div>
 
+  <!-- Program-Wide Columns Chooser Popover -->
+  <div id="popover-global-columns" class="global-col-pop hidden" role="dialog" aria-label="Table Columns">
+    <div class="global-col-head">
+      <span id="global-col-title" class="global-col-title">Columns</span>
+      <button id="btn-global-col-close" type="button" class="row-icon-btn" aria-label="Close">✕</button>
+    </div>
+    <div class="global-col-hint">Drag table headers left/right to reorder · Drag column right edges to resize (double-click edge to reset)</div>
+    <div id="global-col-list" class="global-col-list"></div>
+    <div class="global-col-foot">
+      <button id="btn-global-col-showall" type="button" class="btn-xs">Show All</button>
+      <button id="btn-global-col-reset" type="button" class="btn-xs">Reset Layout</button>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="toast hidden">
     <span id="toast-msg"></span>
@@ -1549,6 +1566,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=52"></script>
+  <script src="/app.js?v=53"></script>
 </body>
 </html>
