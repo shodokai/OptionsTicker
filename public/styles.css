@@ -5187,6 +5187,11 @@ body.opt-resizing * {
   color: #fbbf24;
   border: 1px solid rgba(245, 158, 11, 0.35);
 }
+.strat-tag.strd {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
 
 /* --- Program-Wide Table Column Chooser, Drag-Reorder & Resize --- */
 .tape-table thead th,

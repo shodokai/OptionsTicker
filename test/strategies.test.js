@@ -5,6 +5,11 @@ import {
   diffNewStrategyEntries,
   getDueScheduledSlot,
   scoreDeepContango,
+  detectPreAnnouncement,
+  decomposeHistoricalEarnings,
+  isPreErQualifying,
+  isPreErElitePf5,
+  scorePreErStraddle,
   StrategyEngine
 } from '../lib/strategies.js';
 
@@ -314,4 +319,108 @@ test('StrategyEngine.refreshSingleTicker enforces hard contango gate (<=0.88) an
   assert.equal(flatRes.stillValid, false);
   assert.ok(flatRes.reasons.some(r => r.includes('No longer in deep contango')));
 });
+
+test('Pre-ER Free-Gamma Straddle: prefilter, pre-announcement detector, PF>=4 gate, and PF 5+ highlight', () => {
+  const nowMs = Date.parse('2026-12-21T15:00:00Z');
+  const { preErPre } = prefilterScreenerForStrategies([
+    // Valid: $120, 6k opt vol, 40d to ER
+    { ticker: 'GOOD', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
+    // Excluded: price <= $50
+    { ticker: 'CHEAP', issue_type: 'Common Stock', close: 35, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
+    // Excluded: opt vol <= 2,000
+    { ticker: 'THIN', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 800, avg_30_day_put_volume: 700, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
+    // Excluded: ER too far (>55d)
+    { ticker: 'FARER', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-03-05' }
+  ], nowMs);
+  assert.deepEqual(preErPre.map(r => r.ticker), ['GOOD']);
+
+  // Pre-announcement detector catches 12% gap + 18% IV crush, ignores normal trading
+  assert.equal(detectPreAnnouncement([
+    { date: '2026-12-18', close: 100, iv30: 0.40 },
+    { date: '2026-12-21', close: 103, iv30: 0.39 }
+  ]), null);
+  const caught = detectPreAnnouncement([
+    { date: '2026-12-18', close: 100, iv30: 0.40 },
+    { date: '2026-12-21', close: 112, iv30: 0.32 }
+  ]);
+  assert.ok(caught && caught.reason === 'gap+volCrush');
+
+  // PF >= 4 qualifying gates
+  assert.equal(isPreErQualifying({ daysToEr: 40, carryRatio: 1.12, baseRatio: 1.05 }), true);  // E40 <= 1.15 standalone
+  assert.equal(isPreErQualifying({ daysToEr: 40, carryRatio: 1.18, baseRatio: 0.95 }), true);  // E40 1.15-1.20 + Base<=1.0
+  assert.equal(isPreErQualifying({ daysToEr: 40, carryRatio: 1.25, baseRatio: 0.95 }), false); // E40 > 1.20 rejected
+  assert.equal(isPreErQualifying({ daysToEr: 20, carryRatio: 0.98, baseRatio: 1.05 }), true);  // E20 <= 1.00 standalone
+  assert.equal(isPreErQualifying({ daysToEr: 20, carryRatio: 1.12, baseRatio: 0.96 }), true);  // E20 <= 1.15 + Base<=1.0
+  assert.equal(isPreErQualifying({ daysToEr: 20, carryRatio: 1.32, baseRatio: 0.88 }), true);  // E20 <= 1.40 + Base<=0.90
+  assert.equal(isPreErQualifying({ daysToEr: 20, carryRatio: 1.32, baseRatio: 0.98 }), false); // E20 > 1.15 needs Base<=0.90
+
+  // PF 5+ special highlight tier
+  assert.equal(isPreErElitePf5({ daysToEr: 40, carryRatio: 1.04, baseRatio: 1.05 }), true);
+  assert.equal(isPreErElitePf5({ daysToEr: 20, carryRatio: 1.02, baseRatio: 0.98 }), true);
+  assert.equal(isPreErElitePf5({ daysToEr: 20, carryRatio: 1.12, baseRatio: 0.88 }), true);
+  assert.equal(isPreErElitePf5({ daysToEr: 20, carryRatio: 1.30, baseRatio: 0.88 }), false);
+
+  // Max score = 12
+  assert.equal(scorePreErStraddle({ daysToEr: 40, carryRatio: 0.92, baseRatio: 0.82, realizedVsImplied: 0.90, spreadPct: 2.5 }), 12);
+});
+
+test('decomposeHistoricalEarnings strips 2-day earnings variance and getLiveErStraddle extracts ATM straddle NBBO + live base vol', async () => {
+  // Build synthetic 1-year history with 4 earnings jumps (IV30 jumps from 0.30 -> 0.50 pre-ER, crushes to 0.30 post-ER)
+  const history = [];
+  const baseMs = Date.parse('2025-11-01');
+  const erIndices = [30, 95, 160, 225];
+  const erDates = [];
+  for (let i = 0; i < 260; i++) {
+    const d = new Date(baseMs + i * 86400000).toISOString().slice(0, 10);
+    let iv = 0.30;
+    let px = 100;
+    if (erIndices.includes(i + 1)) iv = 0.50; // t-1 pre-ER
+    if (erIndices.includes(i)) { erDates.push(d); px = 107; }
+    history.push({ date: d, close: px, iv30: iv });
+  }
+  const decomp = decomposeHistoricalEarnings(history, erDates);
+  assert.ok(decomp);
+  assert.equal(decomp.quartersUsed, 4);
+  assert.ok(Math.abs(decomp.histBaseVol - 0.30) < 0.01);
+  // sqrt((0.5^2 - 0.3^2)*30/365) * 0.7979 * 100 = 9.15%
+  assert.ok(decomp.histErMovePct > 8.5 && decomp.histErMovePct < 9.8);
+
+  // Mock live post-ER + pre-ER ATM straddle extraction
+  const mockUw = {
+    async fetchUwJsonSafe(ep, params = {}) {
+      if (ep.includes('/expiry-breakdown')) {
+        return { data: [{ expires: '2027-01-15' }, { expires: '2027-02-05' }] };
+      }
+      if (ep.includes('/option-contracts')) {
+        if (params.expiry === '2027-02-05') {
+          return {
+            data: [
+              { option_symbol: 'ACME270205C00100000', nbbo_bid: 5.10, nbbo_ask: 5.30, implied_volatility: 0.44, volume: 420, open_interest: 1200 },
+              { option_symbol: 'ACME270205P00100000', nbbo_bid: 4.80, nbbo_ask: 5.00, implied_volatility: 0.43, volume: 380, open_interest: 1100 }
+            ]
+          };
+        }
+        return {
+          data: [
+            { option_symbol: 'ACME270115C00100000', nbbo_bid: 2.40, nbbo_ask: 2.60, implied_volatility: 0.27, volume: 200, open_interest: 600 },
+            { option_symbol: 'ACME270115P00100000', nbbo_bid: 2.30, nbbo_ask: 2.50, implied_volatility: 0.27, volume: 180, open_interest: 500 }
+          ]
+        };
+      }
+      return { data: [] };
+    }
+  };
+  const engine = new StrategyEngine(mockUw);
+  const strd = await engine.getLiveErStraddle('ACME', 100, '2027-01-29', Date.parse('2026-12-21T15:00:00Z'));
+  assert.ok(strd);
+  assert.equal(strd.expiry, '2027-02-05');
+  assert.equal(strd.preExpiry, '2027-01-15');
+  assert.equal(strd.strike, 100);
+  assert.equal(strd.bid, 9.9);
+  assert.equal(strd.ask, 10.3);
+  assert.equal(strd.mid, 10.1);
+  assert.equal(strd.vol, 800);
+  assert.equal(strd.liveBaseVol, 0.27);
+});
+
 

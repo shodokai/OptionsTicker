@@ -1073,7 +1073,8 @@ const strategiesState = {
   seenMaps: {},
   alertsEnabled: {
     'deep-contango-25d': true,
-    'neg-rate-coiled': true
+    'neg-rate-coiled': true,
+    'pre-er-straddle': true
   },
   recentAlerts: []
 };
