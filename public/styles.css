@@ -5221,6 +5221,21 @@ body.opt-resizing * {
   color: #fde047;
   border-color: rgba(250, 204, 21, 0.55);
 }
+.strat-bio-warn {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  vertical-align: middle;
+  white-space: nowrap;
+  cursor: help;
+}
 .strat-ticker-link {
   background: none;
   border: none;

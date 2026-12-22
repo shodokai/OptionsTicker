@@ -10332,6 +10332,10 @@
       const isRowTs = rowStratId === 'cheap-time-spread';
       const isRowStrd = isRowPreEr || isRowPark;
       const newBadge = r.isNew ? '<span class="strat-new-pill">NEW</span>' : '';
+      const isBioRow = Boolean(r.isBiotech) || (/biotech|pharma|drug|therapeut|biolog/i.test(String(r.industry || ''))) || (!r.industry && /health/i.test(String(r.sector || '')));
+      const bioWarnBadge = (isRowTs && isBioRow)
+        ? `<span class="strat-bio-warn" title="Biotech / Pharma Warning (${escHtml(r.industry || r.sector || 'Healthcare')}) — check for upcoming FDA/PDUFA or clinical trial readouts before trading an unhedged calendar">⚠ BIO</span>`
+        : '';
       const nextErValid = r.nextEr && r.nextEr !== 'N/A' && /^\d{4}-\d{2}-\d{2}/.test(String(r.nextEr));
       const nextErDays = nextErValid ? Math.round((Date.parse(r.nextEr) - nowMsForEr) / 86400000) : null;
       const cleanErForExtreme = nextErDays == null || nextErDays >= 55 || nextErDays < 0;
@@ -10457,7 +10461,7 @@
               ? `<td class="num mono ${isPf5FreeGamma ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(preErBreakdownTitle)}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>`
               : `<td class="num mono ${skewCls}">${skewStr}</td>`));
         return `<tr${rowClsAttr}>
-          <td class="mono">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
+          <td class="mono">${tickerBtnHtml}${bioWarnBadge}${highlightBadge}${newBadge}</td>
           <td><span class="strat-tag ${tagCls}" title="${escHtml(stratTagTitle)}">${escHtml(r._strategyName || rowStratId)}</span></td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
@@ -10555,7 +10559,7 @@
           : '-';
         const baseCls = r.backVsBase != null && r.backVsBase <= 1.00 ? 'strat-term-extreme' : (r.backVsBase != null && r.backVsBase <= 1.15 ? 'strat-skew-cheap' : '');
         return `<tr${rowClsAttr}>
-          <td class="mono" title="${escHtml(tsBreakdownTitle)}">${tickerBtnHtml}${newBadge}</td>
+          <td class="mono" title="${escHtml(tsBreakdownTitle)}">${tickerBtnHtml}${bioWarnBadge}${newBadge}</td>
           <td title="${escHtml(tsBreakdownTitle)}">${tsTagHtml}</td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(tsSpreadLabel)}</strong></td>
