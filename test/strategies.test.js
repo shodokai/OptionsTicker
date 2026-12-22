@@ -15,6 +15,8 @@ import {
   isIntradayVolElitePf10,
   scoreIntradayVol,
   checkOptionLiquidity,
+  classifyTimeSpread,
+  scoreTimeSpread,
   StrategyEngine
 } from '../lib/strategies.js';
 
@@ -622,6 +624,128 @@ test('getLive25dSkew and getLiveAtmStraddle50 favor 3rd-Friday monthly over clos
   const skewWeekly = await engine.getLive25dSkew('ZETA', '2027-03-01', nowMs, { targetDte: 30, minDte: 21, maxDte: 45 });
   assert.equal(skewWeekly.expiry, '2027-01-22');
 });
+
+test('classifyTimeSpread and scoreTimeSpread classify all 4 winning buckets with exact tags/PFs and reject traps', () => {
+  // 1. M2/M3 Ex-ER LowBase (<= 1.00x Base Vol) -> PF 12.0 (elite)
+  const m23Low = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 11.2, erPosition: 'exEr', backVsBase: 0.94 });
+  assert.equal(m23Low.tsTag, 'M2/M3 Ex-ER LowBase');
+  assert.equal(m23Low.pfLabel, 'PF 12.0');
+  assert.equal(m23Low.elite, true);
+  assert.equal(scoreTimeSpread({ pairType: 'M2/M3', calPctOfBack: 11.2, pfNum: m23Low.pfNum, backVsBase: 0.94, maxLegSpreadPct: 8.5 }), 12);
+
+  // 2. M2/M3 Ex-ER (1.00-1.15x Base Vol) -> PF 10.9 (elite)
+  const m23Base = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 14.5, erPosition: 'exEr', backVsBase: 1.08 });
+  assert.equal(m23Base.tsTag, 'M2/M3 Ex-ER');
+  assert.equal(m23Base.pfLabel, 'PF 10.9');
+
+  // 3. M2/M3 ER-Back (< 16%) -> PF 10.3 (elite)
+  const m23Er = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 13.0, erPosition: 'erInBack', backVsBase: 1.30 });
+  assert.equal(m23Er.tsTag, 'M2/M3 ER-Back');
+  assert.equal(m23Er.pfLabel, 'PF 10.3');
+  assert.equal(m23Er.elite, true);
+
+  // 4. M1/M2 ER-Back (< 33%) -> PF 4.9 (elite)
+  const m12Er = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 27.5, erPosition: 'erInBack', backVsBase: 1.25 });
+  assert.equal(m12Er.tsTag, 'M1/M2 ER-Back');
+  assert.equal(m12Er.pfLabel, 'PF 4.9');
+  assert.equal(m12Er.elite, true);
+
+  // 5. M1/M2 Ex-ER LowBase (<= 1.00x) -> PF 2.5; Base (1.00-1.15x) -> PF 3.4
+  const m12Low = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 29.5, erPosition: 'exEr', backVsBase: 0.96 });
+  assert.equal(m12Low.tsTag, 'M1/M2 Ex-ER LowBase');
+  assert.equal(m12Low.pfLabel, 'PF 2.5');
+  const m12Base = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 29.5, erPosition: 'exEr', backVsBase: 1.08 });
+  assert.equal(m12Base.tsTag, 'M1/M2 Ex-ER');
+  assert.equal(m12Base.pfLabel, 'PF 3.4');
+
+  // Rejections: ER in Front trap, Ex-ER with elevated back vol (> 1.15x base), and expensive calendars
+  assert.equal(classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 22.0, erPosition: 'erInFront', backVsBase: 0.90 }), null);
+  assert.equal(classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 10.0, erPosition: 'erInFront', backVsBase: 0.90 }), null);
+  assert.equal(classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 11.0, erPosition: 'exEr', backVsBase: 1.22 }), null);
+  assert.equal(classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 34.0, erPosition: 'erInBack', backVsBase: 0.95 }), null);
+  assert.equal(classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 16.5, erPosition: 'erInBack', backVsBase: 0.95 }), null);
+});
+
+test('StrategyEngine.getLiveTimeSpreads enforces 3rd-Friday monthlies, liquidity gates, ER-in-Front exclusion, and dividend-safe Put fallback', async () => {
+  const nowMs = Date.parse('2026-12-22T15:00:00Z');
+  // 3rd Fridays: Jan 15, 2027 (24 DTE = M1), Feb 19, 2027 (59 DTE = M2), Mar 19, 2027 (87 DTE = M3); Jan 22 is a weekly (ignored)
+  const expData = [
+    { expires: '2027-01-15' },
+    { expires: '2027-01-22' },
+    { expires: '2027-02-19' },
+    { expires: '2027-03-19' }
+  ];
+
+  // Scenario A: Dividend distortion on M2/M3 Call calendar (Call cal looks 5.7% of back, Put cal is 12.3% of back -> >= 4% diff -> switches to Put!)
+  const mockUwDiv = {
+    async fetchUwJsonSafe(ep, params = {}) {
+      if (ep.includes('/expiry-breakdown')) return { data: expData };
+      if (ep.includes('/option-contracts')) {
+        if (params.expiry === '2027-01-15') {
+          return {
+            data: [
+              // M1/M2 call expensive (36% of back) so M2/M3 wins cleanly
+              { option_symbol: 'DIVC270115C00100000', nbbo_bid: 3.10, nbbo_ask: 3.30, implied_volatility: 0.30, volume: 300, open_interest: 800 },
+              { option_symbol: 'DIVC270115P00100000', nbbo_bid: 3.00, nbbo_ask: 3.20, implied_volatility: 0.30, volume: 300, open_interest: 800 }
+            ]
+          };
+        }
+        if (params.expiry === '2027-02-19') {
+          return {
+            data: [
+              { option_symbol: 'DIVC270219C00100000', nbbo_bid: 4.90, nbbo_ask: 5.10, implied_volatility: 0.31, volume: 400, open_interest: 1200 },
+              { option_symbol: 'DIVC270219P00100000', nbbo_bid: 4.90, nbbo_ask: 5.10, implied_volatility: 0.31, volume: 400, open_interest: 1200 }
+            ]
+          };
+        }
+        if (params.expiry === '2027-03-19') {
+          return {
+            data: [
+              // Ex-div between Feb & Mar depresses Mar Call to 5.30 (cal = 0.30 = 5.7% of back), while Mar Put is 5.70 (cal = 0.70 = 12.3% of back)
+              { option_symbol: 'DIVC270319C00100000', nbbo_bid: 5.20, nbbo_ask: 5.40, implied_volatility: 0.32, volume: 350, open_interest: 900 },
+              { option_symbol: 'DIVC270319P00100000', nbbo_bid: 5.60, nbbo_ask: 5.80, implied_volatility: 0.32, volume: 350, open_interest: 900 }
+            ]
+          };
+        }
+      }
+      return { data: [] };
+    }
+  };
+
+  const engineDiv = new StrategyEngine(mockUwDiv);
+  // ER is April 20 (after M3 -> Ex-ER), baseVol = 0.34 -> backVsBase = 0.32/0.34 = 0.941 (LowBase -> PF 12.0!)
+  const resDiv = await engineDiv.getLiveTimeSpreads('DIVC', 100.2, '2027-04-20', 0.34, nowMs);
+  assert.ok(resDiv);
+  assert.equal(resDiv.pairType, 'M2/M3');
+  assert.equal(resDiv.cp, 'P');
+  assert.equal(resDiv.divAdjusted, true);
+  assert.equal(resDiv.tsTag, 'M2/M3 Ex-ER LowBase');
+  assert.equal(resDiv.pfLabel, 'PF 12.0');
+  assert.equal(resDiv.frontExp, '2027-02-19');
+  assert.equal(resDiv.backExp, '2027-03-19');
+
+  // Scenario B: ER falls on Feb 5 (inside M2 -> ER-in-Front for M2/M3 -> rejected; M1/M2 is 36% of back > 33% -> rejected)
+  const resErInM2 = await engineDiv.getLiveTimeSpreads('DIVC', 100.2, '2027-02-05', 0.34, nowMs);
+  assert.equal(resErInM2, null);
+
+  // Scenario C: Low OI (<200) rejects the spread
+  const mockUwThin = {
+    async fetchUwJsonSafe(ep, params = {}) {
+      if (ep.includes('/expiry-breakdown')) return { data: expData };
+      if (ep.includes('/option-contracts')) {
+        return {
+          data: [
+            { option_symbol: `THIN${String(params.expiry).replace(/-/g, '').slice(2)}C00100000`, nbbo_bid: 4.00, nbbo_ask: 4.20, implied_volatility: 0.32, volume: 50, open_interest: 120 }
+          ]
+        };
+      }
+      return { data: [] };
+    }
+  };
+  const engineThin = new StrategyEngine(mockUwThin);
+  assert.equal(await engineThin.getLiveTimeSpreads('THIN', 100, '2027-04-20', 0.34, nowMs), null);
+});
+
 
 
 

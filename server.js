@@ -1077,7 +1077,8 @@ const strategiesState = {
     'deep-contango-25d': true,
     'neg-rate-coiled': true,
     'pre-er-straddle': true,
-    'intraday-vol-iv30': true
+    'intraday-vol-iv30': true,
+    'cheap-time-spread': true
   },
   recentAlerts: [],
   ranSlots: [],
@@ -1320,6 +1321,10 @@ async function runAndRecordStrategies(strategyId = 'all', { forceRefresh = false
         termRatio: r.termRatio ?? null,
         callSkewPts: r.callSkewPts ?? null,
         rebateRate: r.rebateRate ?? null,
+        tsTag: r.tsTag ?? null,
+        pfLabel: r.pfLabel ?? null,
+        calPctOfBack: r.calPctOfBack ?? null,
+        calMid: r.calMid ?? null,
         recHedge: r.recHedge || null,
         timestamp: nowMs,
         trigger
