@@ -474,17 +474,17 @@ test('Intraday Vol / IV30 Dislocation: trimmed Parkinson 20d, prefilter, PF>=8 g
   assert.equal(scoreIntradayVol({ parkIvRatio: 1.08, termRatio: 0.86, ivPct1y: 0.12, above50: true, spreadPct: 2.8 }), 12);
 });
 
-test('StrategyEngine.getLiveAtmStraddle50 extracts ~50-DTE pre-ER ATM straddle NBBO, mid, spread %, vol, and IV', async () => {
+test('StrategyEngine.getLiveAtmStraddle50 prefers ~30-DTE (21–45 DTE) pre-ER ATM straddle over 50+ DTE', async () => {
   const mockUw = {
     async fetchUwJsonSafe(ep) {
       if (ep.includes('/expiry-breakdown')) {
-        return { data: [{ expires: '2027-01-29' }, { expires: '2027-02-12' }, { expires: '2027-03-19' }] };
+        return { data: [{ expires: '2027-01-15' }, { expires: '2027-02-12' }, { expires: '2027-03-19' }] };
       }
       if (ep.includes('/option-contracts')) {
         return {
           data: [
-            { option_symbol: 'ACME270212C00100000', nbbo_bid: 6.20, nbbo_ask: 6.40, implied_volatility: 0.41, volume: 650, open_interest: 2100 },
-            { option_symbol: 'ACME270212P00100000', nbbo_bid: 5.90, nbbo_ask: 6.10, implied_volatility: 0.43, volume: 550, open_interest: 1900 }
+            { option_symbol: 'ACME270115C00100000', nbbo_bid: 4.20, nbbo_ask: 4.40, implied_volatility: 0.41, volume: 650, open_interest: 2100 },
+            { option_symbol: 'ACME270115P00100000', nbbo_bid: 3.90, nbbo_ask: 4.10, implied_volatility: 0.43, volume: 550, open_interest: 1900 }
           ]
         };
       }
@@ -494,12 +494,12 @@ test('StrategyEngine.getLiveAtmStraddle50 extracts ~50-DTE pre-ER ATM straddle N
   const engine = new StrategyEngine(mockUw);
   const strd = await engine.getLiveAtmStraddle50('ACME', 100.5, '2027-03-01', Date.parse('2026-12-21T15:00:00Z'));
   assert.ok(strd);
-  assert.equal(strd.expiry, '2027-02-12'); // 53 DTE (closest to 50 and pre-ER)
+  assert.equal(strd.expiry, '2027-01-15'); // 25 DTE (in 21–45 DTE sweet spot, beats 53 DTE!)
   assert.equal(strd.preErExp, true);
   assert.equal(strd.strike, 100);
-  assert.equal(strd.bid, 12.1);
-  assert.equal(strd.ask, 12.5);
-  assert.equal(strd.mid, 12.3);
+  assert.equal(strd.bid, 8.1);
+  assert.equal(strd.ask, 8.5);
+  assert.equal(strd.mid, 8.3);
   assert.equal(strd.vol, 1200);
   assert.ok(Math.abs(strd.atmIv - 0.42) < 1e-6);
 });

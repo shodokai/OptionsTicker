@@ -10221,7 +10221,7 @@
                 { key: 'parkIvRatio', label: 'HV/IV30', num: true },
                 { key: 'ivPct1y', label: 'IV30 %', num: true },
                 { key: 'termRatio', label: 'IV30/90', num: true },
-                { key: 'expiry', label: '50d Strd' },
+                { key: 'expiry', label: '30d Strd' },
                 { key: 'straddleMid', label: 'NBBO', num: true },
                 { key: 'straddleVol', label: 'Vol', num: true },
                 { key: 'straddlePct', label: 'Strd %', num: true },
@@ -10302,7 +10302,7 @@
       const isPf5FreeGamma = isRowPreEr && Boolean(r.elitePf5);
       const isPf10Park = isRowPark && Boolean(r.elitePf10);
       const highlightBadge = isPf10Park
-        ? '<span class="strat-extreme-pill" title="PF 10+ Intraday Vol Dislocation (TrimPark/IV30 + Contango)">PF 10+</span>'
+        ? '<span class="strat-extreme-pill" title="PF 6+ Intraday Vol Dislocation (~30-DTE, true term-structure backtest)">PF 6+</span>'
         : (isPf5FreeGamma
           ? '<span class="strat-extreme-pill" title="PF 5+ Free-Gamma Tier (ex-pre-announce backtest)">PF 5+</span>'
           : (isExtreme
@@ -10375,7 +10375,7 @@
         const stratTagTitle = isRowPreEr
           ? preErBreakdownTitle
           : (isRowPark
-            ? `Intraday Vol / IV30 Dislocation\nTrimmed 20d Intraday Vol: ${r.trimParkPct ?? '-'}%  ÷  IV30: ${r.iv30Pct ?? '-'}% = ${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}\nIV30/IV90: ${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}  |  1Y IV30%: ${ivPctStr}  |  50d Strd: ${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}`
+            ? `Intraday Vol / IV30 Dislocation\nTrimmed 20d Intraday Vol: ${r.trimParkPct ?? '-'}%  ÷  IV30: ${r.iv30Pct ?? '-'}% = ${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}${r.c25IV != null ? `  |  vs Expiry IV ${r.c25IV}% (${r.strdParkRatio != null ? r.strdParkRatio.toFixed(2) + '×' : '-'})` : ''}\nIV30/IV90: ${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}  |  1Y IV30%: ${ivPctStr}  |  30d Strd: ${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}`
             : (isRowNeg
               ? `Neg-Rate Coiled Squeeze\nRebate: ${r.rebateRate != null ? r.rebateRate.toFixed(1) + '%' : '-'}  |  Borrow Fee: ${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}  |  25d Call Skew: ${skewStr} pts`
               : `Deep Contango 25d Call\nIV30/IV90: ${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}  |  1Y IV30%: ${ivPctStr}  |  25d Call Skew vs ATM: ${skewStr} pts`));
