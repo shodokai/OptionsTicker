@@ -1076,7 +1076,8 @@ const strategiesState = {
     'neg-rate-coiled': true,
     'pre-er-straddle': true
   },
-  recentAlerts: []
+  recentAlerts: [],
+  ranSlots: []
 };
 
 async function loadStrategiesState() {
@@ -1084,7 +1085,8 @@ async function loadStrategiesState() {
     let saved = null;
     if (isDbEnabled()) {
       saved = await loadDbConfig('__strategies__');
-    } else if (fs.existsSync(STRATEGIES_STATE_FILE)) {
+    }
+    if (!saved && fs.existsSync(STRATEGIES_STATE_FILE)) {
       saved = JSON.parse(fs.readFileSync(STRATEGIES_STATE_FILE, 'utf8'));
     }
     if (saved && typeof saved === 'object') {
@@ -1096,6 +1098,10 @@ async function loadStrategiesState() {
       if (Array.isArray(saved.recentAlerts)) {
         strategiesState.recentAlerts = saved.recentAlerts.slice(0, 60);
       }
+      if (Array.isArray(saved.ranSlots)) {
+        strategiesState.ranSlots = saved.ranSlots.slice(-24);
+        for (const slot of strategiesState.ranSlots) ranStrategySlots.add(slot);
+      }
     }
   } catch (err) {
     console.error('Failed to load strategies state:', err.message);
@@ -1104,9 +1110,12 @@ async function loadStrategiesState() {
 
 async function saveStrategiesState() {
   try {
+    strategiesState.ranSlots = [...ranStrategySlots].slice(-24);
+    let savedToDb = false;
     if (isDbEnabled()) {
-      await saveDbConfig('__strategies__', strategiesState);
-    } else {
+      savedToDb = await saveDbConfig(strategiesState, '__strategies__');
+    }
+    if (!savedToDb) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       fs.writeFileSync(STRATEGIES_STATE_FILE, JSON.stringify(strategiesState, null, 2));
     }

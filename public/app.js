@@ -9571,6 +9571,39 @@
   let stratUnreadAlerts = 0;
   let stratSort = { key: 'score', dir: 'desc' };
 
+  const STRAT_LOCAL_CACHE_KEY = 'ot_strategies_cache_v1';
+
+  function saveStrategiesLocalCache() {
+    try {
+      localStorage.setItem(STRAT_LOCAL_CACHE_KEY, JSON.stringify({
+        defs: stratDefs,
+        results: stratResults,
+        alertsEnabled: stratAlertsEnabled,
+        recentAlerts: stratRecentAlerts.slice(0, 60),
+        savedAt: Date.now()
+      }));
+    } catch {}
+  }
+
+  function hydrateStrategiesLocalCache() {
+    try {
+      const raw = localStorage.getItem(STRAT_LOCAL_CACHE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.defs) && parsed.defs.length && !stratDefs.length) stratDefs = parsed.defs;
+      if (parsed?.results && typeof parsed.results === 'object' && !Object.keys(stratResults).length) {
+        stratResults = parsed.results;
+      }
+      if (parsed?.alertsEnabled && typeof parsed.alertsEnabled === 'object') {
+        stratAlertsEnabled = { ...stratAlertsEnabled, ...parsed.alertsEnabled };
+      }
+      if (Array.isArray(parsed?.recentAlerts) && !stratRecentAlerts.length) {
+        stratRecentAlerts = parsed.recentAlerts;
+      }
+    } catch {}
+  }
+  hydrateStrategiesLocalCache();
+
   function updateStrategiesBadge() {
     if (!els.tabStrategiesCount) return;
     els.tabStrategiesCount.textContent = String(stratUnreadAlerts);
@@ -9580,11 +9613,19 @@
   function formatStratTime(ts) {
     if (!ts) return 'Never';
     try {
-      return new Date(ts).toLocaleTimeString('en-US', {
+      const d = new Date(ts);
+      const todayEt = new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York' });
+      const dEt = d.toLocaleDateString('en-US', { timeZone: 'America/New_York' });
+      const timeStr = d.toLocaleTimeString('en-US', {
         timeZone: 'America/New_York',
         hour: '2-digit',
         minute: '2-digit'
-      }) + ' ET';
+      });
+      if (todayEt !== dEt) {
+        const datePart = d.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
+        return `${datePart} ${timeStr} ET`;
+      }
+      return `${timeStr} ET`;
     } catch {
       return '';
     }
@@ -9597,6 +9638,7 @@
     if (Array.isArray(msg.recentAlerts)) stratRecentAlerts = msg.recentAlerts;
     if (stratDefs.length > 0) stratLoaded = true;
     stratRunning = false;
+    saveStrategiesLocalCache();
 
     const fresh = Array.isArray(msg.newAlerts) ? msg.newAlerts : [];
     if (fresh.length > 0) {
@@ -9624,14 +9666,20 @@
       if (!res.ok) throw new Error(data?.error || 'Failed to load strategies');
       stratDefs = Array.isArray(data.strategies) ? data.strategies : [];
       if (Array.isArray(data.scheduleEt)) stratScheduleEt = data.scheduleEt;
-      stratResults = data.results || {};
+      const serverResults = data.results || {};
+      if (Object.keys(serverResults).length > 0) {
+        stratResults = serverResults;
+      }
       stratAlertsEnabled = { ...stratAlertsEnabled, ...(data.alertsEnabled || {}) };
-      stratRecentAlerts = Array.isArray(data.recentAlerts) ? data.recentAlerts : [];
+      if (Array.isArray(data.recentAlerts) && (data.recentAlerts.length > 0 || !stratRecentAlerts.length)) {
+        stratRecentAlerts = data.recentAlerts;
+      }
       stratRunning = Boolean(data.running);
       stratLoaded = true;
       if (stratDefs.length && !stratDefs.some(s => s.id === stratActiveId)) {
         stratActiveId = stratDefs[0].id;
       }
+      saveStrategiesLocalCache();
       renderStrategiesView();
     } catch (err) {
       showToast(err.message || 'Failed to load strategies');
