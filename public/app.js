@@ -9703,6 +9703,7 @@
       stratAlertsEnabled = { ...stratAlertsEnabled, ...(data.alertsEnabled || {}) };
       stratRecentAlerts = Array.isArray(data.recentAlerts) ? data.recentAlerts : stratRecentAlerts;
       stratLoaded = true;
+      saveStrategiesLocalCache();
       const freshCount = Array.isArray(data.newAlerts) ? data.newAlerts.length : 0;
       showToast(freshCount > 0
         ? `Scan complete — ${freshCount} new ticker${freshCount === 1 ? '' : 's'} entered`
@@ -10227,7 +10228,10 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || `Refresh failed (HTTP ${res.status})`);
-      if (data.results) stratResults = data.results;
+      if (data.results) {
+        stratResults = data.results;
+        saveStrategiesLocalCache();
+      }
       if (data.stillValid && data.row) {
         const skewNote = data.row.callSkewPts != null ? `, 25dC-ATM ${data.row.callSkewPts > 0 ? '+' : ''}${data.row.callSkewPts}` : '';
         showToast(`${sym} still qualifies ($${Number(data.row.close).toFixed(2)}, IV30 ${data.row.iv30Pct}%${skewNote})`);
