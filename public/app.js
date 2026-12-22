@@ -971,6 +971,8 @@
     btnStratRunOne: $('btn-strat-run-one'),
     btnStratRunAll: $('btn-strat-run-all'),
     stratFunnelBar: $('strat-funnel-bar'),
+    stratScroll: $('strat-scroll'),
+    stratPlaybookView: $('strat-playbook-view'),
     stratThead: $('strat-thead'),
     stratTbody: $('strat-tbody'),
     stratEmpty: $('strat-empty'),
@@ -9778,6 +9780,7 @@
   let stratRecentAlerts = [];
   let stratActiveId = 'deep-contango-25d';
   let stratShowAll = true;
+  let stratPlaybookOpen = false;
   let stratLoaded = false;
   let stratRunning = false;
   let stratUnreadAlerts = 0;
@@ -9996,17 +9999,27 @@
         const count = res?.rows?.length ?? 0;
         const ranTxt = res?.ranAt ? formatStratTime(res.ranAt) : 'Not run';
         const alertsOn = stratAlertsEnabled[def.id] !== false;
-        const activeCls = (!stratShowAll && def.id === stratActiveId) ? ' active' : '';
-        return `<button type="button" class="strat-item${activeCls}" data-strat-id="${def.id}">
-          <div class="strat-item-top">
-            <span class="strat-item-name">${escHtml(def.shortName)}</span>
-            <span class="strat-item-count mono">${count}</span>
-          </div>
-          <div class="strat-item-sub">
-            <span>${escHtml(def.badge || '')}</span>
-            <span class="mono">${alertsOn ? '🔔' : '🔕'} ${ranTxt}</span>
-          </div>
-        </button>`;
+        const isSelected = !stratShowAll && def.id === stratActiveId;
+        const activeCls = isSelected ? ' active' : '';
+        const isGuideActive = isSelected && stratPlaybookOpen;
+        return `<div class="strat-item-wrap${isSelected ? ' expanded' : ''}">
+          <button type="button" class="strat-item${activeCls}" data-strat-id="${def.id}">
+            <div class="strat-item-top">
+              <span class="strat-item-name"><span class="strat-item-caret">${isSelected ? '▾' : '▸'}</span>${escHtml(def.shortName)}</span>
+              <span class="strat-item-count mono">${count}</span>
+            </div>
+            <div class="strat-item-sub">
+              <span>${escHtml(def.badge || '')}</span>
+              <span class="mono">${alertsOn ? '🔔' : '🔕'} ${ranTxt}</span>
+            </div>
+          </button>
+          ${isSelected ? `<div class="strat-item-expand">
+            <button type="button" class="strat-playbook-btn${isGuideActive ? ' active' : ''}" data-strat-playbook="${def.id}" title="Open full strategy rules, factor attribution, backtest results & execution guide in the right pane">
+              <span>${isGuideActive ? '← Back to Live Setups' : '📖 Strategy Playbook & Backtest'}</span>
+              <span class="strat-playbook-arrow">${isGuideActive ? '✕' : '→'}</span>
+            </button>
+          </div>` : ''}
+        </div>`;
       }).join('');
     }
     const newCountEl = $('strat-new-count');
@@ -10616,10 +10629,163 @@
     }
   }
 
+  function buildPlaybookHtml(stratId, { forPrint = false } = {}) {
+    const pb = window.STRATEGY_PLAYBOOKS?.[stratId];
+    if (!pb) return '<div class="strat-pb-empty">Playbook not available for this strategy.</div>';
+
+    const kpiHtml = (pb.kpis || []).map(k => `
+      <div class="strat-pb-kpi">
+        <div class="strat-pb-kpi-label">${escHtml(k.label)}</div>
+        <div class="strat-pb-kpi-val mono">${escHtml(k.value)}</div>
+        <div class="strat-pb-kpi-sub">${escHtml(k.sub || '')}</div>
+      </div>`).join('');
+
+    const thesisHtml = (pb.thesis || []).map(p => `<p>${escHtml(p)}</p>`).join('');
+
+    const uniRows = (pb.universe || []).map(u => `
+      <tr>
+        <td class="strat-pb-key">${escHtml(u.filter)}</td>
+        <td>${escHtml(u.rule)}</td>
+      </tr>`).join('');
+
+    const factorRows = (pb.factors || []).map(f => `
+      <tr>
+        <td class="strat-pb-key">${escHtml(f.factor)}</td>
+        <td class="mono">${escHtml(f.rule)}</td>
+        <td class="mono strat-pb-weight">${escHtml(f.weight)}</td>
+        <td>${escHtml(f.contribution)}</td>
+      </tr>`).join('');
+
+    const btHead = (pb.backtest?.columns || []).map(c => `<th>${escHtml(c)}</th>`).join('');
+    const btRows = (pb.backtest?.rows || []).map((row, idx) => `
+      <tr class="${idx === 0 ? 'strat-pb-bt-lead' : ''}">
+        ${row.map((cell, ci) => `<td class="${ci > 0 && ci < row.length - 1 ? 'mono' : ''}">${escHtml(cell)}</td>`).join('')}
+      </tr>`).join('');
+
+    const execSteps = (pb.execution || []).map((ex, i) => `
+      <div class="strat-pb-step">
+        <div class="strat-pb-step-num mono">${i + 1}</div>
+        <div class="strat-pb-step-body">
+          <div class="strat-pb-step-title">${escHtml(ex.step)}</div>
+          <div class="strat-pb-step-detail">${escHtml(ex.detail)}</div>
+        </div>
+      </div>`).join('');
+
+    return `
+      <div class="strat-pb-doc accent-${escHtml(pb.accent || 'blue')}">
+        ${forPrint ? '' : `<div class="strat-pb-toolbar">
+          <button type="button" class="btn-xs btn-xs-blue" data-playbook-close>← Back to Live Opportunities</button>
+          <div class="strat-pb-toolbar-right">
+            <span class="strat-pb-toolbar-hint">Research &amp; Execution Playbook</span>
+            <button type="button" class="btn-xs" data-playbook-print="${escHtml(stratId)}" title="Open clean printable view to save as PDF">🖨 Print / Save PDF</button>
+          </div>
+        </div>`}
+
+        <div class="strat-pb-hero">
+          <div class="strat-pb-hero-top">
+            <h2 class="strat-pb-title">${escHtml(pb.title)}</h2>
+            <span class="strat-pb-badge">${escHtml(pb.badge)}</span>
+          </div>
+          <p class="strat-pb-subtitle">${escHtml(pb.subtitle)}</p>
+          <div class="strat-pb-kpis">${kpiHtml}</div>
+        </div>
+
+        <section class="strat-pb-section">
+          <h3>1. Core Thesis &amp; Edge Mechanics</h3>
+          <div class="strat-pb-prose">${thesisHtml}</div>
+        </section>
+
+        <section class="strat-pb-section">
+          <h3>2. Universe &amp; Pre-Filter Waterfall</h3>
+          <table class="strat-pb-table">
+            <thead><tr><th style="width:28%;">Filter Gate</th><th>Live Scanner Rule</th></tr></thead>
+            <tbody>${uniRows}</tbody>
+          </table>
+        </section>
+
+        <section class="strat-pb-section">
+          <h3>3. Factors, Weights &amp; Empirical Contributions</h3>
+          <table class="strat-pb-table">
+            <thead><tr><th style="width:22%;">Factor</th><th style="width:24%;">Rule / Threshold</th><th style="width:12%;">Score</th><th>Contribution to Profit Factor</th></tr></thead>
+            <tbody>${factorRows}</tbody>
+          </table>
+        </section>
+
+        <section class="strat-pb-section">
+          <h3>4. Backtested Performance</h3>
+          <p class="strat-pb-caption">${escHtml(pb.backtest?.caption || '')}</p>
+          <table class="strat-pb-table strat-pb-bt-table">
+            <thead><tr>${btHead}</tr></thead>
+            <tbody>${btRows}</tbody>
+          </table>
+        </section>
+
+        <section class="strat-pb-section">
+          <h3>5. Optimal Execution &amp; Trade Management</h3>
+          <div class="strat-pb-steps">${execSteps}</div>
+        </section>
+      </div>`;
+  }
+
+  function printStrategyPlaybook(stratId) {
+    const pb = window.STRATEGY_PLAYBOOKS?.[stratId];
+    if (!pb) return;
+    const win = window.open('', '_blank', 'width=960,height=780');
+    if (!win) return;
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escHtml(pb.title)} — Strategy Playbook</title>
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #111827; margin: 28px 34px; line-height: 1.5; font-size: 13px; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+        .strat-pb-hero-top { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #1e3a8a; padding-bottom: 8px; margin-bottom: 8px; }
+        .strat-pb-title { margin: 0; font-size: 20px; color: #0f172a; }
+        .strat-pb-badge { background: #e0e7ff; color: #1e3a8a; font-weight: 700; font-size: 11px; padding: 3px 9px; border-radius: 99px; }
+        .strat-pb-subtitle { color: #374151; margin: 0 0 14px; font-size: 13px; }
+        .strat-pb-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 18px; }
+        .strat-pb-kpi { border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 10px; background: #f8fafc; }
+        .strat-pb-kpi-label { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+        .strat-pb-kpi-val { font-size: 15px; font-weight: 700; color: #0f172a; margin: 2px 0; }
+        .strat-pb-kpi-sub { font-size: 10px; color: #475569; }
+        .strat-pb-section { margin-bottom: 18px; page-break-inside: avoid; }
+        .strat-pb-section h3 { font-size: 14px; color: #1e3a8a; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; margin: 0 0 8px; }
+        .strat-pb-prose p { margin: 0 0 7px; color: #1f2937; }
+        .strat-pb-caption { margin: 0 0 6px; font-size: 11.5px; color: #475569; font-style: italic; }
+        .strat-pb-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .strat-pb-table th { text-align: left; background: #f1f5f9; border: 1px solid #cbd5e1; padding: 6px 8px; font-weight: 700; color: #0f172a; }
+        .strat-pb-table td { border: 1px solid #e2e8f0; padding: 6px 8px; vertical-align: top; }
+        .strat-pb-key { font-weight: 600; color: #0f172a; }
+        .strat-pb-bt-lead td { background: #fefce8; font-weight: 600; }
+        .strat-pb-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .strat-pb-step { display: flex; gap: 10px; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; background: #f8fafc; }
+        .strat-pb-step-num { width: 22px; height: 22px; border-radius: 50%; background: #1e3a8a; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 11px; flex-shrink: 0; }
+        .strat-pb-step-title { font-weight: 700; color: #0f172a; margin-bottom: 2px; }
+        .strat-pb-step-detail { font-size: 11.5px; color: #334155; }
+      </style>
+    </head><body>${buildPlaybookHtml(stratId, { forPrint: true })}</body></html>`);
+    win.document.close();
+    setTimeout(() => { try { win.focus(); win.print(); } catch {} }, 250);
+  }
+
+  function renderStrategyPlaybook() {
+    if (!els.stratPlaybookView || !els.stratScroll) return;
+    const showGuide = !stratShowAll && stratPlaybookOpen;
+    els.stratPlaybookView.classList.toggle('hidden', !showGuide);
+    els.stratScroll.classList.toggle('hidden', showGuide);
+    if (showGuide) {
+      if (els.stratFunnelBar) els.stratFunnelBar.classList.add('hidden');
+      els.stratPlaybookView.innerHTML = buildPlaybookHtml(stratActiveId);
+      els.stratPlaybookView.scrollTop = 0;
+    }
+  }
+
   function renderStrategiesView() {
     renderStrategiesSidebar();
     renderStrategiesHeader();
-    renderStrategiesTable();
+    if (!stratShowAll && stratPlaybookOpen) {
+      renderStrategyPlaybook();
+    } else {
+      renderStrategyPlaybook();
+      renderStrategiesTable();
+    }
   }
 
   if (els.tabStrategies) {
@@ -10628,18 +10794,46 @@
   if (els.chkStratAll) {
     els.chkStratAll.addEventListener('change', () => {
       stratShowAll = Boolean(els.chkStratAll.checked);
+      if (stratShowAll) stratPlaybookOpen = false;
       stratSort = { key: 'score', dir: 'desc' };
       renderStrategiesView();
     });
   }
   if (els.stratList) {
     els.stratList.addEventListener('click', (e) => {
+      const pbBtn = e.target.closest('[data-strat-playbook]');
+      if (pbBtn) {
+        e.stopPropagation();
+        const id = pbBtn.dataset.stratPlaybook;
+        if (!stratShowAll && stratActiveId === id && stratPlaybookOpen) {
+          stratPlaybookOpen = false;
+        } else {
+          stratShowAll = false;
+          stratActiveId = id;
+          stratPlaybookOpen = true;
+        }
+        renderStrategiesView();
+        return;
+      }
       const btn = e.target.closest('[data-strat-id]');
       if (!btn) return;
       stratShowAll = false;
       stratActiveId = btn.dataset.stratId;
       stratSort = { key: 'score', dir: 'desc' };
       renderStrategiesView();
+    });
+  }
+  if (els.stratPlaybookView) {
+    els.stratPlaybookView.addEventListener('click', (e) => {
+      if (e.target.closest('[data-playbook-close]')) {
+        stratPlaybookOpen = false;
+        renderStrategiesView();
+        return;
+      }
+      const printBtn = e.target.closest('[data-playbook-print]');
+      if (printBtn) {
+        printStrategyPlaybook(printBtn.dataset.playbookPrint);
+      }
     });
   }
   const stratNewDrawer = $('strat-new-drawer');

@@ -5495,3 +5495,275 @@ th.col-drop-right {
   color: var(--text-dim);
   font-size: 10.5px;
 }
+
+/* --- Expandable Strategy Sidebar Item & In-App Strategy Playbook --- */
+.strat-item-wrap {
+  display: flex;
+  flex-direction: column;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.strat-item-wrap.expanded {
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.55);
+}
+.strat-item-wrap.expanded .strat-item {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-color: transparent;
+}
+.strat-item-caret {
+  display: inline-block;
+  width: 12px;
+  font-size: 10px;
+  color: #38bdf8;
+  opacity: 0.85;
+}
+.strat-item-expand {
+  padding: 5px 7px 6px;
+  border-top: 1px solid rgba(56, 189, 248, 0.2);
+  background: rgba(15, 23, 42, 0.82);
+}
+.strat-playbook-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.11);
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.strat-playbook-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+}
+.strat-playbook-btn.active {
+  background: #1261c4;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.strat-playbook-arrow {
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.strat-playbook-view {
+  flex: 1 1 auto;
+  min-height: 160px;
+  overflow-y: auto;
+  padding: 16px 22px 26px;
+  background: #0e131b;
+}
+.strat-playbook-view.hidden {
+  display: none;
+}
+.strat-pb-doc {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.strat-pb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.strat-pb-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.strat-pb-toolbar-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+}
+.strat-pb-hero {
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.72) 0%, rgba(15, 23, 42, 0.9) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.strat-pb-doc.accent-teal .strat-pb-hero { border-color: rgba(20, 184, 166, 0.35); }
+.strat-pb-doc.accent-gold .strat-pb-hero { border-color: rgba(250, 204, 21, 0.35); }
+.strat-pb-doc.accent-purple .strat-pb-hero { border-color: rgba(168, 85, 247, 0.35); }
+.strat-pb-doc.accent-amber .strat-pb-hero { border-color: rgba(245, 158, 11, 0.35); }
+.strat-pb-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.strat-pb-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.strat-pb-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  white-space: nowrap;
+}
+.strat-pb-subtitle {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+.strat-pb-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 10px;
+}
+.strat-pb-kpi {
+  background: rgba(11, 15, 23, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 7px;
+  padding: 9px 11px;
+}
+.strat-pb-kpi-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+.strat-pb-kpi-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f8fafc;
+  margin: 3px 0 2px;
+}
+.strat-pb-kpi-sub {
+  font-size: 10.5px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+.strat-pb-section {
+  background: #131923;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.strat-pb-section h3 {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #7dd3fc;
+  letter-spacing: 0.01em;
+}
+.strat-pb-prose p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.58;
+  color: #d1d5db;
+}
+.strat-pb-prose p:last-child {
+  margin-bottom: 0;
+}
+.strat-pb-caption {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-style: italic;
+}
+.strat-pb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.strat-pb-table th {
+  text-align: left;
+  padding: 7px 9px;
+  background: #1a2230;
+  color: #cbd5e1;
+  font-weight: 700;
+  font-size: 11px;
+  border-bottom: 1px solid var(--border-strong, #2d3646);
+}
+.strat-pb-table td {
+  padding: 7px 9px;
+  color: #d1d5db;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+  vertical-align: top;
+  line-height: 1.45;
+}
+.strat-pb-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.strat-pb-key {
+  font-weight: 700;
+  color: #f1f5f9;
+}
+.strat-pb-weight {
+  color: #5eead4;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.strat-pb-bt-lead td {
+  background: rgba(250, 204, 21, 0.08);
+  color: #fef08a;
+  font-weight: 600;
+}
+.strat-pb-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+.strat-pb-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+}
+.strat-pb-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.strat-pb-step-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  margin-bottom: 3px;
+}
+.strat-pb-step-detail {
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: #cbd5e1;
+}
+

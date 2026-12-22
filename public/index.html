@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=37" />
+  <link rel="stylesheet" href="/styles.css?v=38" />
 </head>
 <body>
   <div class="app-shell">
@@ -686,6 +686,9 @@
                 <p id="strat-empty-msg">Click <strong>↻ RUN STRATEGY</strong> to execute the live market-wide waterfall scan, or wait for the next scheduled run (10:00, 12:30, 15:30 ET).</p>
               </div>
             </div>
+
+            <!-- In-App Strategy Playbook & Backtest Research View -->
+            <div id="strat-playbook-view" class="strat-playbook-view hidden"></div>
 
             <!-- Collapsible & Scrollable Lower Box: New Strategies -->
             <div id="strat-new-drawer" class="strat-new-drawer">
@@ -1574,6 +1577,7 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=69"></script>
+  <script src="/strategy-playbooks.js?v=1"></script>
+  <script src="/app.js?v=70"></script>
 </body>
 </html>
