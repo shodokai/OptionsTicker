@@ -10153,21 +10153,37 @@
         <button type="button" class="strat-mini-link" data-jump-vc="${escHtml(r.ticker)}" title="Open Vol Chart">Vol</button>
       </span>`;
 
+      const preErBreakdownTitle = isRowPreEr
+        ? [
+            `Pre-ER Straddle Breakdown${r.daysToEr != null ? ` (${r.daysToEr}d to ER)` : ''}`,
+            `Today Straddle: ${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}  |  Est T-1 Pre-ER: ${r.estPreErPct != null ? r.estPreErPct.toFixed(1) + '%' : '-'}  |  Carry: ${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}`,
+            `Live Base Vol: ${r.liveBaseVolPct != null ? r.liveBaseVolPct + '%' : '-'}  vs  Hist Post-ER Base: ${r.histBaseVolPct != null ? r.histBaseVolPct + '%' : '-'}  (${r.baseRatio != null ? r.baseRatio.toFixed(2) + '×' : '-'})`,
+            `2d Implied ER: ${r.liveErMovePct != null ? r.liveErMovePct + '%' : '-'}  vs  Hist Implied: ${r.histErMovePct != null ? r.histErMovePct + '%' : '-'}${r.medRealErMovePct != null ? `  |  Realized Med: ${r.medRealErMovePct}% (${r.quartersUsed || 0}Q)` : ''}`
+          ].join('\n')
+        : '';
+
       if (stratShowAll) {
         const isRowNeg = rowStratId === 'neg-rate-coiled';
         const tagCls = isRowNeg ? 'neg' : (isRowPreEr ? 'strd' : (isRowPark ? 'park' : 'deep'));
         const hedgeCls = isRowNeg ? 'strat-hedge-pill unhedged' : 'strat-hedge-pill';
+        const stratTagTitle = isRowPreEr
+          ? preErBreakdownTitle
+          : (isRowPark
+            ? `Intraday Vol / IV30 Dislocation\nTrimmed 20d Intraday Vol: ${r.trimParkPct ?? '-'}%  ÷  IV30: ${r.iv30Pct ?? '-'}% = ${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}\nIV30/IV90: ${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}  |  1Y IV30%: ${ivPctStr}  |  50d Strd: ${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}`
+            : (isRowNeg
+              ? `Neg-Rate Coiled Squeeze\nRebate: ${r.rebateRate != null ? r.rebateRate.toFixed(1) + '%' : '-'}  |  Borrow Fee: ${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}  |  25d Call Skew: ${skewStr} pts`
+              : `Deep Contango 25d Call\nIV30/IV90: ${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}  |  1Y IV30%: ${ivPctStr}  |  25d Call Skew vs ATM: ${skewStr} pts`));
         const rebateCell = r.rebateRate != null
           ? `<td class="num mono strat-neg-rebate">${r.rebateRate.toFixed(1)}%</td>`
           : `<td class="num mono muted">ETB</td>`;
         const metricCell = isRowPark
           ? `<td class="num mono ${isPf10Park ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="Trimmed 20d Intraday Parkinson Vol ${r.trimParkPct ?? '-'}% ÷ IV30 ${r.iv30Pct ?? '-'}%">${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}</td>`
           : (isRowPreEr
-            ? `<td class="num mono ${isPf5FreeGamma ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="CarryRatio (Live Strd / Est Pre-ER) · Base/Hist ${r.baseRatio ?? '-'}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>`
+            ? `<td class="num mono ${isPf5FreeGamma ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(preErBreakdownTitle)}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>`
             : `<td class="num mono ${skewCls}">${skewStr}</td>`);
         return `<tr${rowClsAttr}>
           <td class="mono"><strong>${escHtml(r.ticker)}</strong>${highlightBadge}${newBadge}</td>
-          <td><span class="strat-tag ${tagCls}">${escHtml(r._strategyName || rowStratId)}</span></td>
+          <td><span class="strat-tag ${tagCls}" title="${escHtml(stratTagTitle)}">${escHtml(r._strategyName || rowStratId)}</span></td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
           <td class="num mono">${r.iv30Pct}%</td>
@@ -10212,9 +10228,6 @@
       if (isPreEr) {
         const carryCls = isPf5FreeGamma ? 'strat-term-extreme' : (r.carryRatio != null && r.carryRatio <= 1.15 ? 'strat-skew-cheap' : '');
         const baseCls = r.baseRatio != null && r.baseRatio <= 0.90 ? 'strat-skew-cheap' : '';
-        const baseTitle = (r.liveBaseVolPct != null && r.histBaseVolPct != null)
-          ? `Live Base Vol ${r.liveBaseVolPct}% vs Hist Post-ER Base ${r.histBaseVolPct}%`
-          : 'Live Base Vol / Historical Post-ER Base Vol';
         const erMoveStr = (r.liveErMovePct != null && r.histErMovePct != null)
           ? `${r.liveErMovePct}% / ${r.histErMovePct}%`
           : '-';
@@ -10223,16 +10236,16 @@
           : 'Live vs Historical 2-Day Implied Earnings Move';
         const erCellStr = nextErValid ? `${nextErStr} (${r.daysToEr ?? nextErDays}d)` : '-';
         return `<tr${rowClsAttr}>
-          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${highlightBadge}${newBadge}</td>
+          <td class="mono" title="${escHtml(preErBreakdownTitle)}"><strong>${escHtml(r.ticker)}</strong>${highlightBadge}${newBadge}</td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono" title="${escHtml(nextErTitle)}">${escHtml(erCellStr)}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
           <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
-          <td class="num mono">${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}</td>
-          <td class="num mono">${r.estPreErPct != null ? r.estPreErPct.toFixed(1) + '%' : '-'}</td>
-          <td class="num mono ${carryCls}" title="Today's Straddle % ÷ Expected T-1 Pre-ER Straddle %">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>
-          <td class="num mono ${baseCls}" title="${escHtml(baseTitle)}">${r.baseRatio != null ? r.baseRatio.toFixed(2) + '×' : '-'}</td>
+          <td class="num mono" title="${escHtml(preErBreakdownTitle)}">${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}</td>
+          <td class="num mono" title="${escHtml(preErBreakdownTitle)}">${r.estPreErPct != null ? r.estPreErPct.toFixed(1) + '%' : '-'}</td>
+          <td class="num mono ${carryCls}" title="${escHtml(preErBreakdownTitle)}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>
+          <td class="num mono ${baseCls}" title="${escHtml(preErBreakdownTitle)}">${r.baseRatio != null ? r.baseRatio.toFixed(2) + '×' : '-'}</td>
           <td class="num mono" title="${escHtml(erMoveTitle)}">${erMoveStr}</td>
           <td><span class="strat-hedge-pill">${escHtml(r.recHedge || 'Daily Δ-Hedge')}</span></td>
           <td class="num mono"><strong>${r.score}</strong></td>
