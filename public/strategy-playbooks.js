@@ -250,6 +250,55 @@
         { step: 'M1/M2 Exit Rule', detail: 'Close the spread 5–7 DTE before the M1 front leg expires (or earlier on +35%–50% quick gains). Avoid final-week pin/assignment risk.' },
         { step: 'M2/M3 Exit Rule', detail: 'Hold ~15 trading days (rolling out well before M2 approaches expiration or earnings). Close immediately if the stock gaps > 10% away from the strike.' }
       ]
+    },
+
+    'pre-er-calendar': {
+      title: 'Pre-ER Earnings Calendar (Forward Vol)',
+      badge: 'ER Forward Vol',
+      accent: 'rose',
+      subtitle: 'Selling the last pre-earnings monthly and buying the first post-earnings monthly when forward variance (2-day ER + base days) is underpriced (< 0.90× history)—harvesting front decay + pre-ER IV ramp without ever holding through the print.',
+      kpis: [
+        { label: 'M1/M2 ER 1–10d (<33%)', value: '11.87 PF', sub: '86.6% win · +50.9% med · −1.69% Max DD' },
+        { label: 'M2/M3 DoubleCheap', value: '9.88 PF', sub: 'Cal < 16% + Base ≤ 1.00× · +53.2% med' },
+        { label: 'M1/M2 ER 1–10d MidCal', value: '3.98 PF', sub: 'Cal 33–42% (n=943) · +28.4% med' },
+        { label: 'Hedge Rule', value: 'UNHEDGED', sub: 'Defined-risk debit spread (do NOT Δ-hedge)' },
+        { label: 'Exit Timing', value: 'Pre-M1 / Pre-ER', sub: 'M1/M2: 5–7 DTE before M1 · M2/M3: ~15d' }
+      ],
+      thesis: [
+        'Using the same 2-day earnings variance decomposition as Strategy #3, we strip the front-month variance (Vf) out of the back-month variance (Vb) to isolate the exact Forward Variance (Vfwd = Vb − Vf) covering the earnings release and post-front base days, then compare it to the stock’s causal historical median (ex pre-announcements).',
+        'Backtesting 495 stocks over 3 years revealed a massive timing edge on M1/M2: when earnings fall 1–10 days AFTER M1 expires and FwdVol < 0.90× history, closing ~7 DTE before M1 catches the steepest part of M2’s pre-ER IV ramp while M1 decays toward zero (11.87 PF on Cal < 33%; 3.98 PF even on MidCal 33–42%). Conversely, when ER is 21–35 days after M1, M2 barely ramps and the trade collapses to 0.53 PF—so we strictly gate M1/M2 to ER 1–10d after M1.',
+        'On M2/M3, combining a cheap debit (< 16% of back) with Double Cheap vol (FwdVol < 0.90× AND Front Base ≤ 1.00× history) nearly doubles median ROI from +29.0% to +53.2% (9.88 PF, −1.88% Max DD, and 7.93 PF even at −10% slippage).'
+      ],
+      universe: [
+        { filter: 'Stock Price & Zero Dividends', rule: '$20 – $300, strictly ZERO dividend-paying stocks (screener + /info + live Call/Put parity guard)' },
+        { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 2,000 contracts/day; leg OI ≥ 200; leg NBBO spread ≤ 25%; cal mid ≥ $0.15' },
+        { filter: 'Primary Monthlies Only', rule: 'Standard 3rd-Friday monthly expirations (M1/M2 and M2/M3; 14–115 DTE)' },
+        { filter: 'ER History & Pre-Announce Filter', rule: '≥ 3 clean historical earnings cycles (automatically excludes pre-announcement gaps/crushes)' },
+        { filter: 'Strict ER Timing Gate', rule: 'M1/M2 requires ER 1–10 calendar days after M1 expiration (excludes >10d dead zone); M2/M3 requires ER in M3' }
+      ],
+      factors: [
+        { factor: 'Forward Vol Ratio (Vfwd / Hist)', rule: 'Hard gate < 0.90× (< 0.80× strong; ≤ 0.72× max)', weight: 'Up to +4 pts', contribution: 'Measures whether the market is underpricing the forward ER + base variance between front and back month.' },
+        { factor: 'ER Proximity & Bucket PF', rule: 'M1/M2 ER 1–10d (<33% PF 11.9; 33–42% PF 4.0) or M2/M3 DoubleCheap (PF 9.9)', weight: 'Up to +3 pts', contribution: 'ER 1–10d after M1 delivered 4.69 PF overall (11.87 PF on <33%) vs 0.53 PF when ER is 21–35d after M1.' },
+        { factor: 'Calendar % of Back & Front Base Vol', rule: 'M1/M2 < 33% Gold (< 42% Mid) + bonus Base ≥ 1.00×; M2/M3 < 16% + Base ≤ 1.00×', weight: 'Up to +3 pts', contribution: 'On M1/M2 ER 1–10d, selling elevated front vol (Base ≥ 1.00×) lifted PF to 6.53; on M2/M3, low base vol (≤ 1.00×) lifted med ROI to +53.2%.' },
+        { factor: 'Tight Leg NBBO Spreads', rule: 'Max leg spread ≤ 10% (+2), ≤ 18% (+1)', weight: 'Up to +2 pts', contribution: 'Protects entry/exit fill quality across both legs (max score = 12 pts).' }
+      ],
+      backtest: {
+        caption: '3-year causal backtest across 495 liquid $20–$300 stocks, ex pre-announcements, UNHEDGED, net of 5% round-trip slippage.',
+        columns: ['Tagged Setup Bucket', 'Trades (n)', 'Win Rate', 'Med ROI', 'Profit Factor', 'Max DD / Notes'],
+        rows: [
+          ['M1/M2 ER 1–10d + FwdVol < 0.90× + Cal < 33%', '201', '86.6%', '+50.9%', '11.87', '−1.69% Max DD · Gold highlight (elite tier)'],
+          ['M2/M3 DoubleCheap (Fwd < 0.90×, Base ≤ 1.00×, <16%)', '24', '79.2%', '+53.2%', '9.88', '−1.88% Max DD · 7.93 PF at −10% slip · Gold'],
+          ['M1/M2 ER 1–10d + FwdVol < 0.90× + Cal 33–42%', '943', '76.8%', '+28.4%', '3.98', '−6.89% Max DD · Unlocks MidCal setups skipped by Strat #5'],
+          ['M1/M2 ER 1–10d + FwdVol < 0.90× (−10% Slip Stress)', '1,169', '75.8%', '+26.0%', '3.49', '−6.68% Max DD · Strongly positive even under 10% slippage'],
+          ['M1/M2 ER 21–35d after M1 (EXCLUDED)', '1,636', '48.0%', '−1.1%', '0.53', '−91.49% Max DD · Hard-excluded by timing gate']
+        ]
+      },
+      execution: [
+        { step: 'Enter as Single Calendar Spread', detail: 'Sell the pre-ER front monthly ATM call and buy the post-ER back monthly ATM call at the same strike as a single net-debit spread order. Check for ⚠ BIO warnings (FDA/PDUFA dates) before sizing.' },
+        { step: 'Trade Strictly Unhedged', detail: 'Do NOT daily delta-hedge. Your risk is strictly defined to the net debit paid, and unhedged calendars avoid whipsaw gamma losses.' },
+        { step: 'Mandatory Pre-M1 / Pre-ER Exit', detail: 'On M1/M2, ALWAYS close 5–7 DTE before M1 expires (which is also strictly before earnings!). On M2/M3, hold ~15 trading days and close well before M2 expiry / earnings.' },
+        { step: 'Profit-Taking Discipline', detail: 'If the calendar hits +45% to +65% early on a sharp pre-ER IV ramp in the back month, lock in profits rather than waiting for the final days of M1 pin risk.' }
+      ]
     }
   };
 })();

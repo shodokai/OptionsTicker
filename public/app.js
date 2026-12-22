@@ -9781,7 +9781,7 @@
   let stratDefs = [];
   let stratScheduleEt = ['10:00', '12:30', '15:30'];
   let stratResults = {};
-  let stratAlertsEnabled = { 'deep-contango-25d': true, 'neg-rate-coiled': true, 'pre-er-straddle': true, 'intraday-vol-iv30': true, 'cheap-time-spread': true };
+  let stratAlertsEnabled = { 'deep-contango-25d': true, 'neg-rate-coiled': true, 'pre-er-straddle': true, 'intraday-vol-iv30': true, 'cheap-time-spread': true, 'pre-er-calendar': true };
   let stratRecentAlerts = [];
   let stratActiveId = 'deep-contango-25d';
   let stratShowAll = true;
@@ -10043,16 +10043,19 @@
           const isPreErAlert = a.strategyId === 'pre-er-straddle';
           const isParkAlert = a.strategyId === 'intraday-vol-iv30';
           const isTsAlert = a.strategyId === 'cheap-time-spread';
-          const tagCls = isNegAlert ? 'neg' : (isPreErAlert ? 'strd' : (isParkAlert ? 'park' : (isTsAlert ? 'ts' : 'deep')));
-          const detail = isTsAlert
-            ? `${a.tsTag || 'Calendar'} · ${a.pfLabel || ''} · ${a.calPctOfBack ?? '-'}% of Back ($${a.calMid ?? '-'})`
-            : (isParkAlert
-              ? `TrimHV/IV30 ${a.parkIvRatio ?? '-'}× (${a.trimParkPct ?? '-'}% / ${a.iv30Pct ?? '-'}%) · IV30/90 ${a.termRatio ?? '-'} · Strd ${a.straddlePct ?? '-'}%`
-              : (isPreErAlert
-                ? `Carry ${a.carryRatio ?? '-'}× · Base/Hist ${a.baseRatio ?? '-'} · Strd ${a.straddlePct ?? '-'}% · ER ${a.daysToEr ?? '-'}d`
-                : (a.rebateRate != null
-                  ? `Rebate ${a.rebateRate}% · IV30 ${a.iv30Pct}%${a.termRatio != null ? ` · IV30/90 ${a.termRatio}` : ''}`
-                  : `IV30 ${a.iv30Pct}% · IV30/90 ${a.termRatio ?? '-'}${a.callSkewPts != null ? ` · 25dC-ATM ${a.callSkewPts > 0 ? '+' : ''}${a.callSkewPts}` : ''}${a.recHedge ? ` · Hedge ${a.recHedge}` : ''}`)));
+          const isErCalAlert = a.strategyId === 'pre-er-calendar';
+          const tagCls = isNegAlert ? 'neg' : (isPreErAlert ? 'strd' : (isParkAlert ? 'park' : (isTsAlert ? 'ts' : (isErCalAlert ? 'ercal' : 'deep'))));
+          const detail = isErCalAlert
+            ? `${a.calTag || 'ER Cal'} · ${a.pfLabel || ''} · FwdVol ${a.fwdVolRatio ?? '-'}× · ${a.calPctOfBack ?? '-'}% of Back ($${a.calMid ?? '-'})`
+            : (isTsAlert
+              ? `${a.tsTag || 'Calendar'} · ${a.pfLabel || ''} · ${a.calPctOfBack ?? '-'}% of Back ($${a.calMid ?? '-'})`
+              : (isParkAlert
+                ? `TrimHV/IV30 ${a.parkIvRatio ?? '-'}× (${a.trimParkPct ?? '-'}% / ${a.iv30Pct ?? '-'}%) · IV30/90 ${a.termRatio ?? '-'} · Strd ${a.straddlePct ?? '-'}%`
+                : (isPreErAlert
+                  ? `Carry ${a.carryRatio ?? '-'}× · Base/Hist ${a.baseRatio ?? '-'} · Strd ${a.straddlePct ?? '-'}% · ER ${a.daysToEr ?? '-'}d`
+                  : (a.rebateRate != null
+                    ? `Rebate ${a.rebateRate}% · IV30 ${a.iv30Pct}%${a.termRatio != null ? ` · IV30/90 ${a.termRatio}` : ''}`
+                    : `IV30 ${a.iv30Pct}% · IV30/90 ${a.termRatio ?? '-'}${a.callSkewPts != null ? ` · 25dC-ATM ${a.callSkewPts > 0 ? '+' : ''}${a.callSkewPts}` : ''}${a.recHedge ? ` · Hedge ${a.recHedge}` : ''}`))));
           return `<div class="strat-new-row" data-alert-sym="${escHtml(a.ticker)}">
             <div class="strat-new-row-left">
               <strong class="mono">${escHtml(a.ticker)}</strong>
@@ -10184,6 +10187,7 @@
     const isPreEr = !stratShowAll && stratActiveId === 'pre-er-straddle';
     const isPark = !stratShowAll && stratActiveId === 'intraday-vol-iv30';
     const isTs = !stratShowAll && stratActiveId === 'cheap-time-spread';
+    const isErCal = !stratShowAll && stratActiveId === 'pre-er-calendar';
 
     const cols = stratShowAll
       ? [
@@ -10276,7 +10280,23 @@
                   { key: 'score', label: 'Score', num: true },
                   { key: 'actions', label: 'Open' }
                 ]
-              : [
+              : isErCal
+                ? [
+                    { key: 'ticker', label: 'Ticker' },
+                    { key: 'pfNum', label: 'Setup & PF' },
+                    { key: 'close', label: 'Price', num: true },
+                    { key: 'frontExp', label: 'Spread' },
+                    { key: 'calMid', label: 'Cal $', num: true },
+                    { key: 'calPctOfBack', label: '% Back', num: true },
+                    { key: 'fwdVolRatio', label: 'FwdVol', num: true },
+                    { key: 'baseVolRatio', label: 'BaseVol', num: true },
+                    { key: 'erAfterFront', label: 'ER+M', num: true },
+                    { key: 'minOi', label: 'Min OI', num: true },
+                    { key: 'recHedge', label: 'Plan' },
+                    { key: 'score', label: 'Score', num: true },
+                    { key: 'actions', label: 'Open' }
+                  ]
+                : [
                 { key: 'ticker', label: 'Ticker' },
                 { key: 'close', label: 'Price', num: true },
                 { key: 'ret20Pct', label: '20d Ret', num: true },
@@ -10340,23 +10360,27 @@
       const isRowPreEr = rowStratId === 'pre-er-straddle';
       const isRowPark = rowStratId === 'intraday-vol-iv30';
       const isRowTs = rowStratId === 'cheap-time-spread';
+      const isRowErCal = rowStratId === 'pre-er-calendar';
+      const isRowCal = isRowTs || isRowErCal;
       const isRowStrd = isRowPreEr || isRowPark;
       const newBadge = r.isNew ? '<span class="strat-new-pill">NEW</span>' : '';
       const isBioRow = Boolean(r.isBiotech) || (/biotech|pharma|drug|therapeut|biolog/i.test(String(r.industry || ''))) || (!r.industry && /health/i.test(String(r.sector || '')));
-      const bioWarnBadge = (isRowTs && isBioRow)
+      const bioWarnBadge = (isRowCal && isBioRow)
         ? `<span class="strat-bio-warn" title="Biotech / Pharma Warning (${escHtml(r.industry || r.sector || 'Healthcare')}) — check for upcoming FDA/PDUFA or clinical trial readouts before trading an unhedged calendar">⚠ BIO</span>`
         : '';
       const nextErValid = r.nextEr && r.nextEr !== 'N/A' && /^\d{4}-\d{2}-\d{2}/.test(String(r.nextEr));
       const nextErDays = nextErValid ? Math.round((Date.parse(r.nextEr) - nowMsForEr) / 86400000) : null;
       const cleanErForExtreme = nextErDays == null || nextErDays >= 55 || nextErDays < 0;
-      const isExtreme = !isRowStrd && !isRowTs && cleanErForExtreme && (Boolean(r.extremeContango) || (r.termRatio != null && Number(r.termRatio) <= 0.80));
+      const isExtreme = !isRowStrd && !isRowCal && cleanErForExtreme && (Boolean(r.extremeContango) || (r.termRatio != null && Number(r.termRatio) <= 0.80));
       const isPf5FreeGamma = isRowPreEr && Boolean(r.elitePf5);
       const isPf10Park = isRowPark && Boolean(r.elitePf10);
       const isEliteTs = isRowTs && Boolean(r.elite);
-      const tsTagHtml = isRowTs && r.tsTag
-        ? `<span class="strat-ts-pill${isEliteTs ? ' elite' : ''}" title="${escHtml(r.tsTag)} · Backtested Unhedged ${escHtml(r.pfLabel || '')}${r.divAdjusted ? ' · Put Calendar (ex-div safe)' : ''}">${escHtml(r.tsTag)}${r.pfLabel ? ' · ' + escHtml(r.pfLabel) : ''}</span>`
+      const isEliteErCal = isRowErCal && Boolean(r.elite);
+      const calLabelText = isRowErCal ? (r.calTag || '') : (r.tsTag || '');
+      const tsTagHtml = isRowCal && calLabelText
+        ? `<span class="strat-ts-pill${(isEliteTs || isEliteErCal) ? ' elite' : ''}" title="${escHtml(calLabelText)} · Backtested Unhedged ${escHtml(r.pfLabel || '')}">${escHtml(calLabelText)}${r.pfLabel ? ' · ' + escHtml(r.pfLabel) : ''}</span>`
         : '';
-      const highlightBadge = isRowTs
+      const highlightBadge = isRowCal
         ? (stratShowAll ? tsTagHtml : '')
         : (isPf10Park
           ? '<span class="strat-extreme-pill" title="PF 6+ Intraday Vol Dislocation (~30-DTE, true term-structure backtest)">PF 6+</span>'
@@ -10365,7 +10389,7 @@
             : (isExtreme
               ? '<span class="strat-extreme-pill" title="Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80, ≥55d to ER)">EXTREME</span>'
               : '')));
-      const rowClsAttr = (isExtreme || isPf5FreeGamma || isPf10Park || isEliteTs) ? ' class="strat-row-extreme"' : '';
+      const rowClsAttr = (isExtreme || isPf5FreeGamma || isPf10Park || isEliteTs || isEliteErCal) ? ' class="strat-row-extreme"' : '';
       const termCls = isExtreme || isPf10Park ? 'strat-term-extreme' : (r.termRatio != null && Number(r.termRatio) <= 0.92 ? 'strat-skew-cheap' : '');
       const termTitle = isExtreme
         ? 'Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80)'
@@ -10374,11 +10398,11 @@
       const skewCls = r.callSkewPts != null ? (r.callSkewPts <= 0.5 ? 'strat-skew-cheap' : 'strat-skew-rich') : '';
       const ivPctStr = r.ivPct1y != null ? `${r.ivPct1y}%` : '-';
       const ivPctCls = r.ivPct1y != null && r.ivPct1y <= 25 ? 'strat-skew-cheap' : '';
-      const expShort = r.expiry ? `${r.expiry.slice(5)}${!isRowPreEr && !isRowTs && r.preErExp === false ? '*' : ''}` : '';
+      const expShort = r.expiry ? `${r.expiry.slice(5)}${!isRowPreEr && !isRowCal && r.preErExp === false ? '*' : ''}` : '';
       const tsSpreadLabel = (r.frontExp && r.backExp && r.strike != null)
         ? `${r.frontExp.slice(5)}/${r.backExp.slice(5)} ${r.strike}${r.cp || 'C'}`
         : '-';
-      const contractLabel = isRowTs
+      const contractLabel = isRowCal
         ? tsSpreadLabel
         : (isRowStrd
           ? ((expShort && r.straddleK != null) ? `${expShort} ${r.straddleK} Strd` : (expShort || '-'))
@@ -10449,27 +10473,39 @@
 
       if (stratShowAll) {
         const isRowNeg = rowStratId === 'neg-rate-coiled';
-        const tagCls = isRowNeg ? 'neg' : (isRowPreEr ? 'strd' : (isRowPark ? 'park' : (isRowTs ? 'ts' : 'deep')));
-        const hedgeCls = (isRowNeg || isRowTs) ? 'strat-hedge-pill unhedged' : 'strat-hedge-pill';
-        const stratTagTitle = isRowTs
-          ? tsBreakdownTitle
-          : (isRowPreEr
-            ? preErBreakdownTitle
-            : (isRowPark
-              ? `Intraday Vol / IV30 Dislocation\nTrimmed 20d Intraday Vol: ${r.trimParkPct ?? '-'}%  ÷  IV30: ${r.iv30Pct ?? '-'}% = ${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}${r.c25IV != null ? `  |  vs Expiry IV ${r.c25IV}% (${r.strdParkRatio != null ? r.strdParkRatio.toFixed(2) + '×' : '-'})` : ''}\nIV30/IV90: ${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}  |  1Y IV30%: ${ivPctStr}  |  30d Strd: ${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}`
-              : (isRowNeg
-                ? `Neg-Rate Coiled Squeeze\nRebate: ${r.rebateRate != null ? r.rebateRate.toFixed(1) + '%' : '-'}  |  Borrow Fee: ${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}  |  25d Call Skew: ${skewStr} pts`
-                : `Deep Contango 25d Call\nIV30/IV90: ${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}  |  1Y IV30%: ${ivPctStr}  |  25d Call Skew vs ATM: ${skewStr} pts`)));
+        const tagCls = isRowNeg ? 'neg' : (isRowPreEr ? 'strd' : (isRowPark ? 'park' : (isRowTs ? 'ts' : (isRowErCal ? 'ercal' : 'deep'))));
+        const hedgeCls = (isRowNeg || isRowCal) ? 'strat-hedge-pill unhedged' : 'strat-hedge-pill';
+        const erCalBreakdownTitle = isRowErCal
+          ? [
+              `Pre-ER Earnings Calendar · ${r.calTag || ''} (${r.pfLabel || ''})`,
+              `Spread: ${tsSpreadLabel} (${r.frontDte ?? '-'}d / ${r.backDte ?? '-'}d)  |  ER +${r.erAfterFront ?? '-'}d after front (${r.nextEr || '-'})`,
+              `Forward Vol: ${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'} hist  |  Front/Hist Base: ${r.baseVolRatio != null ? r.baseVolRatio.toFixed(2) + '×' : '-'}`,
+              `Cal Mid: $${r.calMid ?? '-'} (${r.calPctOfBack ?? '-'}% of Back)  |  Min OI: ${r.minOi != null ? r.minOi.toLocaleString() : '-'}  |  ${r.recHedge || 'Unhedged'}`
+            ].join('\n')
+          : '';
+        const stratTagTitle = isRowErCal
+          ? erCalBreakdownTitle
+          : (isRowTs
+            ? tsBreakdownTitle
+            : (isRowPreEr
+              ? preErBreakdownTitle
+              : (isRowPark
+                ? `Intraday Vol / IV30 Dislocation\nTrimmed 20d Intraday Vol: ${r.trimParkPct ?? '-'}%  ÷  IV30: ${r.iv30Pct ?? '-'}% = ${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}${r.c25IV != null ? `  |  vs Expiry IV ${r.c25IV}% (${r.strdParkRatio != null ? r.strdParkRatio.toFixed(2) + '×' : '-'})` : ''}\nIV30/IV90: ${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}  |  1Y IV30%: ${ivPctStr}  |  30d Strd: ${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}`
+                : (isRowNeg
+                  ? `Neg-Rate Coiled Squeeze\nRebate: ${r.rebateRate != null ? r.rebateRate.toFixed(1) + '%' : '-'}  |  Borrow Fee: ${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}  |  25d Call Skew: ${skewStr} pts`
+                  : `Deep Contango 25d Call\nIV30/IV90: ${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}  |  1Y IV30%: ${ivPctStr}  |  25d Call Skew vs ATM: ${skewStr} pts`))));
         const rebateCell = r.rebateRate != null
           ? `<td class="num mono strat-neg-rebate">${r.rebateRate.toFixed(1)}%</td>`
           : `<td class="num mono muted">ETB</td>`;
-        const metricCell = isRowTs
-          ? `<td class="num mono ${isEliteTs ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(tsBreakdownTitle)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>`
-          : (isRowPark
-            ? `<td class="num mono ${isPf10Park ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="Trimmed 20d Intraday Parkinson Vol ${r.trimParkPct ?? '-'}% ÷ IV30 ${r.iv30Pct ?? '-'}%">${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}</td>`
-            : (isRowPreEr
-              ? `<td class="num mono ${isPf5FreeGamma ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(preErBreakdownTitle)}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>`
-              : `<td class="num mono ${skewCls}">${skewStr}</td>`));
+        const metricCell = isRowErCal
+          ? `<td class="num mono ${isEliteErCal ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(erCalBreakdownTitle)}">${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'}</td>`
+          : (isRowTs
+            ? `<td class="num mono ${isEliteTs ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(tsBreakdownTitle)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>`
+            : (isRowPark
+              ? `<td class="num mono ${isPf10Park ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="Trimmed 20d Intraday Parkinson Vol ${r.trimParkPct ?? '-'}% ÷ IV30 ${r.iv30Pct ?? '-'}%">${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}</td>`
+              : (isRowPreEr
+                ? `<td class="num mono ${isPf5FreeGamma ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(preErBreakdownTitle)}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>`
+                : `<td class="num mono ${skewCls}">${skewStr}</td>`)));
         return `<tr${rowClsAttr}>
           <td class="mono">${tickerBtnHtml}${bioWarnBadge}${highlightBadge}${newBadge}</td>
           <td><span class="strat-tag ${tagCls}" title="${escHtml(stratTagTitle)}">${escHtml(r._strategyName || rowStratId)}</span></td>
@@ -10579,6 +10615,30 @@
           <td class="num mono ${baseCls}" title="Back Leg IV ÷ 1Y Median Base Vol (${r.baseVolPct ?? '-'}%)">${r.backVsBase != null ? r.backVsBase.toFixed(2) + '×' : '-'}</td>
           <td class="num mono" title="Minimum Open Interest across Front & Back legs">${r.minOi != null ? Number(r.minOi).toLocaleString() : '-'}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
+          <td><span class="strat-hedge-pill unhedged">${escHtml(r.recHedge || 'Unhedged')}</span></td>
+          <td class="num mono"><strong>${r.score}</strong></td>
+          <td>${actionsHtml}</td>
+        </tr>`;
+      }
+
+      if (isErCal) {
+        const erCalTip = [
+          `${r.calTag || 'Pre-ER Calendar'} · ${r.pfLabel || ''} (${r.nCleanCycles || '-'} clean ER cycles)`,
+          `Spread: ${tsSpreadLabel} (${r.frontDte ?? '-'}d / ${r.backDte ?? '-'}d)  |  ER: ${r.nextEr || '-'} (+${r.erAfterFront ?? '-'}d after front)`,
+          `Cal NBBO: $${r.calBid != null ? r.calBid.toFixed(2) : '-'} × $${r.calAsk != null ? r.calAsk.toFixed(2) : '-'} (Mid $${r.calMid != null ? r.calMid.toFixed(2) : '-'}, ${r.calPctOfBack ?? '-'}% of Back)`,
+          `FwdVol: ${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'} hist  |  Front/Hist Base: ${r.baseVolRatio != null ? r.baseVolRatio.toFixed(2) + '×' : '-'} (Hist Base ${r.histBaseVolPct ?? '-'}%)`
+        ].join('\n');
+        return `<tr${rowClsAttr}>
+          <td class="mono" title="${escHtml(erCalTip)}">${tickerBtnHtml}${bioWarnBadge}${newBadge}</td>
+          <td title="${escHtml(erCalTip)}">${tsTagHtml}</td>
+          <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+          <td class="mono" title="${escHtml(erCalTip)}"><strong>${escHtml(tsSpreadLabel)}</strong></td>
+          <td class="num mono" title="${escHtml(erCalTip)}">$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</td>
+          <td class="num mono ${isEliteErCal ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(erCalTip)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
+          <td class="num mono ${r.fwdVolRatio != null && r.fwdVolRatio <= 0.80 ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="Forward Vol ÷ Historical Expected Forward Vol">${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'}</td>
+          <td class="num mono" title="Front Leg IV ÷ Historical Post-ER Base Vol (${r.histBaseVolPct ?? '-'}%)">${r.baseVolRatio != null ? r.baseVolRatio.toFixed(2) + '×' : '-'}</td>
+          <td class="num mono" title="Days ER falls after front leg expiration (${r.nextEr || '-'})">+${r.erAfterFront ?? '-'}d</td>
+          <td class="num mono" title="Minimum Open Interest across Front & Back legs">${r.minOi != null ? Number(r.minOi).toLocaleString() : '-'}</td>
           <td><span class="strat-hedge-pill unhedged">${escHtml(r.recHedge || 'Unhedged')}</span></td>
           <td class="num mono"><strong>${r.score}</strong></td>
           <td>${actionsHtml}</td>
@@ -10911,9 +10971,9 @@
               ${s.isBiotech ? '<span class="strat-bio-warn">⚠ BIO</span>' : ''}
               ${s.hasDividend ? '<span class="strat-xray-div-pill">DIVIDEND PAYER</span>' : ''}
             </div>
-            <span class="strat-pb-badge">${passCount} Pass · ${nearCount} Near Miss · ${5 - passCount - nearCount} Fail</span>
+            <span class="strat-pb-badge">${passCount} Pass · ${nearCount} Near Miss · ${Math.max(0, (rep.strategies || []).length - passCount - nearCount)} Fail</span>
           </div>
-          <p class="strat-pb-subtitle">${escHtml([s.sector, s.industry, s.issueType].filter(Boolean).join(' · ') || 'Live 5-Strategy X-Ray Diagnostic')} · Tested ${formatStratTime(rep.testedAt)}</p>
+          <p class="strat-pb-subtitle">${escHtml([s.sector, s.industry, s.issueType].filter(Boolean).join(' · ') || 'Live 6-Strategy X-Ray Diagnostic')} · Tested ${formatStratTime(rep.testedAt)}</p>
           <div class="strat-pb-kpis">${snapPills}</div>
         </div>
 

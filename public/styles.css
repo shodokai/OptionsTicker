@@ -5202,6 +5202,11 @@ body.opt-resizing * {
   color: #5eead4;
   border: 1px solid rgba(20, 184, 166, 0.4);
 }
+.strat-tag.ercal {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.45);
+}
 .strat-ts-pill {
   display: inline-block;
   margin-left: 4px;
@@ -5617,6 +5622,7 @@ th.col-drop-right {
 .strat-pb-doc.accent-gold .strat-pb-hero { border-color: rgba(250, 204, 21, 0.35); }
 .strat-pb-doc.accent-purple .strat-pb-hero { border-color: rgba(168, 85, 247, 0.35); }
 .strat-pb-doc.accent-amber .strat-pb-hero { border-color: rgba(245, 158, 11, 0.35); }
+.strat-pb-doc.accent-rose .strat-pb-hero { border-color: rgba(244, 63, 94, 0.4); }
 .strat-pb-hero-top {
   display: flex;
   align-items: center;

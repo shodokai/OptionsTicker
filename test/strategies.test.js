@@ -17,6 +17,8 @@ import {
   checkOptionLiquidity,
   classifyTimeSpread,
   scoreTimeSpread,
+  classifyPreErCalendar,
+  scorePreErCalendar,
   StrategyEngine
 } from '../lib/strategies.js';
 
@@ -830,7 +832,7 @@ test('StrategyEngine.testSymbolAllStrategies returns 5-strategy X-Ray verdicts w
   assert.equal(report.ticker, 'BIOT');
   assert.equal(report.snapshot.isBiotech, true);
   assert.equal(report.snapshot.hasDividend, false);
-  assert.equal(report.strategies.length, 5);
+  assert.equal(report.strategies.length, 6);
 
   // Deep Contango should still compute live skew/score and flag NEAR_MISS due to >$300 soft cap (not abort!)
   const deep = report.strategies.find(s => s.id === 'deep-contango-25d');
@@ -844,6 +846,34 @@ test('StrategyEngine.testSymbolAllStrategies returns 5-strategy X-Ray verdicts w
   const ts = report.strategies.find(s => s.id === 'cheap-time-spread');
   assert.ok(ts);
   assert.ok(ts.softWarnings.some(w => w.includes('Biotech')));
+});
+
+test('Strategy #6 (Pre-ER Earnings Calendar): classifyPreErCalendar, scorePreErCalendar, and ER 1-10d timing gate', () => {
+  // 1. M1/M2 ER 1-10d after M1 + FwdVol < 0.90x + Cal < 33% -> PF 11.9 (elite gold)
+  const m12Gold = classifyPreErCalendar({ pairType: 'M1/M2', calPctOfBack: 29.5, erPosition: 'erInBack', erAfterFront: 6, fwdVolRatio: 0.70, baseVolRatio: 1.05 });
+  assert.equal(m12Gold.calTag, 'M1/M2 ER 1-10d');
+  assert.equal(m12Gold.pfLabel, 'PF 11.9');
+  assert.equal(m12Gold.elite, true);
+  assert.equal(scorePreErCalendar({ pairType: 'M1/M2', calPctOfBack: 29.5, pfNum: m12Gold.pfNum, fwdVolRatio: 0.70, baseVolRatio: 1.05, maxLegSpreadPct: 8.5 }), 12);
+
+  // 2. M1/M2 ER 1-10d after M1 + FwdVol < 0.90x + Cal 33-42% -> PF 4.0 (MidCal)
+  const m12Mid = classifyPreErCalendar({ pairType: 'M1/M2', calPctOfBack: 37.5, erPosition: 'erInBack', erAfterFront: 8, fwdVolRatio: 0.82, baseVolRatio: 1.02 });
+  assert.equal(m12Mid.calTag, 'M1/M2 ER 1-10d MidCal');
+  assert.equal(m12Mid.pfLabel, 'PF 4.0');
+  assert.equal(m12Mid.elite, false);
+
+  // 3. M2/M3 DoubleCheap (Cal < 16%, FwdVol < 0.90x, Base <= 1.00x) -> PF 9.9 (elite gold)
+  const m23Dc = classifyPreErCalendar({ pairType: 'M2/M3', calPctOfBack: 12.0, erPosition: 'erInBack', erAfterFront: 22, fwdVolRatio: 0.71, baseVolRatio: 0.92 });
+  assert.equal(m23Dc.calTag, 'M2/M3 DoubleCheap');
+  assert.equal(m23Dc.pfLabel, 'PF 9.9');
+  assert.equal(m23Dc.elite, true);
+  assert.equal(scorePreErCalendar({ pairType: 'M2/M3', calPctOfBack: 12.0, pfNum: m23Dc.pfNum, fwdVolRatio: 0.71, baseVolRatio: 0.92, maxLegSpreadPct: 9.0 }), 12);
+
+  // Rejections: ER > 10d after M1 (0.53 PF dead zone), FwdVol >= 0.90x, M2/M3 Base > 1.00x, ER in Front
+  assert.equal(classifyPreErCalendar({ pairType: 'M1/M2', calPctOfBack: 28.0, erPosition: 'erInBack', erAfterFront: 24, fwdVolRatio: 0.75, baseVolRatio: 1.05 }), null);
+  assert.equal(classifyPreErCalendar({ pairType: 'M1/M2', calPctOfBack: 28.0, erPosition: 'erInBack', erAfterFront: 5, fwdVolRatio: 0.92, baseVolRatio: 1.05 }), null);
+  assert.equal(classifyPreErCalendar({ pairType: 'M2/M3', calPctOfBack: 14.0, erPosition: 'erInBack', erAfterFront: 18, fwdVolRatio: 0.75, baseVolRatio: 1.08 }), null);
+  assert.equal(classifyPreErCalendar({ pairType: 'M1/M2', calPctOfBack: 28.0, erPosition: 'erInFront', erAfterFront: -3, fwdVolRatio: 0.75, baseVolRatio: 1.05 }), null);
 });
 
 

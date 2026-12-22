@@ -1078,7 +1078,8 @@ const strategiesState = {
     'neg-rate-coiled': true,
     'pre-er-straddle': true,
     'intraday-vol-iv30': true,
-    'cheap-time-spread': true
+    'cheap-time-spread': true,
+    'pre-er-calendar': true
   },
   recentAlerts: [],
   ranSlots: [],
@@ -1322,9 +1323,12 @@ async function runAndRecordStrategies(strategyId = 'all', { forceRefresh = false
         callSkewPts: r.callSkewPts ?? null,
         rebateRate: r.rebateRate ?? null,
         tsTag: r.tsTag ?? null,
+        calTag: r.calTag ?? null,
         pfLabel: r.pfLabel ?? null,
         calPctOfBack: r.calPctOfBack ?? null,
         calMid: r.calMid ?? null,
+        fwdVolRatio: r.fwdVolRatio ?? null,
+        erAfterFront: r.erAfterFront ?? null,
         recHedge: r.recHedge || null,
         timestamp: nowMs,
         trigger
