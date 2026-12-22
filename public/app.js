@@ -4028,12 +4028,13 @@
     }
   }
 
-  async function loadOptionsSymbol(rawSymbol, { forceRefresh = false } = {}) {
+  async function loadOptionsSymbol(rawSymbol, { forceRefresh = false, targetExpiry = '' } = {}) {
     const sym = sanitizeSymbol(rawSymbol);
     if (!sym) return;
     const seq = ++optReqSeq;
     const symChanged = sym !== optChainSymbol;
     optChainSymbol = sym;
+    if (els.optSymInput) els.optSymInput.value = sym;
     if (symChanged) {
       optExpiries = [];
       optExpandedExpiries.clear();
@@ -4043,7 +4044,7 @@
     if (els.optLoadingBadge) els.optLoadingBadge.classList.remove('hidden');
     renderOptTableHeader();
     updateOptSpotBar();
-    syncOptionsWatch();
+    syncOptionsWatch(true);
 
     // Ensure Quote Box is synced with the symbol too
     if (quoteBoxSymbol !== sym) {
@@ -4063,23 +4064,25 @@
         livePrices[sym] = Number(json.spot);
       }
 
-      if (optExpiries.length > 0 && optExpandedExpiries.size === 0) {
-        // Automatically open the nearest expiration like LiveVol
-        const firstExp = optExpiries[0].expiry;
-        optExpandedExpiries.add(firstExp);
+      const desiredExp = targetExpiry && optExpiries.some(e => e.expiry === targetExpiry)
+        ? targetExpiry
+        : (optExpiries[0]?.expiry || '');
+
+      if (desiredExp && (optExpandedExpiries.size === 0 || (targetExpiry && !optExpandedExpiries.has(desiredExp)))) {
+        optExpandedExpiries.add(desiredExp);
         renderOptTableBody();
-        syncOptionsWatch();
-        await loadExpiryChain(firstExp, { forceRefresh });
+        syncOptionsWatch(true);
+        await loadExpiryChain(desiredExp, { forceRefresh });
       } else if (forceRefresh && optExpandedExpiries.size > 0) {
         renderOptTableBody();
-        syncOptionsWatch();
+        syncOptionsWatch(true);
         for (const exp of Array.from(optExpandedExpiries)) {
           if (seq !== optReqSeq) return;
           await loadExpiryChain(exp, { forceRefresh: true });
         }
       } else {
         renderOptTableBody();
-        syncOptionsWatch();
+        syncOptionsWatch(true);
       }
     } catch (err) {
       if (seq !== optReqSeq) return;
@@ -9963,7 +9966,7 @@
     }
   }
 
-  function jumpToSymbolFromStrategy(ticker, targetView) {
+  function jumpToSymbolFromStrategy(ticker, targetView, { targetExpiry = '' } = {}) {
     const sym = sanitizeSymbol(ticker);
     if (!sym) return;
     quoteBoxSymbol = sym;
@@ -9972,9 +9975,9 @@
       switchView('vol-chart');
       loadVolChart(sym);
     } else {
-      optChainSymbol = sym;
+      activeView = 'options';
       switchView('options');
-      loadOptionsSymbol(sym);
+      loadOptionsSymbol(sym, { targetExpiry });
     }
   }
 
@@ -10353,9 +10356,10 @@
         : 'No upcoming earnings date reported';
       const isRefreshing = stratRefreshingTickers.has(`${rowStratId}:${r.ticker}`);
       const refreshedTitle = r.refreshedAt ? `Last verified ${formatStratTime(r.refreshedAt)} — click to re-check live` : 'Re-check live price, IV, NBBO & rules — removes row if no longer valid';
+      const tickerBtnHtml = `<button type="button" class="strat-ticker-link" data-jump-opt="${escHtml(r.ticker)}" data-jump-exp="${escHtml(r.expiry || '')}" title="Open ${escHtml(r.ticker)} live Options Chain${r.expiry ? ' (' + escHtml(r.expiry) + ')' : ''}">${escHtml(r.ticker)}</button>`;
       const actionsHtml = `<span class="strat-row-actions">
         <button type="button" class="strat-mini-link" data-refresh-ticker="${escHtml(r.ticker)}" data-refresh-strat="${escHtml(rowStratId)}" title="${escHtml(refreshedTitle)}" ${isRefreshing ? 'disabled' : ''}>${isRefreshing ? '…' : '↻'}</button>
-        <button type="button" class="strat-mini-link" data-jump-opt="${escHtml(r.ticker)}" title="Open Options Chain">Chain</button>
+        <button type="button" class="strat-mini-link" data-jump-opt="${escHtml(r.ticker)}" data-jump-exp="${escHtml(r.expiry || '')}" title="Open Options Chain">Chain</button>
         <button type="button" class="strat-mini-link" data-jump-vc="${escHtml(r.ticker)}" title="Open Vol Chart">Vol</button>
       </span>`;
 
@@ -10388,7 +10392,7 @@
             ? `<td class="num mono ${isPf5FreeGamma ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(preErBreakdownTitle)}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>`
             : `<td class="num mono ${skewCls}">${skewStr}</td>`);
         return `<tr${rowClsAttr}>
-          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${highlightBadge}${newBadge}</td>
+          <td class="mono">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
           <td><span class="strat-tag ${tagCls}" title="${escHtml(stratTagTitle)}">${escHtml(r._strategyName || rowStratId)}</span></td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
@@ -10411,7 +10415,7 @@
       if (isNeg) {
         const feeChgStr = r.feeChg7d != null ? `${r.feeChg7d > 0 ? '+' : ''}${r.feeChg7d.toFixed(1)}%` : '-';
         return `<tr${rowClsAttr}>
-          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${highlightBadge}${newBadge}</td>
+          <td class="mono">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono">${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}</td>
           <td class="num mono strat-neg-rebate">${r.rebateRate != null ? r.rebateRate.toFixed(1) + '%' : '-'}</td>
@@ -10442,7 +10446,7 @@
           : 'Live vs Historical 2-Day Implied Earnings Move';
         const erCellStr = nextErValid ? `${nextErStr} (${r.daysToEr ?? nextErDays}d)` : '-';
         return `<tr${rowClsAttr}>
-          <td class="mono" title="${escHtml(preErBreakdownTitle)}"><strong>${escHtml(r.ticker)}</strong>${highlightBadge}${newBadge}</td>
+          <td class="mono" title="${escHtml(preErBreakdownTitle)}">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono" title="${escHtml(nextErTitle)}">${escHtml(erCellStr)}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
@@ -10462,7 +10466,7 @@
       if (isPark) {
         const ratioCls = isPf10Park ? 'strat-term-extreme' : 'strat-skew-cheap';
         return `<tr${rowClsAttr}>
-          <td class="mono"><strong>${escHtml(r.ticker)}</strong>${highlightBadge}${newBadge}</td>
+          <td class="mono">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
           <td class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono" title="20-day Trimmed Parkinson Intraday High–Low Vol (2 largest days dropped)">${r.trimParkPct != null ? r.trimParkPct.toFixed(1) + '%' : '-'}</td>
           <td class="num mono">${r.iv30Pct}%</td>
@@ -10481,7 +10485,7 @@
       }
 
       return `<tr${rowClsAttr}>
-        <td class="mono"><strong>${escHtml(r.ticker)}</strong>${highlightBadge}${newBadge}</td>
+        <td class="mono">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
         <td class="num mono">$${Number(r.close).toFixed(2)}</td>
         <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
         <td class="num mono">${r.iv30Pct}%</td>
@@ -10619,7 +10623,7 @@
       const refBtn = e.target.closest('[data-refresh-ticker]');
       if (refBtn) return refreshStrategyTickerRow(refBtn.dataset.refreshTicker, refBtn.dataset.refreshStrat);
       const optBtn = e.target.closest('[data-jump-opt]');
-      if (optBtn) return jumpToSymbolFromStrategy(optBtn.dataset.jumpOpt, 'options');
+      if (optBtn) return jumpToSymbolFromStrategy(optBtn.dataset.jumpOpt, 'options', { targetExpiry: optBtn.dataset.jumpExp || '' });
       const vcBtn = e.target.closest('[data-jump-vc]');
       if (vcBtn) return jumpToSymbolFromStrategy(vcBtn.dataset.jumpVc, 'vol-chart');
     });
