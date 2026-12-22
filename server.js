@@ -1074,7 +1074,8 @@ const strategiesState = {
   alertsEnabled: {
     'deep-contango-25d': true,
     'neg-rate-coiled': true,
-    'pre-er-straddle': true
+    'pre-er-straddle': true,
+    'intraday-vol-iv30': true
   },
   recentAlerts: [],
   ranSlots: []

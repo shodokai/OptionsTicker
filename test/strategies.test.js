@@ -10,6 +10,10 @@ import {
   isPreErQualifying,
   isPreErElitePf5,
   scorePreErStraddle,
+  computeTrimmedParkinson20,
+  isIntradayVolQualifying,
+  isIntradayVolElitePf10,
+  scoreIntradayVol,
   StrategyEngine
 } from '../lib/strategies.js';
 
@@ -422,5 +426,83 @@ test('decomposeHistoricalEarnings strips 2-day earnings variance and getLiveErSt
   assert.equal(strd.vol, 800);
   assert.equal(strd.liveBaseVol, 0.27);
 });
+
+test('Intraday Vol / IV30 Dislocation: trimmed Parkinson 20d, prefilter, PF>=8 gate, PF 10+ highlight, and scoring', () => {
+  // Build 20 daily bars: 18 normal days (H/L = 1.03) + 2 extreme outlier days (H/L = 1.25),
+  // plus duplicate low-volume pre-market rows that must be ignored in favor of max-volume regular-session rows.
+  const bars = [];
+  const baseMs = Date.parse('2026-11-20');
+  for (let i = 0; i < 20; i++) {
+    const d = new Date(baseMs + i * 86400000).toISOString().slice(0, 10);
+    // Low-volume pre-market duplicate with bogus wide range -> must be ignored
+    bars.push({ date: d, high: 150, low: 100, volume: 1000 });
+    const isOutlier = i === 5 || i === 14;
+    bars.push({ date: d, high: isOutlier ? 125 : 103, low: 100, volume: 5000000 });
+  }
+  const trimPark = computeTrimmedParkinson20(bars);
+  const expected = Math.sqrt(((Math.log(1.03) ** 2) / (4 * Math.LN2)) * 252);
+  assert.ok(Math.abs(trimPark - expected) < 1e-6, `Expected ${expected}, got ${trimPark}`);
+
+  // Prefilter checks ($15-$1000, >=2000 opt vol, >=55d ex-ER, cheap front vol)
+  const nowMs = Date.parse('2026-12-21T15:00:00Z');
+  const { intradayVolPre } = prefilterScreenerForStrategies([
+    // Valid: $95, 5k opt vol, 70d to ER, contango 0.89
+    { ticker: 'GOOD', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 3000, avg_30_day_put_volume: 2000, iv30d: 0.40, volatility_90: 0.45, iv_percentile_1y: 45, next_earnings_date: '2027-03-01' },
+    // Valid via low 1Y IV30% (20%) even with flat term structure (0.98)
+    { ticker: 'LOWIV', issue_type: 'Common Stock', close: 150, avg_30_day_call_volume: 2000, avg_30_day_put_volume: 1000, iv30d: 0.30, volatility_90: 0.306, iv_percentile_1y: 20, next_earnings_date: '2027-03-01' },
+    // Excluded: ER too close (40d < 55d)
+    { ticker: 'SOONER', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 3000, avg_30_day_put_volume: 2000, iv30d: 0.40, volatility_90: 0.45, iv_percentile_1y: 15, next_earnings_date: '2027-01-30' },
+    // Excluded: low opt vol (<2000)
+    { ticker: 'THIN', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 800, avg_30_day_put_volume: 800, iv30d: 0.40, volatility_90: 0.45, iv_percentile_1y: 15, next_earnings_date: '2027-03-01' },
+    // Excluded: neither contango <= 0.94 nor IV30% <= 30%
+    { ticker: 'EXPENSIVE', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 3000, avg_30_day_put_volume: 2000, iv30d: 0.45, volatility_90: 0.46, iv_percentile_1y: 60, next_earnings_date: '2027-03-01' }
+  ], nowMs);
+  assert.deepEqual(intradayVolPre.map(r => r.ticker), ['GOOD', 'LOWIV']);
+
+  // Qualifying gates (TrimPark20/IV30 >= 0.95 AND (contango <= 0.92 OR 1Y IV30% <= 25%))
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.96, termRatio: 0.91, ivPct1y: 0.45 }), true);
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.96, termRatio: 0.98, ivPct1y: 0.22 }), true);
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.96, termRatio: 0.95, ivPct1y: 0.40 }), false);
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.92, termRatio: 0.85, ivPct1y: 0.10 }), false);
+
+  // Elite PF 10+ highlight tier
+  assert.equal(isIntradayVolElitePf10({ parkIvRatio: 1.02, termRatio: 0.91 }), true);
+  assert.equal(isIntradayVolElitePf10({ parkIvRatio: 0.96, termRatio: 0.87 }), true);
+  assert.equal(isIntradayVolElitePf10({ parkIvRatio: 0.98, termRatio: 0.91 }), false);
+
+  // Max score = 12
+  assert.equal(scoreIntradayVol({ parkIvRatio: 1.08, termRatio: 0.86, ivPct1y: 0.12, above50: true, spreadPct: 2.8 }), 12);
+});
+
+test('StrategyEngine.getLiveAtmStraddle50 extracts ~50-DTE pre-ER ATM straddle NBBO, mid, spread %, vol, and IV', async () => {
+  const mockUw = {
+    async fetchUwJsonSafe(ep) {
+      if (ep.includes('/expiry-breakdown')) {
+        return { data: [{ expires: '2027-01-29' }, { expires: '2027-02-12' }, { expires: '2027-03-19' }] };
+      }
+      if (ep.includes('/option-contracts')) {
+        return {
+          data: [
+            { option_symbol: 'ACME270212C00100000', nbbo_bid: 6.20, nbbo_ask: 6.40, implied_volatility: 0.41, volume: 650, open_interest: 2100 },
+            { option_symbol: 'ACME270212P00100000', nbbo_bid: 5.90, nbbo_ask: 6.10, implied_volatility: 0.43, volume: 550, open_interest: 1900 }
+          ]
+        };
+      }
+      return { data: [] };
+    }
+  };
+  const engine = new StrategyEngine(mockUw);
+  const strd = await engine.getLiveAtmStraddle50('ACME', 100.5, '2027-03-01', Date.parse('2026-12-21T15:00:00Z'));
+  assert.ok(strd);
+  assert.equal(strd.expiry, '2027-02-12'); // 53 DTE (closest to 50 and pre-ER)
+  assert.equal(strd.preErExp, true);
+  assert.equal(strd.strike, 100);
+  assert.equal(strd.bid, 12.1);
+  assert.equal(strd.ask, 12.5);
+  assert.equal(strd.mid, 12.3);
+  assert.equal(strd.vol, 1200);
+  assert.ok(Math.abs(strd.atmIv - 0.42) < 1e-6);
+});
+
 
 
