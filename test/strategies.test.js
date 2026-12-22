@@ -504,5 +504,80 @@ test('StrategyEngine.getLiveAtmStraddle50 extracts ~50-DTE pre-ER ATM straddle N
   assert.ok(Math.abs(strd.atmIv - 0.42) < 1e-6);
 });
 
+test('computeTrimmedParkinson20 excludes today partial bar when excludeDate is set', () => {
+  const bars = [];
+  const baseMs = Date.parse('2026-11-25');
+  for (let i = 0; i < 20; i++) {
+    const d = new Date(baseMs + i * 86400000).toISOString().slice(0, 10);
+    bars.push({ date: d, high: 104, low: 100, volume: 1000000 });
+  }
+  // Add today's partial 10:00 AM bar with tiny 0.1% range (date 2026-12-22)
+  bars.push({ date: '2026-12-22', high: 100.1, low: 100.0, volume: 200000 });
+
+  const withExclude = computeTrimmedParkinson20(bars, { excludeDate: '2026-12-22' });
+  const expected = Math.sqrt(((Math.log(1.04) ** 2) / (4 * Math.LN2)) * 252);
+  assert.ok(Math.abs(withExclude - expected) < 1e-6);
+});
+
+test('StrategyEngine.exportDailyCache and hydrateDailyCache persist daily calcs with 0 API calls on restart and ignore stale dates', async () => {
+  const out30 = [];
+  const out90 = [];
+  const baseMs = Date.parse('2026-09-01');
+  for (let i = 0; i < 70; i++) {
+    const d = new Date(baseMs + i * 86400000).toISOString().slice(0, 10);
+    out30.push({ date: d, price: 100 + i * 0.4, implied_volatility: 0.38 });
+    out90.push({ date: d, implied_volatility: 0.45 });
+  }
+  const ohlcBars = [];
+  for (let i = 0; i < 22; i++) {
+    const d = new Date(Date.parse('2026-11-20') + i * 86400000).toISOString().slice(0, 10);
+    ohlcBars.push({ date: d, high: 103, low: 100, volume: 1000000 });
+  }
+
+  let apiCalls = 0;
+  const mockUw = {
+    async fetchUwJsonSafe(ep, params = {}) {
+      apiCalls++;
+      if (ep.includes('/volatility/realized')) return { data: params.days === 63 ? out90 : out30 };
+      if (ep.includes('/options-volume')) return { data: [] };
+      if (ep.includes('/earnings/')) return { data: [{ report_date: '2026-10-15' }] };
+      if (ep.includes('/ohlc/1d')) return { data: ohlcBars };
+      return { data: [] };
+    }
+  };
+
+  const sessionDate = '2026-12-22';
+  const engine1 = new StrategyEngine(mockUw);
+  const m1 = await engine1.getDailyMetrics('ACME', sessionDate);
+  const er1 = await engine1.getEarningsDates('ACME', sessionDate);
+  const decomp1 = await engine1.getErDecomposition('ACME', sessionDate, m1, er1);
+  const park1 = await engine1.getTrimmedParkinson20('ACME', sessionDate);
+  assert.ok(apiCalls > 0);
+  assert.ok(Number.isFinite(park1) && park1 > 0);
+
+  const exported = engine1.exportDailyCache();
+  assert.equal(exported.sessionDate, sessionDate);
+  assert.equal(exported.dailyMetrics.ACME.history, undefined); // full 2Y array stripped for compact file
+  assert.ok(Array.isArray(exported.dailyMetrics.ACME.tailHistory));
+  assert.equal(exported.trimmedParkinson20.ACME, park1);
+
+  // Hydrate fresh engine (simulating server restart) -> must make 0 UW API calls!
+  apiCalls = 0;
+  const engine2 = new StrategyEngine(mockUw);
+  assert.equal(engine2.hydrateDailyCache(exported, '2026-12-23'), 0); // stale date ignored
+  assert.equal(engine2.hydrateDailyCache(exported, sessionDate), 1);
+
+  const m2 = await engine2.getDailyMetrics('ACME', sessionDate);
+  const er2 = await engine2.getEarningsDates('ACME', sessionDate);
+  const decomp2 = await engine2.getErDecomposition('ACME', sessionDate, m2, er2);
+  const park2 = await engine2.getTrimmedParkinson20('ACME', sessionDate);
+  assert.equal(apiCalls, 0);
+  assert.equal(m2.close, m1.close);
+  assert.deepEqual(er2, er1);
+  assert.deepEqual(decomp2, decomp1);
+  assert.equal(park2, park1);
+});
+
+
 
 

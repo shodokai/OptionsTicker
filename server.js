@@ -1067,6 +1067,7 @@ async function sendMoveAlertPush(userId, alertObj) {
 const strategyEngine = new StrategyEngine(uwClient);
 const STRATEGIES_STATE_DIR = process.env.STRATEGIES_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || DATA_DIR;
 const STRATEGIES_STATE_FILE = path.join(STRATEGIES_STATE_DIR, 'strategies-state.json');
+const STRATEGIES_DAILY_CACHE_FILE = path.join(STRATEGIES_STATE_DIR, 'strategies-daily-cache.json');
 const ranStrategySlots = new Set();
 
 const strategiesState = {
@@ -1128,6 +1129,62 @@ function mergeSavedStrategyState(target, source) {
   }
 }
 
+async function loadStrategiesDailyCache() {
+  try {
+    const activeSession = getActiveSessionDate(Date.now());
+    let dbCache = null;
+    let fileCache = null;
+    if (isDbEnabled()) {
+      dbCache = await loadDbConfig('__strategies_daily__');
+    }
+    if (fs.existsSync(STRATEGIES_DAILY_CACHE_FILE)) {
+      try {
+        fileCache = JSON.parse(fs.readFileSync(STRATEGIES_DAILY_CACHE_FILE, 'utf8'));
+      } catch (fileErr) {
+        console.error('Failed to parse strategies-daily-cache.json:', fileErr.message);
+      }
+    }
+    const dbMatch = dbCache && dbCache.sessionDate === activeSession ? dbCache : null;
+    const fileMatch = fileCache && fileCache.sessionDate === activeSession ? fileCache : null;
+    // Hydrate newer first, then older fills any missing keys
+    const ordered = ((Number(dbMatch?.savedAt) || 0) >= (Number(fileMatch?.savedAt) || 0))
+      ? [dbMatch, fileMatch]
+      : [fileMatch, dbMatch];
+    let restored = 0;
+    for (const snap of ordered) {
+      if (snap) restored += strategyEngine.hydrateDailyCache(snap, activeSession);
+    }
+    if (restored > 0 || strategyEngine.ohlcCache.size > 0) {
+      const src = [dbMatch ? 'PostgreSQL' : null, fileMatch ? 'strategies-daily-cache.json' : null].filter(Boolean).join(' + ');
+      console.log(`[Strategies] Restored daily calc cache for ${activeSession}: ${strategyEngine.dailyHistoryCache.size} metrics, ${strategyEngine.ohlcCache.size} TrimPark20, ${strategyEngine.erDecompCache.size} ER decomp (${src})`);
+    }
+  } catch (err) {
+    console.error('Failed to load strategies daily cache:', err.message);
+  }
+}
+
+async function saveStrategiesDailyCache() {
+  try {
+    const snap = strategyEngine.exportDailyCache();
+    if (!snap || !snap.sessionDate) return;
+    if (isDbEnabled()) {
+      await saveDbConfig(snap, '__strategies_daily__').catch((err) => {
+        console.error('Failed to save strategies daily cache to DB:', err?.message || err);
+      });
+    }
+    try {
+      fs.mkdirSync(STRATEGIES_STATE_DIR, { recursive: true });
+      const tmpFile = `${STRATEGIES_DAILY_CACHE_FILE}.tmp`;
+      fs.writeFileSync(tmpFile, JSON.stringify(snap));
+      fs.renameSync(tmpFile, STRATEGIES_DAILY_CACHE_FILE);
+    } catch (fileErr) {
+      console.error('Failed to write strategies-daily-cache.json:', fileErr.message);
+    }
+  } catch (err) {
+    console.error('Failed to save strategies daily cache:', err.message);
+  }
+}
+
 async function loadStrategiesState() {
   try {
     let dbSaved = null;
@@ -1158,6 +1215,7 @@ async function loadStrategiesState() {
       const srcLabel = [dbSaved ? 'PostgreSQL' : null, fileSaved ? 'strategies-state.json' : null].filter(Boolean).join(' + ');
       console.log(`[Strategies] Restored ${stratCount} strategies (${rowCount} setups) from ${srcLabel}`);
     }
+    await loadStrategiesDailyCache();
   } catch (err) {
     console.error('Failed to load strategies state:', err.message);
   }
@@ -1181,6 +1239,7 @@ async function saveStrategiesState() {
     } catch (fileErr) {
       console.error('Failed to write strategies-state.json:', fileErr.message);
     }
+    await saveStrategiesDailyCache();
   } catch (err) {
     console.error('Failed to save strategies state:', err.message);
   }
