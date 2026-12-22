@@ -29,7 +29,7 @@ test('prefilterScreenerForStrategies filters by price, opt vol, IV cap, and ex-e
     { ticker: 'PLTR', issue_type: 'Common Stock', close: 204, avg_30_day_call_volume: 100000, avg_30_day_put_volume: 80000, iv30d: 0.44, volatility_90: 0.53, iv_percentile_1y: 6, next_earnings_date: '2027-03-01' },
     // Excluded from Deep Contango (42d to ER < 55d earnings-kink window), still allowed in Neg-Rate (>20d)
     { ticker: 'ERKINK', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.45, iv_percentile_1y: 12, next_earnings_date: '2027-02-01' },
-    // Valid for Neg-Rate ($10-$20), excluded from Deep Contango (>$20)
+    // Excluded from all strategies (<$20 uniform minimum price floor)
     { ticker: 'HSAI', issue_type: 'ADR', close: 17.3, avg_30_day_call_volume: 800, avg_30_day_put_volume: 425, iv30d: 0.58, volatility_90: 0.65, iv_percentile_1y: 11, next_earnings_date: '2027-02-20' },
     // Excluded: ETF
     { ticker: 'SPY', issue_type: 'ETF', close: 250, avg_30_day_call_volume: 500000, avg_30_day_put_volume: 500000, iv30d: 0.18, volatility_90: 0.22, iv_percentile_1y: 5, next_earnings_date: null },
@@ -43,7 +43,7 @@ test('prefilterScreenerForStrategies filters by price, opt vol, IV cap, and ex-e
 
   const { deepContangoPre, negRatePre } = prefilterScreenerForStrategies(rows, nowMs);
   assert.deepEqual(deepContangoPre.map(r => r.ticker), ['PLTR']);
-  assert.deepEqual(negRatePre.map(r => r.ticker), ['PLTR', 'ERKINK', 'HSAI', 'HIGHV']);
+  assert.deepEqual(negRatePre.map(r => r.ticker), ['PLTR', 'ERKINK', 'HIGHV']);
 });
 
 test('diffNewStrategyEntries suppresses baseline spam, alerts new entries, and enforces 3-day cooldown', () => {
@@ -334,14 +334,16 @@ test('Pre-ER Free-Gamma Straddle: prefilter, pre-announcement detector, PF>=4 ga
   const { preErPre } = prefilterScreenerForStrategies([
     // Valid: $120, 6k opt vol, 40d to ER
     { ticker: 'GOOD', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
-    // Excluded: price <= $50
-    { ticker: 'CHEAP', issue_type: 'Common Stock', close: 35, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
+    // Valid: $35 (>= $20 lowered price cut)
+    { ticker: 'MIDPX', issue_type: 'Common Stock', close: 35, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
+    // Excluded: price < $20
+    { ticker: 'CHEAP', issue_type: 'Common Stock', close: 15, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
     // Excluded: opt vol <= 2,000
     { ticker: 'THIN', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 800, avg_30_day_put_volume: 700, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
     // Excluded: ER too far (>55d)
     { ticker: 'FARER', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-03-05' }
   ], nowMs);
-  assert.deepEqual(preErPre.map(r => r.ticker), ['GOOD']);
+  assert.deepEqual(preErPre.map(r => r.ticker), ['GOOD', 'MIDPX']);
 
   // Pre-announcement detector catches 12% gap + 18% IV crush, ignores normal trading
   assert.equal(detectPreAnnouncement([

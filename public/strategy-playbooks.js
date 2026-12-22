@@ -71,7 +71,7 @@
       ],
       universe: [
         { filter: 'Asset Class & Borrow', rule: 'Common Stock / ADR with Negative Borrow Rebate (< 0%)' },
-        { filter: 'Stock Price', rule: '$10 – $300' },
+        { filter: 'Stock Price', rule: '$20 – $300' },
         { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 500 contracts/day' },
         { filter: 'Implied Volatility Cap', rule: 'IV30 between 15% and 85% (excludes already-blown-out 100%+ IV memes)' },
         { filter: 'Earnings Guard', rule: 'Next ER ≥ 20 calendar days away (avoids imminent binary gap risk)' },
@@ -120,7 +120,7 @@
         'By delta-hedging daily at the close and exiting the day BEFORE earnings, you harvest 2–6 weeks of realized gamma and pre-ER IV expansion without ever taking the binary overnight earnings gap.'
       ],
       universe: [
-        { filter: 'Stock Price', rule: '$50 – $500 (clean strikes, low percentage bid/ask drag)' },
+        { filter: 'Stock Price', rule: '$20 – $500 (clean strikes, low percentage bid/ask drag)' },
         { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 2,000 contracts/day' },
         { filter: 'Days to Earnings Window', rule: '14 to 55 calendar days before next ER (E40 bucket: 30–55d; E20 bucket: 14–29d)' },
         { filter: 'Pre-Announcement Filter', rule: 'Automatically excludes stocks with recent unscheduled gap/vol-crush pre-announcements' },
@@ -170,7 +170,7 @@
         'True term-structure backtesting showed ~30-DTE straddles (21–45 DTE) outperform 50-DTE straddles in steep contango because you buy the genuinely cheap front-month vol directly instead of paying up the curve.'
       ],
       universe: [
-        { filter: 'Universe Scope', rule: 'Top ~500 busiest optionable stocks (≥ $15, ≥ 2,000 avg daily option volume)' },
+        { filter: 'Universe Scope', rule: 'Top ~500 busiest optionable stocks (≥ $20, ≥ 2,000 avg daily option volume)' },
         { filter: 'Implied Volatility Range', rule: 'IV30 between 12% and 120%' },
         { filter: 'Clean Ex-Earnings', rule: 'Next ER ≥ 55 calendar days away (no ER contamination in 30-DTE expiry or IV90)' },
         { filter: 'OHLC Data Integrity', rule: 'Excludes today’s incomplete intraday bar; uses last 20 completed daily High–Low bars (cached daily)' },
