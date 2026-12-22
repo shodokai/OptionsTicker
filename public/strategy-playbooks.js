@@ -224,7 +224,7 @@
         { filter: 'Primary Monthlies Only', rule: 'Strictly standard 3rd-Friday monthly expirations (M1, M2, M3; 14–115 DTE)' },
         { filter: 'Leg Liquidity & Min Debit', rule: 'Each leg OI ≥ 200, each leg NBBO spread ≤ 25%, calendar mid ≥ $0.15' },
         { filter: 'ER-in-Front Exclusion', rule: 'Strictly excludes any pair where Next ER ≤ Front Expiration' },
-        { filter: 'Dividend-Safe Put Fallback', rule: 'If Call calendar looks ≥ 4% cheaper than Put calendar at the same ATM strike (ex-dividend between legs), automatically switches to the Put Calendar' }
+        { filter: 'Zero-Dividend Gate', rule: 'Strictly excludes all dividend-paying stocks (screener dividend_yield / ttm_dividend / next_dividend_date, /info has_dividend, plus live Call vs Put parity guard)' }
       ],
       factors: [
         { factor: 'Calendar % of Back Leg', rule: 'M1/M2 < 33% of back; M2/M3 < 16% of back', weight: 'Up to +4 pts', contribution: 'Primary cheapness gate: lower debit-to-back ratio creates explosive ROI when front theta accelerates.' },
@@ -245,7 +245,7 @@
         ]
       },
       execution: [
-        { step: 'Enter as Single Calendar Spread', detail: 'Buy the back monthly ATM option and sell the front monthly ATM option at the same strike as a single net-debit spread order. Use Put Calendar automatically if the scanner flags DIV-ADJ (ex-dividend between legs).' },
+        { step: 'Enter as Single Calendar Spread', detail: 'Buy the back monthly ATM call and sell the front monthly ATM call at the same strike as a single net-debit spread order. All dividend payers are pre-excluded so there is no ex-dividend assignment distortion.' },
         { step: 'Trade Unhedged', detail: 'Do NOT daily delta-hedge. Long calendars are short gamma—delta-hedging buys high and sells low. Your risk is strictly defined to the net debit paid.' },
         { step: 'M1/M2 Exit Rule', detail: 'Close the spread 5–7 DTE before the M1 front leg expires (or earlier on +35%–50% quick gains). Avoid final-week pin/assignment risk.' },
         { step: 'M2/M3 Exit Rule', detail: 'Hold ~15 trading days (rolling out well before M2 approaches expiration or earnings). Close immediately if the stock gaps > 10% away from the strike.' }
