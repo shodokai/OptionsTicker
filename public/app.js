@@ -973,6 +973,11 @@
     stratFunnelBar: $('strat-funnel-bar'),
     stratScroll: $('strat-scroll'),
     stratPlaybookView: $('strat-playbook-view'),
+    stratXrayView: $('strat-xray-view'),
+    stratTestForm: $('strat-test-form'),
+    stratTestInput: $('strat-test-input'),
+    btnStratTest: $('btn-strat-test'),
+    btnOptTestStrat: $('btn-opt-test-strat'),
     stratThead: $('strat-thead'),
     stratTbody: $('strat-tbody'),
     stratEmpty: $('strat-empty'),
@@ -9781,6 +9786,11 @@
   let stratActiveId = 'deep-contango-25d';
   let stratShowAll = true;
   let stratPlaybookOpen = false;
+  let stratXrayOpen = false;
+  let stratXrayLoading = false;
+  let stratXrayTicker = '';
+  let stratXrayReport = null;
+  let stratXrayError = '';
   let stratLoaded = false;
   let stratRunning = false;
   let stratUnreadAlerts = 0;
@@ -10769,8 +10779,196 @@
     setTimeout(() => { try { win.focus(); win.print(); } catch {} }, 250);
   }
 
+  function renderStrategyXray() {
+    if (!els.stratXrayView || !els.stratScroll) return;
+    if (!stratXrayOpen) {
+      els.stratXrayView.classList.add('hidden');
+      return;
+    }
+    els.stratXrayView.classList.remove('hidden');
+    els.stratScroll.classList.add('hidden');
+    if (els.stratPlaybookView) els.stratPlaybookView.classList.add('hidden');
+    if (els.stratFunnelBar) els.stratFunnelBar.classList.add('hidden');
+
+    if (stratXrayLoading) {
+      els.stratXrayView.innerHTML = `
+        <div class="strat-pb-doc">
+          <div class="strat-pb-toolbar">
+            <button type="button" class="btn-xs btn-xs-blue" data-xray-close>← Back to Live Opportunities</button>
+            <span class="strat-pb-toolbar-hint">Symbol Strategy X-Ray</span>
+          </div>
+          <div class="strat-xray-loading">
+            <div class="strat-xray-spinner"></div>
+            <div>Testing <strong class="mono">${escHtml(stratXrayTicker)}</strong> live across all 5 volatility strategies...</div>
+            <div class="muted" style="font-size:11px;">Pulling live spot, IV30/IV90 term structure, 20d Parkinson intraday vol, borrow rebate, ER decomposition &amp; option chains</div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (stratXrayError) {
+      els.stratXrayView.innerHTML = `
+        <div class="strat-pb-doc">
+          <div class="strat-pb-toolbar">
+            <button type="button" class="btn-xs btn-xs-blue" data-xray-close>← Back to Live Opportunities</button>
+            <span class="strat-pb-toolbar-hint">Symbol Strategy X-Ray</span>
+          </div>
+          <div class="strat-xray-error">
+            <strong>Could not test ${escHtml(stratXrayTicker || 'symbol')}:</strong> ${escHtml(stratXrayError)}
+          </div>
+        </div>`;
+      return;
+    }
+
+    const rep = stratXrayReport;
+    if (!rep) return;
+    const s = rep.snapshot || {};
+    const passCount = (rep.strategies || []).filter(x => x.status === 'PASS').length;
+    const nearCount = (rep.strategies || []).filter(x => x.status === 'NEAR_MISS').length;
+
+    const snapPills = [
+      { k: 'Spot', v: `$${Number(s.close || 0).toFixed(2)}`, sub: `${s.above50 ? 'Above' : 'Below'} 50-DMA ($${s.sma50 ?? '-'})` },
+      { k: 'IV30 / IV90', v: `${s.iv30Pct ?? '-'}% / ${s.iv90Pct ?? '-'}%`, sub: `Ratio ${s.termRatio ?? '-'} · 1Y Pct ${s.ivPct1y != null ? s.ivPct1y + '%' : '-'}` },
+      { k: 'TrimPark20', v: s.trimParkPct != null ? `${s.trimParkPct}%` : 'N/A', sub: s.parkIvRatio != null ? `${s.parkIvRatio}× IV30` : '20d Intraday Vol' },
+      { k: 'Borrow Rebate', v: s.rebateRate != null ? `${s.rebateRate}%` : 'ETB', sub: s.feeRate != null ? `Fee ${s.feeRate}%` : 'Easy to Borrow' },
+      { k: 'Next ER', v: s.nextEr || 'N/A', sub: s.daysToEr != null ? `${s.daysToEr}d away` : 'No upcoming ER' }
+    ].map(p => `
+      <div class="strat-pb-kpi">
+        <div class="strat-pb-kpi-label">${escHtml(p.k)}</div>
+        <div class="strat-pb-kpi-val mono">${escHtml(p.v)}</div>
+        <div class="strat-pb-kpi-sub">${escHtml(p.sub)}</div>
+      </div>`).join('');
+
+    const cardsHtml = (rep.strategies || []).map(st => {
+      const stCls = st.status === 'PASS' ? 'pass' : (st.status === 'NEAR_MISS' ? 'near' : 'fail');
+      const stLabel = st.status === 'PASS' ? '✓ PASS' : (st.status === 'NEAR_MISS' ? '~ NEAR MISS' : '✕ FAIL');
+      const scoreTxt = st.status === 'PASS'
+        ? `${st.score}/${st.maxScore}`
+        : (st.potentialScore > 0 ? `Pot. ${st.potentialScore}/${st.maxScore}` : `0/${st.maxScore}`);
+      const checksHtml = (st.checks || []).map(c => {
+        const ckCls = c.pass ? 'pass' : (c.near || c.soft ? 'near' : 'fail');
+        const ckIcon = c.pass ? '✓' : (c.near || c.soft ? '~' : '✕');
+        return `<div class="strat-xray-check ${ckCls}" title="Target: ${escHtml(c.target)}">
+          <span class="strat-xray-check-icon">${ckIcon}</span>
+          <div class="strat-xray-check-body">
+            <div class="strat-xray-check-lbl">${escHtml(c.label)}${c.soft ? ' <em>(cap)</em>' : ''}</div>
+            <div class="strat-xray-check-val mono">${escHtml(c.value)}</div>
+            <div class="strat-xray-check-tgt">Need: ${escHtml(c.target)}</div>
+          </div>
+        </div>`;
+      }).join('');
+
+      const warnHtml = (st.softWarnings || []).length
+        ? `<div class="strat-xray-warns">${st.softWarnings.map(w => `<div class="strat-xray-warn-item">⚠ ${escHtml(w)}</div>`).join('')}</div>`
+        : '';
+
+      const idea = st.tradeIdea;
+      const ideaHtml = idea ? `
+        <div class="strat-xray-idea mono">
+          <span><strong>Contract:</strong> ${escHtml(idea.contract)}</span>
+          <span><strong>NBBO:</strong> ${escHtml(idea.nbbo)}</span>
+          <span><strong>Mid:</strong> ${escHtml(idea.mid)}</span>
+          <span><strong>IV:</strong> ${escHtml(idea.ivPct)}</span>
+          <span><strong>Plan:</strong> ${escHtml(idea.plan)}</span>
+        </div>` : '';
+
+      return `
+        <div class="strat-xray-card ${stCls}">
+          <div class="strat-xray-card-head">
+            <div class="strat-xray-card-title-wrap">
+              <span class="strat-xray-status ${stCls}">${stLabel}</span>
+              <strong class="strat-xray-card-title">${escHtml(st.name)}</strong>
+              ${st.highlight ? `<span class="strat-extreme-pill">${escHtml(st.highlight)}</span>` : ''}
+            </div>
+            <div class="strat-xray-card-right">
+              <span class="strat-xray-score mono">${escHtml(scoreTxt)}</span>
+              <button type="button" class="btn-xs" data-xray-playbook="${escHtml(st.id)}" title="Open this strategy's Playbook">📖 Rules</button>
+            </div>
+          </div>
+          <div class="strat-xray-summary">${escHtml(st.summary)}</div>
+          ${ideaHtml}
+          ${warnHtml}
+          <div class="strat-xray-checks">${checksHtml}</div>
+        </div>`;
+    }).join('');
+
+    els.stratXrayView.innerHTML = `
+      <div class="strat-pb-doc">
+        <div class="strat-pb-toolbar">
+          <button type="button" class="btn-xs btn-xs-blue" data-xray-close>← Back to Live Opportunities</button>
+          <div class="strat-pb-toolbar-right">
+            <button type="button" class="btn-xs" data-xray-open-opt="${escHtml(rep.ticker)}">Options Chain</button>
+            <button type="button" class="btn-xs" data-xray-open-vc="${escHtml(rep.ticker)}">Vol Chart</button>
+            <button type="button" class="btn-xs btn-xs-blue" data-xray-retest="${escHtml(rep.ticker)}">↻ Re-Test</button>
+          </div>
+        </div>
+
+        <div class="strat-pb-hero">
+          <div class="strat-pb-hero-top">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h2 class="strat-pb-title mono">${escHtml(rep.ticker)}</h2>
+              <span style="font-size:13px;color:#cbd5e1;">${escHtml(s.name || '')}</span>
+              ${s.isBiotech ? '<span class="strat-bio-warn">⚠ BIO</span>' : ''}
+              ${s.hasDividend ? '<span class="strat-xray-div-pill">DIVIDEND PAYER</span>' : ''}
+            </div>
+            <span class="strat-pb-badge">${passCount} Pass · ${nearCount} Near Miss · ${5 - passCount - nearCount} Fail</span>
+          </div>
+          <p class="strat-pb-subtitle">${escHtml([s.sector, s.industry, s.issueType].filter(Boolean).join(' · ') || 'Live 5-Strategy X-Ray Diagnostic')} · Tested ${formatStratTime(rep.testedAt)}</p>
+          <div class="strat-pb-kpis">${snapPills}</div>
+        </div>
+
+        <div class="strat-xray-cards">${cardsHtml}</div>
+      </div>`;
+    els.stratXrayView.scrollTop = 0;
+  }
+
+  async function runSymbolStrategyTest(rawTicker) {
+    const sym = sanitizeSymbol(rawTicker);
+    if (!sym) {
+      showToast('Enter a valid ticker symbol to test');
+      return;
+    }
+    if (els.stratTestInput) els.stratTestInput.value = sym;
+    stratXrayTicker = sym;
+    stratXrayOpen = true;
+    stratPlaybookOpen = false;
+    stratXrayLoading = true;
+    stratXrayError = '';
+    stratXrayReport = null;
+    if (activeView !== 'strategies') switchView('strategies');
+    else renderStrategiesView();
+
+    if (els.btnStratTest) els.btnStratTest.disabled = true;
+    try {
+      const resp = await fetch('/api/strategies/test-symbol', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticker: sym })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data?.ok) {
+        throw new Error(data?.error || 'Failed to test symbol');
+      }
+      stratXrayReport = data.report;
+      stratXrayError = '';
+    } catch (err) {
+      stratXrayError = err.message || 'Failed to test symbol';
+      stratXrayReport = null;
+    } finally {
+      stratXrayLoading = false;
+      if (els.btnStratTest) els.btnStratTest.disabled = false;
+      renderStrategiesView();
+    }
+  }
+
   function renderStrategyPlaybook() {
     if (!els.stratPlaybookView || !els.stratScroll) return;
+    if (stratXrayOpen) {
+      els.stratPlaybookView.classList.add('hidden');
+      renderStrategyXray();
+      return;
+    }
+    if (els.stratXrayView) els.stratXrayView.classList.add('hidden');
     const showGuide = !stratShowAll && stratPlaybookOpen;
     els.stratPlaybookView.classList.toggle('hidden', !showGuide);
     els.stratScroll.classList.toggle('hidden', showGuide);
@@ -10784,12 +10982,57 @@
   function renderStrategiesView() {
     renderStrategiesSidebar();
     renderStrategiesHeader();
-    if (!stratShowAll && stratPlaybookOpen) {
+    if (stratXrayOpen) {
+      renderStrategyXray();
+    } else if (!stratShowAll && stratPlaybookOpen) {
       renderStrategyPlaybook();
     } else {
       renderStrategyPlaybook();
       renderStrategiesTable();
     }
+  }
+
+  if (els.stratTestForm) {
+    els.stratTestForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      runSymbolStrategyTest(els.stratTestInput?.value || '');
+    });
+  }
+  if (els.btnOptTestStrat) {
+    els.btnOptTestStrat.addEventListener('click', () => {
+      const sym = sanitizeSymbol(optSymbol || els.optSymInput?.value || '');
+      if (!sym) return showToast('Load a symbol in Options first');
+      runSymbolStrategyTest(sym);
+    });
+  }
+  if (els.stratXrayView) {
+    els.stratXrayView.addEventListener('click', (e) => {
+      if (e.target.closest('[data-xray-close]')) {
+        stratXrayOpen = false;
+        renderStrategiesView();
+        return;
+      }
+      const retestBtn = e.target.closest('[data-xray-retest]');
+      if (retestBtn) {
+        return runSymbolStrategyTest(retestBtn.dataset.xrayRetest);
+      }
+      const optBtn = e.target.closest('[data-xray-open-opt]');
+      if (optBtn) {
+        return jumpToSymbolFromStrategy(optBtn.dataset.xrayOpenOpt, 'options');
+      }
+      const vcBtn = e.target.closest('[data-xray-open-vc]');
+      if (vcBtn) {
+        return jumpToSymbolFromStrategy(vcBtn.dataset.xrayOpenVc, 'vol-chart');
+      }
+      const pbBtn = e.target.closest('[data-xray-playbook]');
+      if (pbBtn) {
+        stratXrayOpen = false;
+        stratShowAll = false;
+        stratActiveId = pbBtn.dataset.xrayPlaybook;
+        stratPlaybookOpen = true;
+        renderStrategiesView();
+      }
+    });
   }
 
   if (els.tabStrategies) {
@@ -10798,6 +11041,7 @@
   if (els.chkStratAll) {
     els.chkStratAll.addEventListener('change', () => {
       stratShowAll = Boolean(els.chkStratAll.checked);
+      stratXrayOpen = false;
       if (stratShowAll) stratPlaybookOpen = false;
       stratSort = { key: 'score', dir: 'desc' };
       renderStrategiesView();
@@ -10805,6 +11049,7 @@
   }
   if (els.stratList) {
     els.stratList.addEventListener('click', (e) => {
+      stratXrayOpen = false;
       const pbBtn = e.target.closest('[data-strat-playbook]');
       if (pbBtn) {
         e.stopPropagation();

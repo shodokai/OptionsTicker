@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=39" />
+  <link rel="stylesheet" href="/styles.css?v=40" />
 </head>
 <body>
   <div class="app-shell">
@@ -409,6 +409,7 @@
           <div class="opt-toolbar-right">
             <span id="opt-live-badge" class="opt-live-badge hidden" title="Real-time WebSocket stream for open expirations (turns off automatically when you leave the Options tab)">● LIVE WS</span>
             <span id="opt-loading-badge" class="rh-badge-status hidden">Loading...</span>
+            <button id="btn-opt-test-strat" type="button" class="btn-export" title="Test this symbol against all 5 volatility strategies">🔍 TEST STRATEGIES</button>
             <button id="btn-opt-refresh" type="button" class="btn-export" title="Refresh expirations &amp; open chains">↻ REFRESH</button>
             <button id="btn-opt-export" type="button" class="btn-export" title="Export expanded option chains to CSV">EXPORT</button>
           </div>
@@ -644,6 +645,13 @@
               <span>Strategies</span>
               <span id="strat-schedule-pill" class="strat-sched-pill mono" title="Auto-runs Mon–Fri during market hours">3x/day ET</span>
             </div>
+            <div class="scan-group strat-test-box">
+              <div class="scan-group-title">Test Any Symbol</div>
+              <form id="strat-test-form" class="strat-test-form" autocomplete="off">
+                <input id="strat-test-input" type="text" class="tb-input mono strat-test-input" placeholder="e.g. NVDA, MU..." maxlength="10" spellcheck="false" aria-label="Test symbol against all strategies" />
+                <button id="btn-strat-test" type="submit" class="btn-xs btn-xs-blue">Test</button>
+              </form>
+            </div>
             <div class="scan-group">
               <div class="scan-group-title">Select Strategy</div>
               <label id="strat-all-box" class="strat-all-box active" title="Show opportunities from all strategies combined, ranked best to worst">
@@ -689,6 +697,9 @@
 
             <!-- In-App Strategy Playbook & Backtest Research View -->
             <div id="strat-playbook-view" class="strat-playbook-view hidden"></div>
+
+            <!-- In-App Symbol Strategy X-Ray Tester View -->
+            <div id="strat-xray-view" class="strat-playbook-view strat-xray-view hidden"></div>
 
             <!-- Collapsible & Scrollable Lower Box: New Strategies -->
             <div id="strat-new-drawer" class="strat-new-drawer">
@@ -1578,6 +1589,6 @@
   </div>
 
   <script src="/strategy-playbooks.js?v=2"></script>
-  <script src="/app.js?v=71"></script>
+  <script src="/app.js?v=72"></script>
 </body>
 </html>

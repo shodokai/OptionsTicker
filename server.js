@@ -2490,6 +2490,23 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (pathname === '/api/strategies/test-symbol' && req.method === 'POST') {
+      try {
+        if (!uwClient.getStatus().hasApiKey || globalFeed.mode === 'sim') {
+          return sendJson(res, 400, { error: 'Live Unusual Whales API key required to test symbol' });
+        }
+        const body = await readJsonBody(req);
+        const ticker = sanitizeSymbol(body?.ticker || '');
+        if (!ticker) {
+          return sendJson(res, 400, { error: 'Valid ticker symbol required' });
+        }
+        const report = await strategyEngine.testSymbolAllStrategies(ticker);
+        return sendJson(res, 200, { ok: true, report }, req);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || 'Failed to test symbol against strategies' });
+      }
+    }
+
     if (pathname === '/api/poll' && req.method === 'GET') {
       if (globalFeed.feedPaused) {
         return sendJson(res, 200, {

@@ -788,6 +788,65 @@ test('StrategyEngine.getLiveTimeSpreads enforces zero-dividend exclusion, 3rd-Fr
   assert.equal(await engineThin.getLiveTimeSpreads('THIN', 100, '2027-04-20', 0.34, nowMs), null);
 });
 
+test('StrategyEngine.testSymbolAllStrategies returns 5-strategy X-Ray verdicts with soft-flagged price caps and Bio warnings', async () => {
+  const out30 = [];
+  const out90 = [];
+  const ohlc = [];
+  const baseMs = Date.parse('2026-09-01');
+  for (let i = 0; i < 70; i++) {
+    const d = new Date(baseMs + i * 86400000).toISOString().slice(0, 10);
+    const px = 380 + i * 0.6; // >$300 to verify soft-flagged price cap still runs live math!
+    out30.push({ date: d, price: px, implied_volatility: 0.45 - i * 0.002 });
+    out90.push({ date: d, implied_volatility: 0.46 });
+    ohlc.push({ date: d, high: px * 1.015, low: px * 0.985, volume: 2000000 });
+  }
+
+  const mockUw = {
+    async fetchUwJsonSafe(ep, params = {}) {
+      if (ep.includes('/stock-state')) return { data: { close: 422 } };
+      if (ep.includes('/interpolated-iv')) return { data: [{ days: 30, volatility: 0.31 }, { days: 90, volatility: 0.42 }] };
+      if (ep.includes('/info')) return { data: { full_name: 'BioTest Corp', sector: 'Healthcare', industry_type: 'Biotechnology', issue_type: 'Common Stock', has_dividend: false, next_earnings_date: '2027-04-25' } };
+      if (ep.includes('/volatility/realized')) return { data: params.days === 63 ? out90 : out30 };
+      if (ep.includes('/earnings/')) return { data: [{ report_date: '2026-10-15' }] };
+      if (ep.includes('/ohlc/1d')) return { data: ohlc };
+      if (ep.includes('/shorts/')) return { data: [{ fee_rate: 0.4, rebate_rate: 4.5 }] };
+      if (ep.includes('/expiry-breakdown')) return { data: [{ expires: '2027-01-15' }, { expires: '2027-02-19' }, { expires: '2027-03-19' }] };
+      if (ep.includes('/option-contracts')) {
+        const yymmdd = String(params.expiry || '2027-01-15').replace(/-/g, '').slice(2);
+        return {
+          data: [
+            { option_symbol: `BIOT${yymmdd}C00420000`, delta: 0.50, implied_volatility: 0.31, nbbo_bid: 14.8, nbbo_ask: 15.2, volume: 500, open_interest: 1200 },
+            { option_symbol: `BIOT${yymmdd}P00420000`, delta: -0.50, implied_volatility: 0.31, nbbo_bid: 14.5, nbbo_ask: 14.9, volume: 450, open_interest: 1100 },
+            { option_symbol: `BIOT${yymmdd}C00450000`, delta: 0.25, implied_volatility: 0.29, nbbo_bid: 3.1, nbbo_ask: 3.3, volume: 300, open_interest: 800 }
+          ]
+        };
+      }
+      return { data: [] };
+    }
+  };
+
+  const engine = new StrategyEngine(mockUw);
+  const report = await engine.testSymbolAllStrategies('biot');
+  assert.equal(report.ticker, 'BIOT');
+  assert.equal(report.snapshot.isBiotech, true);
+  assert.equal(report.snapshot.hasDividend, false);
+  assert.equal(report.strategies.length, 5);
+
+  // Deep Contango should still compute live skew/score and flag NEAR_MISS due to >$300 soft cap (not abort!)
+  const deep = report.strategies.find(s => s.id === 'deep-contango-25d');
+  assert.ok(deep);
+  assert.equal(deep.status, 'NEAR_MISS');
+  assert.ok(deep.potentialScore >= 8);
+  assert.ok(deep.tradeIdea && deep.tradeIdea.contract.includes('450C'));
+  assert.ok(deep.softWarnings.some(w => w.includes('$300')));
+
+  // Cheap Time Spreads should include the Biotech warning
+  const ts = report.strategies.find(s => s.id === 'cheap-time-spread');
+  assert.ok(ts);
+  assert.ok(ts.softWarnings.some(w => w.includes('Biotech')));
+});
+
+
 
 
 
