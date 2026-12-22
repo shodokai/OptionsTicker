@@ -965,6 +965,7 @@
     stratActiveTitle: $('strat-active-title'),
     stratActiveBadge: $('strat-active-badge'),
     stratActiveDesc: $('strat-active-desc'),
+    stratLiveBadge: $('strat-live-badge'),
     stratLoadingBadge: $('strat-loading-badge'),
     stratMetaPill: $('strat-meta-pill'),
     btnStratAlertsToggle: $('btn-strat-alerts-toggle'),
@@ -2977,6 +2978,7 @@
     if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'vol-chart' || view === 'scanner' || view === 'strategies' || view === 'ts' || view === 'news' || view === 'fundamentals');
 
     syncOptionsWatch();
+    syncStrategiesWatch();
 
     if (view === 'tape') {
       if (tapeDirty) {
@@ -3002,6 +3004,7 @@
         renderOptTableBody();
       }
       syncOptionsWatch();
+    syncStrategiesWatch();
     } else if (view === 'vol-chart') {
       if (els.vcRangeSelect) els.vcRangeSelect.value = prefs.vcRange || '2Y';
       renderVcStudiesModal();
@@ -3850,6 +3853,7 @@
 
   document.addEventListener('visibilitychange', () => {
     syncOptionsWatch();
+    syncStrategiesWatch();
   });
 
   function flashOptCell(td, deltaVal) {
@@ -4738,6 +4742,7 @@
       wsConnected = true;
       lastLiveMsgTs = Date.now();
       syncOptionsWatch(true);
+      syncStrategiesWatch(true);
     };
 
     sock.onmessage = (ev) => {
@@ -4777,10 +4782,15 @@
           ensureInitialQuoteBox();
           updateDockBellState();
           syncOptionsWatch(true);
+          syncStrategiesWatch(true);
         } else if (msg.type === 'options-watch-ack') {
           updateOptLiveBadge(Boolean(msg.live && activeView === 'options' && optChainSymbol && msg.symbol === optChainSymbol));
         } else if (msg.type === 'options-chain-batch') {
           applyOptionsChainBatch(msg);
+        } else if (msg.type === 'strategies-watch-ack') {
+          updateStratLiveBadge(Boolean(msg.live && activeView === 'strategies' && !stratPlaybookOpen && !stratXrayOpen && msg.count > 0));
+        } else if (msg.type === 'strategies-live-batch') {
+          applyStrategiesLiveBatch(msg);
         } else if (msg.type === 'alert') {
           ingestAlert(msg.alert, msg.matchedTradeIds);
         } else if (msg.type === 'move-alert') {
@@ -10497,28 +10507,29 @@
         const rebateCell = r.rebateRate != null
           ? `<td class="num mono strat-neg-rebate">${r.rebateRate.toFixed(1)}%</td>`
           : `<td class="num mono muted">ETB</td>`;
+        const rowKeyAttr = ` data-strat-row="${escHtml(rowStratId + ':' + r.ticker)}"`;
         const metricCell = isRowErCal
-          ? `<td class="num mono ${isEliteErCal ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(erCalBreakdownTitle)}">${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'}</td>`
+          ? `<td data-sc="edge" class="num mono ${isEliteErCal ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(erCalBreakdownTitle)}">${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'}</td>`
           : (isRowTs
-            ? `<td class="num mono ${isEliteTs ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(tsBreakdownTitle)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>`
+            ? `<td data-sc="calPct" class="num mono ${isEliteTs ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(tsBreakdownTitle)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>`
             : (isRowPark
-              ? `<td class="num mono ${isPf10Park ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="Trimmed 20d Intraday Parkinson Vol ${r.trimParkPct ?? '-'}% ÷ IV30 ${r.iv30Pct ?? '-'}%">${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}</td>`
+              ? `<td data-sc="edge" class="num mono ${isPf10Park ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="Trimmed 20d Intraday Parkinson Vol ${r.trimParkPct ?? '-'}% ÷ IV30 ${r.iv30Pct ?? '-'}%">${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}</td>`
               : (isRowPreEr
-                ? `<td class="num mono ${isPf5FreeGamma ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(preErBreakdownTitle)}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>`
-                : `<td class="num mono ${skewCls}">${skewStr}</td>`)));
-        return `<tr${rowClsAttr}>
+                ? `<td data-sc="edge" class="num mono ${isPf5FreeGamma ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(preErBreakdownTitle)}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>`
+                : `<td data-sc="edge" class="num mono ${skewCls}">${skewStr}</td>`)));
+        return `<tr${rowClsAttr}${rowKeyAttr}>
           <td class="mono">${tickerBtnHtml}${bioWarnBadge}${highlightBadge}${newBadge}</td>
           <td><span class="strat-tag ${tagCls}" title="${escHtml(stratTagTitle)}">${escHtml(r._strategyName || rowStratId)}</span></td>
-          <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+          <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
           <td class="num mono">${r.iv30Pct}%</td>
           <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
           <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           ${rebateCell}
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
-          <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
-          <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
-          <td class="num mono">${c25IvStr}</td>
+          <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
+          <td data-sc="iv" class="num mono">${c25IvStr}</td>
           ${metricCell}
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td><span class="${hedgeCls}">${escHtml(r.recHedge || '-20d')}</span></td>
@@ -10527,11 +10538,13 @@
         </tr>`;
       }
 
+      const rowKeyAttr = ` data-strat-row="${escHtml(rowStratId + ':' + r.ticker)}"`;
+
       if (isNeg) {
         const feeChgStr = r.feeChg7d != null ? `${r.feeChg7d > 0 ? '+' : ''}${r.feeChg7d.toFixed(1)}%` : '-';
-        return `<tr${rowClsAttr}>
+        return `<tr${rowClsAttr}${rowKeyAttr}>
           <td class="mono">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
-          <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+          <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono">${r.feeRate != null ? r.feeRate.toFixed(1) + '%' : '-'}</td>
           <td class="num mono strat-neg-rebate">${r.rebateRate != null ? r.rebateRate.toFixed(1) + '%' : '-'}</td>
           <td class="num mono">${feeChgStr}</td>
@@ -10540,9 +10553,9 @@
           <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
           <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
-          <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
-          <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
-          <td class="num mono">${c25IvStr}</td>
+          <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
+          <td data-sc="iv" class="num mono">${c25IvStr}</td>
           <td class="num mono ${skewCls}">${skewStr}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td class="num mono"><strong>${r.score}</strong></td>
@@ -10560,14 +10573,14 @@
           ? `Live 2-Day Implied ER ${r.liveErMovePct}% vs Hist Implied ${r.histErMovePct}% · Realized Med ${r.medRealErMovePct}% (${r.quartersUsed || 0}Q)`
           : 'Live vs Historical 2-Day Implied Earnings Move';
         const erCellStr = nextErValid ? `${nextErStr} (${r.daysToEr ?? nextErDays}d)` : '-';
-        return `<tr${rowClsAttr}>
+        return `<tr${rowClsAttr}${rowKeyAttr}>
           <td class="mono" title="${escHtml(preErBreakdownTitle)}">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
-          <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+          <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono" title="${escHtml(nextErTitle)}">${escHtml(erCellStr)}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
-          <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
-          <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
-          <td class="num mono" title="${escHtml(preErBreakdownTitle)}">${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}</td>
+          <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
+          <td data-sc="strdPct" class="num mono" title="${escHtml(preErBreakdownTitle)}">${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}</td>
           <td class="num mono" title="${escHtml(preErBreakdownTitle)}">${r.estPreErPct != null ? r.estPreErPct.toFixed(1) + '%' : '-'}</td>
           <td class="num mono ${carryCls}" title="${escHtml(preErBreakdownTitle)}">${r.carryRatio != null ? r.carryRatio.toFixed(2) + '×' : '-'}</td>
           <td class="num mono ${baseCls}" title="${escHtml(preErBreakdownTitle)}">${r.baseRatio != null ? r.baseRatio.toFixed(2) + '×' : '-'}</td>
@@ -10580,18 +10593,18 @@
 
       if (isPark) {
         const ratioCls = isPf10Park ? 'strat-term-extreme' : 'strat-skew-cheap';
-        return `<tr${rowClsAttr}>
+        return `<tr${rowClsAttr}${rowKeyAttr}>
           <td class="mono">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
-          <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+          <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="num mono" title="20-day Trimmed Parkinson Intraday High–Low Vol (2 largest days dropped)">${r.trimParkPct != null ? r.trimParkPct.toFixed(1) + '%' : '-'}</td>
           <td class="num mono">${r.iv30Pct}%</td>
           <td class="num mono ${ratioCls}" title="Trimmed 20d Intraday Vol ÷ IV30">${r.parkIvRatio != null ? r.parkIvRatio.toFixed(2) + '×' : '-'}</td>
           <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
           <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
-          <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
-          <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
-          <td class="num mono">${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}</td>
+          <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
+          <td data-sc="strdPct" class="num mono">${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td><span class="strat-hedge-pill">${escHtml(r.recHedge || 'Daily Δ-Hedge')}</span></td>
           <td class="num mono"><strong>${r.score}</strong></td>
@@ -10604,14 +10617,14 @@
           ? `${r.frontIvPct != null ? r.frontIvPct.toFixed(1) : '-'} / ${r.backIvPct != null ? r.backIvPct.toFixed(1) : '-'}`
           : '-';
         const baseCls = r.backVsBase != null && r.backVsBase <= 1.00 ? 'strat-term-extreme' : (r.backVsBase != null && r.backVsBase <= 1.15 ? 'strat-skew-cheap' : '');
-        return `<tr${rowClsAttr}>
+        return `<tr${rowClsAttr}${rowKeyAttr}>
           <td class="mono" title="${escHtml(tsBreakdownTitle)}">${tickerBtnHtml}${bioWarnBadge}${newBadge}</td>
           <td title="${escHtml(tsBreakdownTitle)}">${tsTagHtml}</td>
-          <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+          <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(tsSpreadLabel)}</strong></td>
-          <td class="num mono" title="${escHtml(tsBreakdownTitle)}">$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</td>
-          <td class="num mono ${isEliteTs ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(tsBreakdownTitle)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
-          <td class="num mono" title="Front Leg IV % / Back Leg IV %">${fbIvStr}</td>
+          <td data-sc="calMid" class="num mono" title="${escHtml(tsBreakdownTitle)}">$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</td>
+          <td data-sc="calPct" class="num mono ${isEliteTs ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(tsBreakdownTitle)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
+          <td data-sc="fbIv" class="num mono" title="Front Leg IV % / Back Leg IV %">${fbIvStr}</td>
           <td class="num mono ${baseCls}" title="Back Leg IV ÷ 1Y Median Base Vol (${r.baseVolPct ?? '-'}%)">${r.backVsBase != null ? r.backVsBase.toFixed(2) + '×' : '-'}</td>
           <td class="num mono" title="Minimum Open Interest across Front & Back legs">${r.minOi != null ? Number(r.minOi).toLocaleString() : '-'}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
@@ -10628,13 +10641,13 @@
           `Cal NBBO: $${r.calBid != null ? r.calBid.toFixed(2) : '-'} × $${r.calAsk != null ? r.calAsk.toFixed(2) : '-'} (Mid $${r.calMid != null ? r.calMid.toFixed(2) : '-'}, ${r.calPctOfBack ?? '-'}% of Back)`,
           `FwdVol: ${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'} hist  |  Front/Hist Base: ${r.baseVolRatio != null ? r.baseVolRatio.toFixed(2) + '×' : '-'} (Hist Base ${r.histBaseVolPct ?? '-'}%)`
         ].join('\n');
-        return `<tr${rowClsAttr}>
+        return `<tr${rowClsAttr}${rowKeyAttr}>
           <td class="mono" title="${escHtml(erCalTip)}">${tickerBtnHtml}${bioWarnBadge}${newBadge}</td>
           <td title="${escHtml(erCalTip)}">${tsTagHtml}</td>
-          <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+          <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="mono" title="${escHtml(erCalTip)}"><strong>${escHtml(tsSpreadLabel)}</strong></td>
-          <td class="num mono" title="${escHtml(erCalTip)}">$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</td>
-          <td class="num mono ${isEliteErCal ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(erCalTip)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
+          <td data-sc="calMid" class="num mono" title="${escHtml(erCalTip)}">$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</td>
+          <td data-sc="calPct" class="num mono ${isEliteErCal ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(erCalTip)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
           <td class="num mono ${r.fwdVolRatio != null && r.fwdVolRatio <= 0.80 ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="Forward Vol ÷ Historical Expected Forward Vol">${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'}</td>
           <td class="num mono" title="Front Leg IV ÷ Historical Post-ER Base Vol (${r.histBaseVolPct ?? '-'}%)">${r.baseVolRatio != null ? r.baseVolRatio.toFixed(2) + '×' : '-'}</td>
           <td class="num mono" title="Days ER falls after front leg expiration (${r.nextEr || '-'})">+${r.erAfterFront ?? '-'}d</td>
@@ -10645,18 +10658,18 @@
         </tr>`;
       }
 
-      return `<tr${rowClsAttr}>
+      return `<tr${rowClsAttr}${rowKeyAttr}>
         <td class="mono">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
-        <td class="num mono">$${Number(r.close).toFixed(2)}</td>
+        <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
         <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
         <td class="num mono">${r.iv30Pct}%</td>
         <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
         <td class="num mono">${r.ivInHvPct != null ? r.ivInHvPct + '%' : '-'}</td>
         <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
         <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
-        <td class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
-        <td class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
-        <td class="num mono">${c25IvStr}</td>
+        <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+        <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
+        <td data-sc="iv" class="num mono">${c25IvStr}</td>
         <td class="num mono ${skewCls}">${skewStr}</td>
         <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
         <td><span class="strat-hedge-pill">${escHtml(r.recHedge || '-20d')}</span></td>
@@ -10664,6 +10677,215 @@
         <td>${actionsHtml}</td>
       </tr>`;
     }).join('');
+
+    stratVisibleSymbols = [...new Set(rows.map(r => r.ticker).filter(Boolean))].slice(0, 30);
+  }
+
+  let stratVisibleSymbols = [];
+  let lastStratWatchSig = '';
+  const stratLegCache = new Map(); // key: `${sym}:${exp}:${strike}:${type}` -> { bid, ask, mid, iv, volume }
+
+  function updateStratLiveBadge(isLive) {
+    if (!els.stratLiveBadge) return;
+    if (activeView !== 'strategies' || stratPlaybookOpen || stratXrayOpen || stratVisibleSymbols.length === 0) {
+      els.stratLiveBadge.classList.add('hidden');
+      return;
+    }
+    els.stratLiveBadge.classList.remove('hidden');
+    els.stratLiveBadge.classList.toggle('paused', !isLive);
+    els.stratLiveBadge.textContent = isLive ? '● LIVE WS' : '○ WS OFF';
+  }
+
+  function syncStrategiesWatch(force = false) {
+    const shouldStream = activeView === 'strategies' && !document.hidden && !stratPlaybookOpen && !stratXrayOpen && stratVisibleSymbols.length > 0;
+    const symbols = shouldStream ? [...stratVisibleSymbols].sort() : [];
+    const sig = JSON.stringify(symbols);
+    if (!force && sig === lastStratWatchSig) return;
+    if (!liveWs || liveWs.readyState !== WebSocket.OPEN) {
+      updateStratLiveBadge(false);
+      return;
+    }
+    lastStratWatchSig = sig;
+    try {
+      liveWs.send(JSON.stringify({ type: 'strategies-watch', symbols }));
+    } catch {}
+    if (!shouldStream) updateStratLiveBadge(false);
+  }
+
+  function applyStrategiesLiveBatch(msg) {
+    if (activeView !== 'strategies' || stratPlaybookOpen || stratXrayOpen || !els.stratTbody) return;
+    const prices = msg?.prices || {};
+    const quotes = Array.isArray(msg?.quotes) ? msg.quotes : [];
+
+    // 1. Update live leg cache from incoming option quotes
+    const touchedSyms = new Set(Object.keys(prices));
+    for (const q of quotes) {
+      if (!q?.symbol || !q?.expiry || q.strike == null || !q.type) continue;
+      touchedSyms.add(q.symbol);
+      const k = `${q.symbol}:${q.expiry}:${Number(q.strike)}:${q.type}`;
+      const prev = stratLegCache.get(k) || {};
+      const next = { ...prev };
+      if (Number.isFinite(Number(q.bid))) next.bid = Number(q.bid);
+      if (Number.isFinite(Number(q.ask))) next.ask = Number(q.ask);
+      if (Number.isFinite(next.bid) && Number.isFinite(next.ask) && next.ask > 0) {
+        next.mid = (next.bid + next.ask) / 2;
+      } else if (Number.isFinite(Number(q.mid))) {
+        next.mid = Number(q.mid);
+      }
+      if (Number.isFinite(Number(q.iv))) next.iv = Number(q.iv);
+      if (Number.isFinite(Number(q.volume))) next.volume = Number(q.volume);
+      stratLegCache.set(k, next);
+    }
+    if (touchedSyms.size === 0) return;
+
+    // 2. Patch matching in-memory strategy rows & visible DOM cells in-place
+    const sids = stratShowAll ? stratDefs.map(d => d.id) : [stratActiveId];
+    for (const sid of sids) {
+      const rows = stratResults[sid]?.rows;
+      if (!Array.isArray(rows)) continue;
+      for (const r of rows) {
+        if (!touchedSyms.has(r.ticker)) continue;
+        const tr = els.stratTbody.querySelector(`tr[data-strat-row="${CSS.escape(sid + ':' + r.ticker)}"]`);
+
+        // Live underlying spot price
+        const newPx = Number(prices[r.ticker]);
+        if (Number.isFinite(newPx) && newPx > 0 && newPx !== r.close) {
+          const prevPx = Number(r.close) || newPx;
+          r.close = Number(newPx.toFixed(2));
+          if (tr) {
+            const td = tr.querySelector('td[data-sc="close"]');
+            if (td) {
+              td.textContent = `$${r.close.toFixed(2)}`;
+              flashOptCell(td, r.close - prevPx);
+            }
+          }
+          // Recompute straddle % of spot if applicable
+          if ((sid === 'pre-er-straddle' || sid === 'intraday-vol-iv30') && Number.isFinite(r.straddleMid) && r.close > 0) {
+            const newPct = Number(((r.straddleMid / r.close) * 100).toFixed(1));
+            const prevPct = r.straddlePct ?? newPct;
+            r.straddlePct = newPct;
+            if (tr) {
+              const td = tr.querySelector('td[data-sc="strdPct"]');
+              if (td) {
+                td.textContent = `${newPct.toFixed(1)}%`;
+                flashOptCell(td, newPct - prevPct);
+              }
+            }
+          }
+        }
+
+        // Live option NBBO / IV / Vol updates by strategy type
+        if (sid === 'deep-contango-25d' || sid === 'neg-rate-coiled') {
+          if (!r.expiry || r.c25K == null) continue;
+          const leg = stratLegCache.get(`${r.ticker}:${r.expiry}:${Number(r.c25K)}:CALL`);
+          if (!leg) continue;
+          if (Number.isFinite(leg.bid) && Number.isFinite(leg.ask) && leg.ask > 0) {
+            const prevMid = Number(r.c25Mid) || ((leg.bid + leg.ask) / 2);
+            r.c25Bid = Number(leg.bid.toFixed(2));
+            r.c25Ask = Number(leg.ask.toFixed(2));
+            r.c25Mid = Number(((leg.bid + leg.ask) / 2).toFixed(2));
+            if (tr) {
+              const td = tr.querySelector('td[data-sc="nbbo"]');
+              if (td) {
+                td.textContent = `${r.c25Bid.toFixed(2)}×${r.c25Ask.toFixed(2)}`;
+                flashOptCell(td, r.c25Mid - prevMid);
+              }
+            }
+          }
+          if (Number.isFinite(leg.iv) && leg.iv > 0) {
+            const prevIv = Number(r.c25IV) || leg.iv;
+            r.c25IV = Number(leg.iv.toFixed(1));
+            if (tr) {
+              const td = tr.querySelector('td[data-sc="iv"]');
+              if (td) {
+                td.textContent = `${r.c25IV}%`;
+                flashOptCell(td, r.c25IV - prevIv);
+              }
+            }
+          }
+          if (Number.isFinite(leg.volume) && leg.volume !== r.c25Vol) {
+            r.c25Vol = leg.volume;
+            if (tr) {
+              const td = tr.querySelector('td[data-sc="vol"]');
+              if (td) td.textContent = Number(leg.volume).toLocaleString();
+            }
+          }
+        } else if (sid === 'pre-er-straddle' || sid === 'intraday-vol-iv30') {
+          if (!r.expiry || r.straddleK == null) continue;
+          const cLeg = stratLegCache.get(`${r.ticker}:${r.expiry}:${Number(r.straddleK)}:CALL`);
+          const pLeg = stratLegCache.get(`${r.ticker}:${r.expiry}:${Number(r.straddleK)}:PUT`);
+          if (cLeg && pLeg && Number.isFinite(cLeg.bid) && Number.isFinite(cLeg.ask) && Number.isFinite(pLeg.bid) && Number.isFinite(pLeg.ask)) {
+            const prevMid = Number(r.straddleMid) || 0;
+            const bid = Number((cLeg.bid + pLeg.bid).toFixed(2));
+            const ask = Number((cLeg.ask + pLeg.ask).toFixed(2));
+            const mid = Number(((bid + ask) / 2).toFixed(2));
+            r.straddleBid = r.c25Bid = bid;
+            r.straddleAsk = r.c25Ask = ask;
+            r.straddleMid = r.c25Mid = mid;
+            if (r.close > 0) r.straddlePct = Number(((mid / r.close) * 100).toFixed(1));
+            if (tr) {
+              const tdNbbo = tr.querySelector('td[data-sc="nbbo"]');
+              if (tdNbbo) {
+                tdNbbo.textContent = `${bid.toFixed(2)}×${ask.toFixed(2)}`;
+                flashOptCell(tdNbbo, mid - prevMid);
+              }
+              const tdPct = tr.querySelector('td[data-sc="strdPct"]');
+              if (tdPct && r.straddlePct != null) {
+                tdPct.textContent = `${r.straddlePct.toFixed(1)}%`;
+                flashOptCell(tdPct, mid - prevMid);
+              }
+            }
+          }
+          if (cLeg && pLeg && Number.isFinite(cLeg.volume) && Number.isFinite(pLeg.volume)) {
+            const totV = cLeg.volume + pLeg.volume;
+            r.straddleVol = r.c25Vol = totV;
+            if (tr) {
+              const td = tr.querySelector('td[data-sc="vol"]');
+              if (td) td.textContent = totV.toLocaleString();
+            }
+          }
+        } else if (sid === 'cheap-time-spread' || sid === 'pre-er-calendar') {
+          if (!r.frontExp || !r.backExp || r.strike == null) continue;
+          const cpType = (r.cp === 'P') ? 'PUT' : 'CALL';
+          const fLeg = stratLegCache.get(`${r.ticker}:${r.frontExp}:${Number(r.strike)}:${cpType}`);
+          const bLeg = stratLegCache.get(`${r.ticker}:${r.backExp}:${Number(r.strike)}:${cpType}`);
+          if (fLeg && bLeg && Number.isFinite(fLeg.mid) && Number.isFinite(bLeg.mid) && bLeg.mid > 0) {
+            const prevCalMid = Number(r.calMid) || 0;
+            const calMid = Number((bLeg.mid - fLeg.mid).toFixed(2));
+            const calPct = Number(((calMid / bLeg.mid) * 100).toFixed(1));
+            if (Number.isFinite(bLeg.bid) && Number.isFinite(fLeg.ask)) r.calBid = r.c25Bid = Number(Math.max(0, bLeg.bid - fLeg.ask).toFixed(2));
+            if (Number.isFinite(bLeg.ask) && Number.isFinite(fLeg.bid)) r.calAsk = r.c25Ask = Number(Math.max(r.calBid || 0, bLeg.ask - fLeg.bid).toFixed(2));
+            r.calMid = r.c25Mid = calMid;
+            r.calPctOfBack = calPct;
+            if (tr) {
+              const tdMid = tr.querySelector('td[data-sc="calMid"]');
+              if (tdMid) {
+                tdMid.textContent = `$${calMid.toFixed(2)}`;
+                flashOptCell(tdMid, calMid - prevCalMid);
+              }
+              const tdNbbo = tr.querySelector('td[data-sc="nbbo"]');
+              if (tdNbbo && r.calBid != null && r.calAsk != null) {
+                tdNbbo.textContent = `${r.calBid.toFixed(2)}×${r.calAsk.toFixed(2)}`;
+                flashOptCell(tdNbbo, calMid - prevCalMid);
+              }
+              const tdPct = tr.querySelector('td[data-sc="calPct"]');
+              if (tdPct) {
+                tdPct.textContent = `${calPct.toFixed(1)}%`;
+                flashOptCell(tdPct, calMid - prevCalMid);
+              }
+            }
+          }
+          if ((fLeg?.iv || bLeg?.iv) && tr) {
+            if (Number.isFinite(fLeg?.iv)) r.frontIvPct = Number(fLeg.iv.toFixed(1));
+            if (Number.isFinite(bLeg?.iv)) r.backIvPct = r.c25IV = Number(bLeg.iv.toFixed(1));
+            const tdFb = tr.querySelector('td[data-sc="fbIv"]');
+            if (tdFb) {
+              tdFb.textContent = `${r.frontIvPct != null ? r.frontIvPct.toFixed(1) : '-'} / ${r.backIvPct != null ? r.backIvPct.toFixed(1) : '-'}`;
+            }
+          }
+        }
+      }
+    }
   }
 
   const stratRefreshingTickers = new Set();
@@ -11050,6 +11272,7 @@
       renderStrategyPlaybook();
       renderStrategiesTable();
     }
+    syncStrategiesWatch();
   }
 
   if (els.stratTestForm) {
