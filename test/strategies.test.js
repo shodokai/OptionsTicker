@@ -623,6 +623,7 @@ test('getLive25dSkew and getLiveAtmStraddle50 favor 3rd-Friday monthly over clos
 
   // 2. Only weekly in window -> weekly is still selected (not eliminated!)
   mockExps = ['2027-01-22'];
+  engine._clearShortChainCacheForTicker('ZETA');
   const skewWeekly = await engine.getLive25dSkew('ZETA', '2027-03-01', nowMs, { targetDte: 30, minDte: 21, maxDte: 45 });
   assert.equal(skewWeekly.expiry, '2027-01-22');
 });
