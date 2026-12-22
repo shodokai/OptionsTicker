@@ -3019,6 +3019,9 @@
     } else if (view === 'strategies') {
       stratUnreadAlerts = 0;
       updateStrategiesBadge();
+      if (stratDefs.length && Object.keys(stratResults).length) {
+        renderStrategiesView();
+      }
       if (!stratLoaded || !stratDefs.length) {
         loadStrategiesData();
       } else {
@@ -9631,11 +9634,30 @@
     }
   }
 
+  function mergeStrategyResultsByRecency(existing, incoming) {
+    const merged = { ...(existing || {}) };
+    if (!incoming || typeof incoming !== 'object') return merged;
+    for (const [sid, res] of Object.entries(incoming)) {
+      if (!res || typeof res !== 'object') continue;
+      const cur = merged[sid];
+      const curTs = Number(cur?.ranAt) || 0;
+      const incTs = Number(res.ranAt) || 0;
+      if (!cur || incTs >= curTs) {
+        merged[sid] = res;
+      }
+    }
+    return merged;
+  }
+
   function handleStrategyUpdateMsg(msg) {
     if (Array.isArray(msg.strategies) && msg.strategies.length) stratDefs = msg.strategies;
-    if (msg.results) stratResults = msg.results;
+    if (msg.results && typeof msg.results === 'object' && Object.keys(msg.results).length > 0) {
+      stratResults = mergeStrategyResultsByRecency(stratResults, msg.results);
+    }
     if (msg.alertsEnabled) stratAlertsEnabled = { ...stratAlertsEnabled, ...msg.alertsEnabled };
-    if (Array.isArray(msg.recentAlerts)) stratRecentAlerts = msg.recentAlerts;
+    if (Array.isArray(msg.recentAlerts) && (msg.recentAlerts.length > 0 || !stratRecentAlerts.length)) {
+      stratRecentAlerts = msg.recentAlerts;
+    }
     if (stratDefs.length > 0) stratLoaded = true;
     stratRunning = false;
     saveStrategiesLocalCache();
@@ -9668,7 +9690,7 @@
       if (Array.isArray(data.scheduleEt)) stratScheduleEt = data.scheduleEt;
       const serverResults = data.results || {};
       if (Object.keys(serverResults).length > 0) {
-        stratResults = serverResults;
+        stratResults = mergeStrategyResultsByRecency(stratResults, serverResults);
       }
       stratAlertsEnabled = { ...stratAlertsEnabled, ...(data.alertsEnabled || {}) };
       if (Array.isArray(data.recentAlerts) && (data.recentAlerts.length > 0 || !stratRecentAlerts.length)) {

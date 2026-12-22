@@ -1065,7 +1065,8 @@ async function sendMoveAlertPush(userId, alertObj) {
 
 // ==================== STRATEGIES ENGINE, PERSISTENCE & 3x/DAY ET SCHEDULER ====================
 const strategyEngine = new StrategyEngine(uwClient);
-const STRATEGIES_STATE_FILE = path.join(DATA_DIR, 'strategies-state.json');
+const STRATEGIES_STATE_DIR = process.env.STRATEGIES_DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || DATA_DIR;
+const STRATEGIES_STATE_FILE = path.join(STRATEGIES_STATE_DIR, 'strategies-state.json');
 const ranStrategySlots = new Set();
 
 const strategiesState = {
@@ -1078,31 +1079,84 @@ const strategiesState = {
     'intraday-vol-iv30': true
   },
   recentAlerts: [],
-  ranSlots: []
+  ranSlots: [],
+  savedAt: 0
 };
+
+function mergeSavedStrategyState(target, source) {
+  if (!source || typeof source !== 'object') return;
+  if (source.results && typeof source.results === 'object') {
+    for (const [sid, res] of Object.entries(source.results)) {
+      if (!res || typeof res !== 'object') continue;
+      const cur = target.results[sid];
+      const curTs = Number(cur?.ranAt) || 0;
+      const srcTs = Number(res.ranAt) || 0;
+      if (!cur || srcTs >= curTs) {
+        target.results[sid] = res;
+      }
+    }
+  }
+  if (source.seenMaps && typeof source.seenMaps === 'object') {
+    for (const [sid, map] of Object.entries(source.seenMaps)) {
+      if (!map || typeof map !== 'object') continue;
+      const curMap = target.seenMaps[sid] || {};
+      const merged = { ...curMap };
+      for (const [tkr, ts] of Object.entries(map)) {
+        if (!merged[tkr] || Number(ts) > Number(merged[tkr])) merged[tkr] = ts;
+      }
+      target.seenMaps[sid] = merged;
+    }
+  }
+  if (source.alertsEnabled && typeof source.alertsEnabled === 'object') {
+    target.alertsEnabled = { ...target.alertsEnabled, ...source.alertsEnabled };
+  }
+  if (Array.isArray(source.recentAlerts) && source.recentAlerts.length > 0) {
+    const byId = new Map();
+    for (const a of [...source.recentAlerts, ...target.recentAlerts]) {
+      if (a && a.id && !byId.has(a.id)) byId.set(a.id, a);
+    }
+    target.recentAlerts = [...byId.values()]
+      .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0))
+      .slice(0, 60);
+  }
+  if (Array.isArray(source.ranSlots)) {
+    for (const slot of source.ranSlots.slice(-24)) ranStrategySlots.add(slot);
+    target.ranSlots = [...ranStrategySlots].slice(-24);
+  }
+  if (Number(source.savedAt) > (Number(target.savedAt) || 0)) {
+    target.savedAt = Number(source.savedAt);
+  }
+}
 
 async function loadStrategiesState() {
   try {
-    let saved = null;
+    let dbSaved = null;
+    let fileSaved = null;
     if (isDbEnabled()) {
-      saved = await loadDbConfig('__strategies__');
+      dbSaved = await loadDbConfig('__strategies__');
     }
-    if (!saved && fs.existsSync(STRATEGIES_STATE_FILE)) {
-      saved = JSON.parse(fs.readFileSync(STRATEGIES_STATE_FILE, 'utf8'));
+    if (fs.existsSync(STRATEGIES_STATE_FILE)) {
+      try {
+        fileSaved = JSON.parse(fs.readFileSync(STRATEGIES_STATE_FILE, 'utf8'));
+      } catch (fileErr) {
+        console.error('Failed to parse strategies-state.json:', fileErr.message);
+      }
     }
-    if (saved && typeof saved === 'object') {
-      if (saved.results && typeof saved.results === 'object') strategiesState.results = saved.results;
-      if (saved.seenMaps && typeof saved.seenMaps === 'object') strategiesState.seenMaps = saved.seenMaps;
-      if (saved.alertsEnabled && typeof saved.alertsEnabled === 'object') {
-        strategiesState.alertsEnabled = { ...strategiesState.alertsEnabled, ...saved.alertsEnabled };
-      }
-      if (Array.isArray(saved.recentAlerts)) {
-        strategiesState.recentAlerts = saved.recentAlerts.slice(0, 60);
-      }
-      if (Array.isArray(saved.ranSlots)) {
-        strategiesState.ranSlots = saved.ranSlots.slice(-24);
-        for (const slot of strategiesState.ranSlots) ranStrategySlots.add(slot);
-      }
+    // Apply older first, then newer so per-strategy newest ranAt always wins
+    const dbTs = Number(dbSaved?.savedAt) || 0;
+    const fileTs = Number(fileSaved?.savedAt) || 0;
+    if (dbTs >= fileTs) {
+      mergeSavedStrategyState(strategiesState, fileSaved);
+      mergeSavedStrategyState(strategiesState, dbSaved);
+    } else {
+      mergeSavedStrategyState(strategiesState, dbSaved);
+      mergeSavedStrategyState(strategiesState, fileSaved);
+    }
+    const stratCount = Object.keys(strategiesState.results).length;
+    const rowCount = Object.values(strategiesState.results).reduce((s, r) => s + (Array.isArray(r?.rows) ? r.rows.length : 0), 0);
+    if (stratCount > 0) {
+      const srcLabel = [dbSaved ? 'PostgreSQL' : null, fileSaved ? 'strategies-state.json' : null].filter(Boolean).join(' + ');
+      console.log(`[Strategies] Restored ${stratCount} strategies (${rowCount} setups) from ${srcLabel}`);
     }
   } catch (err) {
     console.error('Failed to load strategies state:', err.message);
@@ -1112,13 +1166,20 @@ async function loadStrategiesState() {
 async function saveStrategiesState() {
   try {
     strategiesState.ranSlots = [...ranStrategySlots].slice(-24);
-    let savedToDb = false;
+    strategiesState.savedAt = Date.now();
+    // Always persist to PostgreSQL when enabled AND atomically to local data file
     if (isDbEnabled()) {
-      savedToDb = await saveDbConfig(strategiesState, '__strategies__');
+      await saveDbConfig(strategiesState, '__strategies__').catch((err) => {
+        console.error('Failed to save strategies state to DB:', err?.message || err);
+      });
     }
-    if (!savedToDb) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(STRATEGIES_STATE_FILE, JSON.stringify(strategiesState, null, 2));
+    try {
+      fs.mkdirSync(STRATEGIES_STATE_DIR, { recursive: true });
+      const tmpFile = `${STRATEGIES_STATE_FILE}.tmp`;
+      fs.writeFileSync(tmpFile, JSON.stringify(strategiesState, null, 2));
+      fs.renameSync(tmpFile, STRATEGIES_STATE_FILE);
+    } catch (fileErr) {
+      console.error('Failed to write strategies-state.json:', fileErr.message);
     }
   } catch (err) {
     console.error('Failed to save strategies state:', err.message);
@@ -1171,6 +1232,12 @@ async function runAndRecordStrategies(strategyId = 'all', { forceRefresh = false
   const allNewAlerts = [];
 
   for (const [sid, res] of Object.entries(rawResults)) {
+    // If UW screener returned 0 rows (API hiccup/rate-limit) and we already have a saved snapshot,
+    // preserve the existing snapshot rather than wiping overnight/previous results.
+    if (Number(res?.meta?.totalScreener) === 0 && strategiesState.results[sid]) {
+      console.warn(`[Strategies] Skipping overwrite for ${sid}: screener returned 0 rows (keeping previous snapshot)`);
+      continue;
+    }
     const def = STRATEGY_MAP.get(sid);
     const prevSeen = strategiesState.seenMaps[sid] || {};
     const isBaseline = !strategiesState.results[sid] && Object.keys(prevSeen).length === 0;
