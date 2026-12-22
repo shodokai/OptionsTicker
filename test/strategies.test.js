@@ -14,6 +14,7 @@ import {
   isIntradayVolQualifying,
   isIntradayVolElitePf10,
   scoreIntradayVol,
+  checkOptionLiquidity,
   StrategyEngine
 } from '../lib/strategies.js';
 
@@ -577,6 +578,51 @@ test('StrategyEngine.exportDailyCache and hydrateDailyCache persist daily calcs 
   assert.deepEqual(decomp2, decomp1);
   assert.equal(park2, park1);
 });
+
+test('checkOptionLiquidity enforces OI >= 200, spread caps (30% call / 8% straddle), and $0.15 min call bid', () => {
+  assert.equal(checkOptionLiquidity({ bid: 1.20, spreadPct: 12.5, oi: 450, isStraddle: false }), null);
+  assert.ok(checkOptionLiquidity({ bid: 0.10, spreadPct: 20.0, oi: 500, isStraddle: false })?.includes('bid too low'));
+  assert.ok(checkOptionLiquidity({ bid: 0.70, spreadPct: 35.3, oi: 500, isStraddle: false })?.includes('spread too wide'));
+  assert.ok(checkOptionLiquidity({ bid: 0.90, spreadPct: 18.0, oi: 85, isStraddle: false })?.includes('OI too thin'));
+
+  assert.equal(checkOptionLiquidity({ spreadPct: 4.5, oi: 320, isStraddle: true }), null);
+  assert.ok(checkOptionLiquidity({ spreadPct: 9.2, oi: 500, isStraddle: true })?.includes('Straddle spread too wide'));
+  assert.ok(checkOptionLiquidity({ spreadPct: 4.5, oi: 120, isStraddle: true })?.includes('Straddle OI too thin'));
+});
+
+test('getLive25dSkew and getLiveAtmStraddle50 favor 3rd-Friday monthly over closer weekly without eliminating weeklies', async () => {
+  const nowMs = Date.parse('2026-12-22T15:00:00Z'); // Jan 15, 2027 = 24 DTE (3rd Fri monthly); Jan 22, 2027 = 31 DTE (weekly)
+  let mockExps = ['2027-01-15', '2027-01-22'];
+  const mockUw = {
+    async fetchUwJsonSafe(ep, params = {}) {
+      if (ep.includes('/expiry-breakdown')) return { data: mockExps.map(expires => ({ expires })) };
+      if (ep.includes('/option-contracts')) {
+        const yymmdd = String(params.expiry || '2027-01-15').replace(/-/g, '').slice(2);
+        return {
+          data: [
+            { option_symbol: `ZETA${yymmdd}C00040000`, delta: 0.50, implied_volatility: 0.50, nbbo_bid: 3.10, nbbo_ask: 3.20, volume: 400, open_interest: 800 },
+            { option_symbol: `ZETA${yymmdd}P00040000`, delta: -0.50, implied_volatility: 0.50, nbbo_bid: 3.00, nbbo_ask: 3.10, volume: 350, open_interest: 700 },
+            { option_symbol: `ZETA${yymmdd}C00045000`, delta: 0.25, implied_volatility: 0.48, nbbo_bid: 0.90, nbbo_ask: 1.00, volume: 220, open_interest: 600 }
+          ]
+        };
+      }
+      return { data: [] };
+    }
+  };
+  const engine = new StrategyEngine(mockUw);
+
+  // 1. Both Jan 15 monthly (24 DTE) and Jan 22 weekly (31 DTE) present -> monthly wins despite Jan 22 being closer to 30 DTE!
+  const skewMonthly = await engine.getLive25dSkew('ZETA', '2027-03-01', nowMs, { targetDte: 30, minDte: 21, maxDte: 45 });
+  assert.equal(skewMonthly.expiry, '2027-01-15');
+  const strdMonthly = await engine.getLiveAtmStraddle50('ZETA', 40, '2027-03-01', nowMs);
+  assert.equal(strdMonthly.expiry, '2027-01-15');
+
+  // 2. Only weekly in window -> weekly is still selected (not eliminated!)
+  mockExps = ['2027-01-22'];
+  const skewWeekly = await engine.getLive25dSkew('ZETA', '2027-03-01', nowMs, { targetDte: 30, minDte: 21, maxDte: 45 });
+  assert.equal(skewWeekly.expiry, '2027-01-22');
+});
+
 
 
 
