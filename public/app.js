@@ -1120,6 +1120,7 @@
     optExpFilter: $('opt-exp-filter'),
     optSymForm: $('opt-sym-form'),
     optSymInput: $('opt-sym-input'),
+    optLiveBadge: $('opt-live-badge'),
     optLoadingBadge: $('opt-loading-badge'),
     btnOptRefresh: $('btn-opt-refresh'),
     btnOptExport: $('btn-opt-export'),
@@ -2968,6 +2969,8 @@
     if (els.tsMain) els.tsMain.classList.toggle('hidden', view !== 'ts');
     if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'vol-chart' || view === 'scanner' || view === 'strategies' || view === 'ts' || view === 'news' || view === 'fundamentals');
 
+    syncOptionsWatch();
+
     if (view === 'tape') {
       if (tapeDirty) {
         tapeDirty = false;
@@ -2991,6 +2994,7 @@
         updateOptSpotBar();
         renderOptTableBody();
       }
+      syncOptionsWatch();
     } else if (view === 'vol-chart') {
       if (els.vcRangeSelect) els.vcRangeSelect.value = prefs.vcRange || '2Y';
       renderVcStudiesModal();
@@ -3583,38 +3587,25 @@
     return `${cleanSym}${yymmdd}${sideChar}${String(strikeInt).padStart(8, '0')}`;
   }
 
-  function formatOptCell(colKey, sideData, { isItm = false, hotThreshold = 250, optionSymbol = '', contractLabel = '' } = {}) {
-    const itmCls = isItm ? ' opt-itm' : '';
-    if (!sideData) {
-      return `<td class="opt-muted${itmCls}"></td>`;
-    }
+  function formatOptCellText(colKey, sideData) {
+    if (!sideData) return '';
     const v = sideData[colKey];
     switch (colKey) {
       case 'oi':
-        return `<td class="${itmCls.trim()}">${v > 0 ? Number(v).toLocaleString() : ''}</td>`;
-      case 'oiChg': {
-        if (v === null || v === undefined || v === 0) return `<td class="opt-muted${itmCls}"></td>`;
-        const cCls = v > 0 ? ' opt-pos' : ' opt-neg';
-        return `<td class="${(itmCls + cCls).trim()}">${v > 0 ? '+' : ''}${Number(v).toLocaleString()}</td>`;
-      }
-      case 'volume': {
-        if (!v || v <= 0) return `<td class="${itmCls.trim()}"></td>`;
-        const osi = sideData.optionSymbol || optionSymbol || '';
-        const volCls = v >= hotThreshold ? ' opt-vol-hot' : ' opt-vol-active';
-        const selCls = (osi && osi === optTradesContract) ? ' opt-vol-selected' : '';
-        const clickCls = osi ? ' opt-vol-clickable' : '';
-        const attrs = osi ? ` data-opt-vol-sym="${escHtml(osi)}" data-opt-vol-label="${escHtml(contractLabel)}" title="Click to view individual trades for ${escHtml(contractLabel || osi)}"` : '';
-        return `<td class="${(itmCls + volCls + clickCls + selCls).trim()}"${attrs}>${Number(v).toLocaleString()}</td>`;
-      }
       case 'askVol':
       case 'bidVol':
       case 'sweepVol':
       case 'multiVol':
-        return `<td class="${itmCls.trim()}">${v > 0 ? Number(v).toLocaleString() : ''}</td>`;
+        return v > 0 ? Number(v).toLocaleString() : '';
+      case 'oiChg':
+        if (v === null || v === undefined || v === 0) return '';
+        return `${v > 0 ? '+' : ''}${Number(v).toLocaleString()}`;
+      case 'volume':
+        return v > 0 ? Number(v).toLocaleString() : '';
       case 'volOi':
-        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && v > 0 ? `${Number(v).toFixed(2)}x` : ''}</td>`;
+        return (v !== null && v !== undefined && v > 0) ? `${Number(v).toFixed(2)}x` : '';
       case 'premium':
-        return `<td class="${itmCls.trim()}">${v > 0 ? fmtPremium(v) : ''}</td>`;
+        return v > 0 ? fmtPremium(v) : '';
       case 'bid':
       case 'mid':
       case 'ask':
@@ -3623,21 +3614,48 @@
       case 'lowPrice':
       case 'avgPrice':
       case 'spread':
-        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) && (colKey === 'mid' || Number(v) > 0) ? Number(v).toFixed(2) : ''}</td>`;
+        return (v !== null && v !== undefined && Number.isFinite(Number(v)) && (colKey === 'mid' || Number(v) > 0))
+          ? Number(v).toFixed(2)
+          : '';
       case 'iv':
-        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v).toFixed(2) : ''}</td>`;
+        return (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Number(v).toFixed(2) : '';
       case 'delta':
-        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) ? Math.abs(Number(v)).toFixed(2) : ''}</td>`;
+        return (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Math.abs(Number(v)).toFixed(2) : '';
       case 'gamma':
       case 'theta':
       case 'vega':
       case 'rho':
       case 'charm':
       case 'vanna':
-        return `<td class="${itmCls.trim()}">${v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v).toFixed(3) : ''}</td>`;
+        return (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Number(v).toFixed(3) : '';
       default:
-        return `<td class="${itmCls.trim()}"></td>`;
+        return '';
     }
+  }
+
+  function formatOptCell(colKey, sideData, { isItm = false, hotThreshold = 250, optionSymbol = '', contractLabel = '', side = '' } = {}) {
+    const itmCls = isItm ? ' opt-itm' : '';
+    const dataAttrs = side ? ` data-opt-side="${side}" data-opt-col="${escHtml(colKey)}"` : '';
+    if (!sideData) {
+      return `<td class="opt-muted${itmCls}"${dataAttrs}></td>`;
+    }
+    const v = sideData[colKey];
+    const txt = formatOptCellText(colKey, sideData);
+    if (colKey === 'oiChg') {
+      if (v === null || v === undefined || v === 0) return `<td class="opt-muted${itmCls}"${dataAttrs}></td>`;
+      const cCls = v > 0 ? ' opt-pos' : ' opt-neg';
+      return `<td class="${(itmCls + cCls).trim()}"${dataAttrs}>${txt}</td>`;
+    }
+    if (colKey === 'volume') {
+      if (!v || v <= 0) return `<td class="${itmCls.trim()}"${dataAttrs}></td>`;
+      const osi = sideData.optionSymbol || optionSymbol || '';
+      const volCls = v >= hotThreshold ? ' opt-vol-hot' : ' opt-vol-active';
+      const selCls = (osi && osi === optTradesContract) ? ' opt-vol-selected' : '';
+      const clickCls = osi ? ' opt-vol-clickable' : '';
+      const attrs = osi ? ` data-opt-vol-sym="${escHtml(osi)}" data-opt-vol-label="${escHtml(contractLabel)}" title="Click to view individual trades for ${escHtml(contractLabel || osi)}"` : '';
+      return `<td class="${(itmCls + volCls + clickCls + selCls).trim()}"${dataAttrs}${attrs}>${txt}</td>`;
+    }
+    return `<td class="${itmCls.trim()}"${dataAttrs}>${txt}</td>`;
   }
 
   function filterStrikesAroundSpot(strikes, spot) {
@@ -3697,7 +3715,7 @@
         ? ` (<span style="color:${Math.abs(expChgNum) < 0.005 ? 'var(--text-dim)' : (expChgNum > 0 ? 'var(--green-tape)' : 'var(--red-tape)')};">${expChgNum > 0 ? '+' : ''}${expChgNum.toFixed(2)}</span>)`
         : '';
       const ivChip = expObj.atmIv !== null && expObj.atmIv !== undefined
-        ? `<span><span class="opt-exp-stat-lbl">IV:</span><span class="opt-exp-stat-val iv">${Number(expObj.atmIv).toFixed(2)}%${expChgHtml}</span></span>`
+        ? `<span><span class="opt-exp-stat-lbl">IV:</span><span class="opt-exp-stat-val iv" data-opt-exp-iv="${escHtml(exp)}">${Number(expObj.atmIv).toFixed(2)}%${expChgHtml}</span></span>`
         : '';
 
       rowsHtml.push(`
@@ -3773,21 +3791,192 @@
           isItm: callItm,
           hotThreshold,
           optionSymbol: callOsi,
-          contractLabel: `${strikeTxt} C`
+          contractLabel: `${strikeTxt} C`,
+          side: 'call'
         })).join('');
         const pCells = putCols.map(c => formatOptCell(c.key, s.put, {
           isItm: putItm,
           hotThreshold,
           optionSymbol: putOsi,
-          contractLabel: `${strikeTxt} P`
+          contractLabel: `${strikeTxt} P`,
+          side: 'put'
         })).join('');
-        rowsHtml.push(`<tr class="${rowCls}">${cCells}<td class="opt-strike-cell">${escHtml(strikeTxt)}</td>${pCells}</tr>`);
+        rowsHtml.push(`<tr class="${rowCls}" data-opt-exp="${escHtml(exp)}" data-opt-strike="${Number(s.strike)}">${cCells}<td class="opt-strike-cell">${escHtml(strikeTxt)}</td>${pCells}</tr>`);
       }
     }
 
     els.optTbody.innerHTML = rowsHtml.join('');
     renderOptTermRibbon();
     updateOptSpotBar();
+  }
+
+  let liveWs = null;
+  let lastOptWatchSig = '';
+
+  function updateOptLiveBadge(isLive) {
+    if (!els.optLiveBadge) return;
+    if (!optChainSymbol || activeView !== 'options') {
+      els.optLiveBadge.classList.add('hidden');
+      return;
+    }
+    els.optLiveBadge.classList.remove('hidden');
+    els.optLiveBadge.classList.toggle('paused', !isLive);
+    els.optLiveBadge.textContent = isLive ? '● LIVE WS' : '○ WS OFF';
+  }
+
+  function syncOptionsWatch(force = false) {
+    const shouldStream = activeView === 'options' && Boolean(optChainSymbol) && !document.hidden;
+    const sym = shouldStream ? optChainSymbol : null;
+    const expiries = shouldStream ? Array.from(optExpandedExpiries).sort() : [];
+    const sig = JSON.stringify({ sym, expiries });
+    if (!force && sig === lastOptWatchSig) return;
+    if (!liveWs || liveWs.readyState !== WebSocket.OPEN) {
+      updateOptLiveBadge(false);
+      return;
+    }
+    lastOptWatchSig = sig;
+    try {
+      liveWs.send(JSON.stringify({ type: 'options-watch', symbol: sym, expiries }));
+    } catch {}
+    if (!shouldStream) updateOptLiveBadge(false);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    syncOptionsWatch();
+  });
+
+  function flashOptCell(td, deltaVal) {
+    if (!td || !Number.isFinite(deltaVal) || deltaVal === 0) return;
+    const cls = deltaVal > 0 ? 'opt-cell-flash-up' : 'opt-cell-flash-down';
+    td.classList.remove('opt-cell-flash-up', 'opt-cell-flash-down');
+    void td.offsetWidth; // restart animation
+    td.classList.add(cls);
+  }
+
+  function applyOptionsChainBatch(msg) {
+    if (!msg || !optChainSymbol || msg.symbol !== optChainSymbol) return;
+    const contracts = Array.isArray(msg.contracts) ? msg.contracts : [];
+    const terms = Array.isArray(msg.terms) ? msg.terms : [];
+
+    // 1. Patch per-contract quotes, greeks, and volume in memory + in-place DOM
+    if (contracts.length > 0 && els.optTbody) {
+      const flashCols = new Set(['bid', 'ask', 'mid', 'last', 'iv']);
+      for (const patch of contracts) {
+        const exp = patch.expiry;
+        const chain = optLoadedChains.get(exp);
+        if (!chain || !Array.isArray(chain.strikes)) continue;
+        const strikeNum = Number(patch.strike);
+        const rowObj = chain.strikes.find(s => Math.abs(Number(s.strike) - strikeNum) < 1e-6);
+        if (!rowObj) continue;
+        const sideKey = patch.type === 'CALL' ? 'call' : (patch.type === 'PUT' ? 'put' : null);
+        if (!sideKey) continue;
+        if (!rowObj[sideKey]) rowObj[sideKey] = { optionSymbol: patch.optionSymbol || null };
+        const side = rowObj[sideKey];
+        const changedKeys = [];
+        const prevVals = {};
+
+        const applyField = (k, val) => {
+          if (val === undefined || val === null) return;
+          if (side[k] !== val) {
+            prevVals[k] = side[k];
+            side[k] = val;
+            changedKeys.push(k);
+          }
+        };
+
+        applyField('bid', patch.bid);
+        applyField('ask', patch.ask);
+        applyField('last', patch.last);
+        applyField('iv', patch.iv);
+        applyField('delta', patch.delta);
+        applyField('gamma', patch.gamma);
+        applyField('theta', patch.theta);
+        applyField('vega', patch.vega);
+        applyField('rho', patch.rho);
+        applyField('charm', patch.charm);
+        applyField('vanna', patch.vanna);
+        applyField('oi', patch.oi);
+        applyField('oiChg', patch.oiChg);
+        applyField('askVol', patch.askVol);
+        applyField('bidVol', patch.bidVol);
+        applyField('sweepVol', patch.sweepVol);
+        applyField('multiVol', patch.multiVol);
+        applyField('premium', patch.premium);
+        applyField('avgPrice', patch.avgPrice);
+        applyField('highPrice', patch.highPrice);
+        applyField('lowPrice', patch.lowPrice);
+
+        if (patch.volume !== undefined && patch.volume !== null) {
+          applyField('volume', patch.volume);
+        } else if (patch.tradeSize > 0) {
+          applyField('volume', (Number(side.volume) || 0) + Number(patch.tradeSize));
+        }
+
+        // Recompute derived mid, spread, and volOi when underlying inputs changed
+        if (patch.bid !== undefined || patch.ask !== undefined || patch.last !== undefined) {
+          const b = Number(side.bid);
+          const a = Number(side.ask);
+          const l = Number(side.last);
+          let nextMid = side.mid;
+          if (Number.isFinite(b) && Number.isFinite(a) && (b > 0 || a > 0)) {
+            nextMid = Number(((b + a) / 2).toFixed(2));
+          } else if (Number.isFinite(l) && l > 0) {
+            nextMid = Number(l.toFixed(2));
+          }
+          applyField('mid', nextMid);
+          if (Number.isFinite(b) && Number.isFinite(a)) {
+            applyField('spread', Number(Math.max(0, a - b).toFixed(2)));
+          }
+        }
+        if ((patch.volume !== undefined || patch.tradeSize > 0 || patch.oi !== undefined) && Number(side.oi) > 0) {
+          applyField('volOi', Number(((Number(side.volume) || 0) / Number(side.oi)).toFixed(2)));
+        }
+
+        if (changedKeys.length === 0 || !optExpandedExpiries.has(exp)) continue;
+
+        const tr = els.optTbody.querySelector(`tr.opt-strike-row[data-opt-exp="${CSS.escape(exp)}"][data-opt-strike="${strikeNum}"]`);
+        if (!tr) continue;
+        for (const colKey of changedKeys) {
+          const td = tr.querySelector(`td[data-opt-side="${sideKey}"][data-opt-col="${CSS.escape(colKey)}"]`);
+          if (!td) continue;
+          const nextText = formatOptCellText(colKey, side);
+          if (td.textContent !== nextText) {
+            td.textContent = nextText;
+            if (flashCols.has(colKey) && Number.isFinite(Number(prevVals[colKey])) && Number.isFinite(Number(side[colKey]))) {
+              flashOptCell(td, Number(side[colKey]) - Number(prevVals[colKey]));
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Patch per-expiry ATM IV / term structure in place
+    if (terms.length > 0 && optExpiries.length > 0) {
+      let termChanged = false;
+      for (const t of terms) {
+        const expObj = optExpiries.find(e => e.expiry === t.expiry);
+        if (!expObj) continue;
+        if (Number.isFinite(t.atmIv) && expObj.atmIv !== t.atmIv) {
+          const prevIv = expObj.atmIv;
+          expObj.atmIv = t.atmIv;
+          if (Number.isFinite(Number(expObj.prevAtmIv))) {
+            expObj.atmIvChg = Number((t.atmIv - Number(expObj.prevAtmIv)).toFixed(2));
+          }
+          termChanged = true;
+          const ivEl = els.optTbody?.querySelector(`[data-opt-exp-iv="${CSS.escape(t.expiry)}"]`);
+          if (ivEl) {
+            const hasChg = expObj.atmIvChg !== null && expObj.atmIvChg !== undefined && Number.isFinite(Number(expObj.atmIvChg));
+            const chgNum = hasChg ? Number(expObj.atmIvChg) : null;
+            const chgHtml = hasChg
+              ? ` (<span style="color:${Math.abs(chgNum) < 0.005 ? 'var(--text-dim)' : (chgNum > 0 ? 'var(--green-tape)' : 'var(--red-tape)')};">${chgNum > 0 ? '+' : ''}${chgNum.toFixed(2)}</span>)`
+              : '';
+            ivEl.innerHTML = `${Number(t.atmIv).toFixed(2)}%${chgHtml}`;
+            if (Number.isFinite(prevIv)) flashOptCell(ivEl, t.atmIv - prevIv);
+          }
+        }
+      }
+      if (termChanged) renderOptTermRibbon();
+    }
   }
 
   async function loadExpiryChain(expiry, { forceRefresh = false } = {}) {
@@ -3817,6 +4006,7 @@
       optLoadingExpiries.delete(expiry);
       if (targetSym === optChainSymbol) {
         renderOptTableBody();
+        syncOptionsWatch();
       }
     }
   }
@@ -3826,9 +4016,11 @@
     if (optExpandedExpiries.has(expiry)) {
       optExpandedExpiries.delete(expiry);
       renderOptTableBody();
+      syncOptionsWatch();
       return;
     }
     optExpandedExpiries.add(expiry);
+    syncOptionsWatch();
     await loadExpiryChain(expiry);
     if (scrollIntoView) {
       const row = els.optTbody?.querySelector(`tr.opt-exp-row[data-opt-exp="${CSS.escape(expiry)}"]`);
@@ -3851,6 +4043,7 @@
     if (els.optLoadingBadge) els.optLoadingBadge.classList.remove('hidden');
     renderOptTableHeader();
     updateOptSpotBar();
+    syncOptionsWatch();
 
     // Ensure Quote Box is synced with the symbol too
     if (quoteBoxSymbol !== sym) {
@@ -3875,15 +4068,18 @@
         const firstExp = optExpiries[0].expiry;
         optExpandedExpiries.add(firstExp);
         renderOptTableBody();
+        syncOptionsWatch();
         await loadExpiryChain(firstExp, { forceRefresh });
       } else if (forceRefresh && optExpandedExpiries.size > 0) {
         renderOptTableBody();
+        syncOptionsWatch();
         for (const exp of Array.from(optExpandedExpiries)) {
           if (seq !== optReqSeq) return;
           await loadExpiryChain(exp, { forceRefresh: true });
         }
       } else {
         renderOptTableBody();
+        syncOptionsWatch();
       }
     } catch (err) {
       if (seq !== optReqSeq) return;
@@ -4526,10 +4722,12 @@
   function connectStream() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const sock = new WebSocket(`${proto}//${location.host}/stream`);
+    liveWs = sock;
 
     sock.onopen = () => {
       wsConnected = true;
       lastLiveMsgTs = Date.now();
+      syncOptionsWatch(true);
     };
 
     sock.onmessage = (ev) => {
@@ -4568,6 +4766,11 @@
           updateNewsLivePill();
           ensureInitialQuoteBox();
           updateDockBellState();
+          syncOptionsWatch(true);
+        } else if (msg.type === 'options-watch-ack') {
+          updateOptLiveBadge(Boolean(msg.live && activeView === 'options' && optChainSymbol && msg.symbol === optChainSymbol));
+        } else if (msg.type === 'options-chain-batch') {
+          applyOptionsChainBatch(msg);
         } else if (msg.type === 'alert') {
           ingestAlert(msg.alert, msg.matchedTradeIds);
         } else if (msg.type === 'move-alert') {
@@ -4635,7 +4838,10 @@
     };
 
     sock.onclose = () => {
+      if (liveWs === sock) liveWs = null;
       wsConnected = false;
+      lastOptWatchSig = '';
+      updateOptLiveBadge(false);
       pollDelta();
       setTimeout(connectStream, 2000);
     };

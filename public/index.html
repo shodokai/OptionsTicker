@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=34" />
+  <link rel="stylesheet" href="/styles.css?v=35" />
 </head>
 <body>
   <div class="app-shell">
@@ -407,6 +407,7 @@
           </div>
 
           <div class="opt-toolbar-right">
+            <span id="opt-live-badge" class="opt-live-badge hidden" title="Real-time WebSocket stream for open expirations (turns off automatically when you leave the Options tab)">● LIVE WS</span>
             <span id="opt-loading-badge" class="rh-badge-status hidden">Loading...</span>
             <button id="btn-opt-refresh" type="button" class="btn-export" title="Refresh expirations &amp; open chains">↻ REFRESH</button>
             <button id="btn-opt-export" type="button" class="btn-export" title="Export expanded option chains to CSV">EXPORT</button>
@@ -1573,6 +1574,6 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/app.js?v=65"></script>
+  <script src="/app.js?v=66"></script>
 </body>
 </html>

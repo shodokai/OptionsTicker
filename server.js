@@ -1572,10 +1572,19 @@ uwClient.on('news', (item) => {
 });
 
 uwClient.on('price', ({ symbol, price, prevClose, vol }) => {
+  const watchedUsers = new Set();
+  if (wss && wss.clients.size > 0) {
+    for (const c of wss.clients) {
+      if (c.readyState === 1 && c.optionsWatch?.symbol === symbol && c.userId) {
+        watchedUsers.add(c.userId);
+      }
+    }
+  }
   for (const st of userStates.values()) {
     const inWatchlist = isWatchlistSymbol(st, symbol);
     const isQuoteBox = st.quoteBoxSymbol === symbol;
-    if (!inWatchlist && !isQuoteBox) continue;
+    const isOptWatch = watchedUsers.has(st.userId);
+    if (!inWatchlist && !isQuoteBox && !isOptWatch) continue;
     st.livePrices[symbol] = price;
     st.pendingPrices[symbol] = price;
     if (Number.isFinite(prevClose) && prevClose > 0) {
@@ -1588,6 +1597,39 @@ uwClient.on('price', ({ symbol, price, prevClose, vol }) => {
   }
   if (globalFeed.mode === 'sim') {
     simulator.livePrices[symbol] = price;
+  }
+});
+
+uwClient.on('options-quote', (patch) => {
+  if (!wss || wss.clients.size === 0 || !patch?.symbol || !patch?.expiry) return;
+  const key = `${patch.expiry}:${patch.strike}:${patch.type}`;
+  for (const client of wss.clients) {
+    if (client.readyState !== 1 || !client.optionsWatch) continue;
+    if (client.optionsWatch.symbol !== patch.symbol) continue;
+    const expSet = client.optionsWatch.expiries;
+    if (expSet && expSet.size > 0 && !expSet.has(patch.expiry)) continue;
+    if (!client.pendingOptContracts) client.pendingOptContracts = new Map();
+    const prev = client.pendingOptContracts.get(key);
+    if (prev) {
+      const prevTradeSize = Number(prev.tradeSize) || 0;
+      const addTradeSize = Number(patch.tradeSize) || 0;
+      Object.assign(prev, patch);
+      if (prevTradeSize > 0 || addTradeSize > 0) {
+        prev.tradeSize = prevTradeSize + addTradeSize;
+      }
+    } else {
+      client.pendingOptContracts.set(key, { ...patch });
+    }
+  }
+});
+
+uwClient.on('options-term', (term) => {
+  if (!wss || wss.clients.size === 0 || !term?.symbol || !term?.expiry) return;
+  for (const client of wss.clients) {
+    if (client.readyState !== 1 || !client.optionsWatch) continue;
+    if (client.optionsWatch.symbol !== term.symbol) continue;
+    if (!client.pendingOptTerms) client.pendingOptTerms = new Map();
+    client.pendingOptTerms.set(term.expiry, term);
   }
 });
 
@@ -2851,7 +2893,47 @@ function flushBatches() {
   }
 }
 
+function syncOptionsWatchSubscriptions() {
+  const watched = new Set();
+  if (wss && wss.clients.size > 0) {
+    for (const client of wss.clients) {
+      if (client.readyState === 1 && client.optionsWatch?.symbol) {
+        watched.add(client.optionsWatch.symbol);
+      }
+    }
+  }
+  uwClient.setOptionsWatchSymbols([...watched]);
+}
+
+function flushOptionsChainBatches() {
+  if (!wss || wss.clients.size === 0) return;
+  for (const client of wss.clients) {
+    if (client.readyState !== 1 || !client.optionsWatch?.symbol) continue;
+    const hasContracts = client.pendingOptContracts && client.pendingOptContracts.size > 0;
+    const hasTerms = client.pendingOptTerms && client.pendingOptTerms.size > 0;
+    if (!hasContracts && !hasTerms) continue;
+    if (client.bufferedAmount > 256 * 1024) {
+      client.pendingOptContracts?.clear();
+      client.pendingOptTerms?.clear();
+      continue;
+    }
+    const contracts = hasContracts ? Array.from(client.pendingOptContracts.values()) : [];
+    const terms = hasTerms ? Array.from(client.pendingOptTerms.values()) : [];
+    client.pendingOptContracts?.clear();
+    client.pendingOptTerms?.clear();
+    try {
+      client.send(JSON.stringify({
+        type: 'options-chain-batch',
+        symbol: client.optionsWatch.symbol,
+        contracts,
+        terms
+      }));
+    } catch {}
+  }
+}
+
 setInterval(flushBatches, 100);
+setInterval(flushOptionsChainBatches, 250);
 
 setInterval(() => {
   if (wss.clients.size > 0) {
@@ -2861,6 +2943,52 @@ setInterval(() => {
 
 wss.on('connection', async (ws, req, user) => {
   ws.userId = String(user?.id || 'default');
+  ws.optionsWatch = null;
+  ws.pendingOptContracts = new Map();
+  ws.pendingOptTerms = new Map();
+
+  ws.on('message', (raw) => {
+    try {
+      const msg = JSON.parse(raw.toString());
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'options-watch') {
+        const sym = msg.symbol ? sanitizeSymbol(msg.symbol) : '';
+        const expiries = Array.isArray(msg.expiries)
+          ? new Set(msg.expiries.map(e => String(e || '').trim()).filter(Boolean))
+          : new Set();
+        const prevSym = ws.optionsWatch?.symbol || '';
+        if (sym) {
+          ws.optionsWatch = { symbol: sym, expiries };
+        } else {
+          ws.optionsWatch = null;
+        }
+        if (prevSym !== sym) {
+          ws.pendingOptContracts.clear();
+          ws.pendingOptTerms.clear();
+        }
+        syncOptionsWatchSubscriptions();
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({
+            type: 'options-watch-ack',
+            symbol: sym || null,
+            live: Boolean(sym && globalFeed.mode === 'ws' && !globalFeed.feedPaused && uwClient.getStatus().hasApiKey)
+          }));
+        }
+      }
+    } catch {
+      // Ignore malformed client WS messages
+    }
+  });
+
+  ws.on('close', () => {
+    if (ws.optionsWatch) {
+      ws.optionsWatch = null;
+      ws.pendingOptContracts?.clear();
+      ws.pendingOptTerms?.clear();
+      syncOptionsWatchSubscriptions();
+    }
+  });
+
   try {
     const st = await getOrCreateUserState(ws.userId);
     if (ws.readyState !== 1) return;

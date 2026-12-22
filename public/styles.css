@@ -5197,6 +5197,39 @@ body.opt-resizing * {
   color: #c4b5fd;
   border: 1px solid rgba(139, 92, 246, 0.4);
 }
+.opt-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  white-space: nowrap;
+}
+.opt-live-badge.paused {
+  background: rgba(148, 163, 184, 0.12);
+  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.25);
+}
+@keyframes optCellFlashUp {
+  0% { background-color: rgba(34, 197, 94, 0.32); }
+  100% { background-color: transparent; }
+}
+@keyframes optCellFlashDown {
+  0% { background-color: rgba(239, 68, 68, 0.32); }
+  100% { background-color: transparent; }
+}
+.opt-cell-flash-up {
+  animation: optCellFlashUp 0.55s ease-out;
+}
+.opt-cell-flash-down {
+  animation: optCellFlashDown 0.55s ease-out;
+}
 
 /* --- Program-Wide Table Column Chooser, Drag-Reorder & Resize --- */
 .tape-table thead th,
