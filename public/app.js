@@ -10947,7 +10947,6 @@
       const rankPillHtml = `<button type="button" class="strat-rank-pill ${rankTierCls} mono" data-toggle-rank="${escHtml(rowKey)}" title="${escHtml(rankTip)}">${rank.rankScore}<span class="strat-rank-caret">${isExpanded ? '▴' : '▾'}</span></button>`;
       const detailRowHtml = isExpanded ? renderStratDetailDrawerHtml(rowStratId, r, rank, cols.length) : '';
       const rowClasses = ['strat-row-clickable'];
-      if (isExtreme || isActiveTodayDc || isPf5FreeGamma || isPf10Park || isEliteTs || isEliteErCal) rowClasses.push('strat-row-extreme');
       const rowPf = Number(rank?.metrics?.pf ?? r.pfNum);
       const rowWinPct = Number(rank?.metrics?.winRatePct);
       const ddMatch = String(rank?.metrics?.maxDdLabel || '').match(/([\d.]+)\s*%/);
