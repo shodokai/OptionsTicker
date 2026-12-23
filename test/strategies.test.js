@@ -18,6 +18,7 @@ import {
   classifyPreErTier,
   isPreErElitePf5,
   scorePreErStraddle,
+  computeParkinsonStats,
   computeTrimmedParkinson20,
   isIntradayVolQualifying,
   isIntradayVolElitePf10,
@@ -507,8 +508,18 @@ test('Intraday Vol / IV30 Dislocation: trimmed Parkinson 20d, prefilter, PF>=8 g
   assert.equal(isIntradayVolElitePf10({ parkIvRatio: 0.87, termRatio: 0.87, ivPct1y: 0.15, above50: false }), true); // pullback below 50-DMA
   assert.equal(isIntradayVolElitePf10({ parkIvRatio: 0.87, termRatio: 0.87, ivPct1y: 0.15, above50: true }), false);
 
-  // Max score = 12
+  // Max core score = 12; +1 VOL ACCEL bonus = 13
   assert.equal(scoreIntradayVol({ parkIvRatio: 0.98, termRatio: 0.82, ivPct1y: 0.10, above50: false, iv30: 0.40, spreadPct: 2.8 }), 12);
+  assert.equal(scoreIntradayVol({ parkIvRatio: 0.98, termRatio: 0.82, ivPct1y: 0.10, above50: false, iv30: 0.40, spreadPct: 2.8, volAccel: true }), 13);
+
+  // computeParkinsonStats detects accelerating last-10d range vs 20d baseline
+  const accelBars = [];
+  for (let i = 0; i < 20; i++) {
+    const d = new Date(Date.parse('2026-11-20') + i * 86400000).toISOString().slice(0, 10);
+    accelBars.push({ date: d, high: i < 10 ? 102 : 105, low: 100, volume: 1000000 });
+  }
+  const pStats = computeParkinsonStats(accelBars);
+  assert.ok(pStats && pStats.park10Ratio > 1.0 && pStats.volAccel === true);
 });
 
 test('StrategyEngine.getLiveAtmStraddle50 prefers ~30-DTE (21–45 DTE) pre-ER ATM straddle over 50+ DTE', async () => {

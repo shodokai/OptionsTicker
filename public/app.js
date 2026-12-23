@@ -10523,30 +10523,53 @@
       if (Number.isFinite(num(row.backVsBase)) && num(row.backVsBase) <= 0.88) qualityAdj += 2;
       if (Number.isFinite(num(row.minOi)) && num(row.minOi) >= 1000) qualityAdj += 1;
     } else if (strategyId === 'pre-er-straddle') {
-      const elite = Boolean(row.elitePf5);
-      pf = elite ? 6.0 : 4.5; pfLabel = elite ? '6.0 PF (5+)' : '4.5 PF (4+)';
-      winRatePct = elite ? 68.0 : 62.0; medRoiLabel = elite ? '+21.2% Med' : '+14.2% Med';
-      sampleN = elite ? 85 : 190; maxDdLabel = elite ? '−4.1% DD' : '−5.4% DD';
+      const carry = num(row.carryRatio);
+      const isPullback = row.above50 === false;
+      const baseVolDec = Number.isFinite(num(row.liveBaseVolPct)) ? num(row.liveBaseVolPct) / 100 : null;
+      const isCalm = Number.isFinite(baseVolDec) && baseVolDec <= 0.45;
+      if (Number.isFinite(num(row.pfNum))) {
+        pf = num(row.pfNum); pfLabel = row.pfLabel || `PF ${pf.toFixed(1)}`;
+        winRatePct = Number.isFinite(num(row.winRatePct)) ? num(row.winRatePct) : 71.5;
+        medRoiLabel = row.medRoiLabel || '+10.4% Med'; sampleN = Number.isFinite(num(row.sampleN)) ? num(row.sampleN) : 144;
+        maxDdLabel = row.maxDdLabel || '−1.6% DD';
+      } else if (Number.isFinite(carry) && carry <= 1.00 && isPullback) {
+        pf = 31.2; pfLabel = 'PF 31.2 (Pullback)'; winRatePct = 87.8; medRoiLabel = '+29.4% Med'; sampleN = 41; maxDdLabel = '−0.6% DD';
+      } else if (Number.isFinite(carry) && carry <= 1.00 && isCalm) {
+        pf = 18.0; pfLabel = 'PF 18.0 (Calm)'; winRatePct = 77.9; medRoiLabel = '+26.4% Med'; sampleN = 68; maxDdLabel = '−0.6% DD';
+      } else if (Boolean(row.elitePf5)) {
+        pf = 13.9; pfLabel = 'PF 13.9 (Elite)'; winRatePct = 73.4; medRoiLabel = '+22.1% Med'; sampleN = 109; maxDdLabel = '−0.8% DD';
+      } else {
+        pf = 10.9; pfLabel = 'PF 10.9 (Core v2)'; winRatePct = 71.5; medRoiLabel = '+10.4% Med'; sampleN = 144; maxDdLabel = '−1.6% DD';
+      }
       const dEr = num(row.daysToEr);
       const isE20 = Number.isFinite(dEr) && dEr <= 25;
-      holdPts = isE20 ? 14 : 7; holdDaysLabel = Number.isFinite(dEr) ? `${Math.max(1, Math.round(dEr - 1))}d` : '20–35d';
-      exitRule = 'Exit T−1 day before ER';
-      triggerPts = isE20 ? 7 : 4; timingLabel = isE20 ? 'E20 Pre-ER Window' : 'E40 Pre-ER Carry';
+      holdPts = isE20 ? 14 : 9; holdDaysLabel = Number.isFinite(dEr) ? `≤${Math.max(1, Math.round(dEr - 1))}d (+25% TP)` : '≤25d (+25% TP)';
+      exitRule = 'EOD Δ-Hedge · +25% TP or T−1 ER';
+      triggerPts = isPullback ? 9 : (isE20 ? 8 : 6); timingLabel = isPullback ? 'Pullback Pre-ER Window' : (isE20 ? 'E20 Pre-ER Window' : 'E40 Pre-ER Carry');
       downsideBase = 9; downsideLabel = 'Daily EOD Δ-Hedge'; sizingLabel = 'Full size'; spreadType = 'straddle';
-      if (Number.isFinite(num(row.carryRatio)) && num(row.carryRatio) <= 0.95) qualityAdj += 2;
+      if (Number.isFinite(carry) && carry <= 0.95) qualityAdj += 2;
       if (Number.isFinite(num(row.baseRatio)) && num(row.baseRatio) <= 0.85) qualityAdj += 2;
     } else if (strategyId === 'intraday-vol-iv30') {
+      const isBelow50 = row.above50 === false;
       const elite = Boolean(row.elitePf10);
-      pf = elite ? 6.5 : 4.5; pfLabel = elite ? '6.5 PF (6+)' : '4.5 PF';
-      winRatePct = elite ? 64.0 : 59.0; medRoiLabel = elite ? '+24.8% Med' : '+16.5% Med';
-      sampleN = elite ? 95 : 180; maxDdLabel = elite ? '−5.2% DD' : '−6.8% DD';
-      holdPts = 12; holdDaysLabel = '~20d'; exitRule = 'Exit ~20d / 5–7 DTE pre-exp';
+      if (isBelow50) {
+        pf = 60.8; pfLabel = 'PF 60.8 (Pullback)'; winRatePct = 87.5; medRoiLabel = '+30.9% Med'; sampleN = 16; maxDdLabel = '−0.2% DD';
+      } else if (elite) {
+        pf = 11.8; pfLabel = 'PF 11.8 (Elite)'; winRatePct = 79.4; medRoiLabel = '+23.5% Med'; sampleN = 34; maxDdLabel = '−0.6% DD';
+      } else {
+        pf = 10.8; pfLabel = 'PF 10.8 (Core)'; winRatePct = 80.0; medRoiLabel = '+22.8% Med'; sampleN = 50; maxDdLabel = '−1.0% DD';
+      }
+      holdPts = 14; holdDaysLabel = '≤15d (+25% TP)'; exitRule = 'Daily EOD Δ-Hedge · +25% TP or 15d';
       const ratio = num(row.parkIvRatio);
-      triggerPts = (Number.isFinite(ratio) && ratio >= 1.50) ? 8 : 6;
-      timingLabel = Number.isFinite(ratio) ? `Intraday ${ratio.toFixed(2)}× IV30` : 'Hot Intraday Vol';
-      downsideBase = 8; downsideLabel = 'Daily EOD Δ-Hedge'; sizingLabel = 'Full size'; spreadType = 'straddle';
-      if (Number.isFinite(ratio) && ratio >= 1.65) qualityAdj += 2;
-      if (Number.isFinite(num(row.termRatio)) && num(row.termRatio) <= 0.88) qualityAdj += 1;
+      const volAccel = Boolean(row.volAccel) || (Number.isFinite(num(row.park10Ratio)) && num(row.park10Ratio) >= 1.00);
+      triggerPts = isBelow50 ? 9 : (volAccel ? 9 : (elite ? 8 : 7));
+      timingLabel = volAccel
+        ? `⚡ Vol Accel (10d/20d ${Number.isFinite(num(row.park10Ratio)) ? num(row.park10Ratio).toFixed(2) + '×' : '≥1.0×'})`
+        : (Number.isFinite(ratio) ? `Intraday ${ratio.toFixed(2)}× IV30` : 'Hot Intraday Vol');
+      downsideBase = 9; downsideLabel = 'Daily EOD Δ-Hedge'; sizingLabel = 'Full size'; spreadType = 'straddle';
+      if (volAccel) qualityAdj += 2;
+      if (Number.isFinite(num(row.termRatio)) && num(row.termRatio) <= 0.82) qualityAdj += 2;
+      if (Number.isFinite(num(row.ivPct1y)) && num(row.ivPct1y) <= 15) qualityAdj += 1;
     } else if (strategyId === 'neg-rate-coiled') {
       pf = 2.4; pfLabel = '2.4 PF'; winRatePct = 50.0; medRoiLabel = '+52.9% Avg (Tail)';
       sampleN = 31; maxDdLabel = '−3.0% DD (½ sz)';
@@ -10615,8 +10638,9 @@
       if (r.liveErMovePct != null && r.histErMovePct != null) kvs.push(['2d ER Move', `${r.liveErMovePct}% vs ${r.histErMovePct}% hist`]);
       if (r.daysToEr != null) kvs.push(['Days to ER', `${r.daysToEr}d`]);
     } else if (rowStratId === 'intraday-vol-iv30') {
-      if (r.trimParkPct != null) kvs.push(['TrimHV20', `${Number(r.trimParkPct).toFixed(1)}%`]);
-      if (r.parkIvRatio != null) kvs.push(['HV/IV30', `${Number(r.parkIvRatio).toFixed(2)}×`]);
+      if (r.trimParkPct != null) kvs.push(['TrimPark20', `${Number(r.trimParkPct).toFixed(1)}%`]);
+      if (r.parkIvRatio != null) kvs.push(['Park20/IV30', `${Number(r.parkIvRatio).toFixed(2)}×`]);
+      if (r.park10Ratio != null) kvs.push(['Park10/20', `${Number(r.park10Ratio).toFixed(2)}×${r.volAccel ? ' ⚡ ACCEL' : ''}`]);
       if (r.straddlePct != null) kvs.push(['30d Strd %', `${Number(r.straddlePct).toFixed(1)}%`]);
     } else if (rowStratId === 'neg-rate-coiled') {
       if (r.rebateRate != null) kvs.push(['Rebate', `${Number(r.rebateRate).toFixed(1)}%`]);
@@ -10940,14 +10964,27 @@
           dcBadgeHtml = `<span class="strat-pf-pill" title="Deep Contango Baseline (IV30/IV90 0.80–0.88, ${escHtml(pfTxt)} backtested, 60.4% Win) · ${escHtml(dcTodayDetail)}">${escHtml(pfTxt)}</span>`;
         }
       }
+      const volAccelBadge = (isRowPark && Boolean(r.volAccel))
+        ? `<span class="strat-active-pill" title="Accelerating Intraday Vol: last 10d Parkinson (${r.park10Pct ?? '-'}%) ≥ 20d Trimmed Parkinson (${r.trimParkPct ?? '-'}%, ${r.park10Ratio ?? '1.00'}×) — lifts v2 Win % to 81.1%">⚡ VOL ACCEL</span>`
+        : '';
+      const parkBadgeHtml = isRowPark
+        ? `${r.above50 === false
+            ? '<span class="strat-extreme-pill" title="Pullback Below 50-DMA · Backtested 60.8 PF, 87.5% Win, −0.2% DD">PF 60+</span>'
+            : (isPf10Park
+              ? '<span class="strat-extreme-pill" title="Elite v2 Intraday Vol Dislocation · Backtested 11.8 PF, 79.4% Win, −0.6% DD">PF 11.8</span>'
+              : '<span class="strat-pf-pill" title="Core v2 Intraday Vol Dislocation · Backtested 10.8 PF, 80.0% Win, −1.0% DD">PF 10.8</span>')}${volAccelBadge}`
+        : '';
+      const preErBadgeHtml = isRowPreEr
+        ? `<span class="${isPf5FreeGamma ? 'strat-extreme-pill' : 'strat-pf-pill'}" title="${escHtml(r.profile || 'Pre-ER Free-Gamma v2')} · EOD Δ-Hedge +25% TP or T−1 ER">${escHtml(r.pfLabel || (isPf5FreeGamma ? 'PF 13.9+' : 'PF 10.9'))}</span>`
+        : '';
       const highlightBadge = isRowCal
         ? (stratShowAll ? tsTagHtml : '')
         : (isRowDeep
           ? dcBadgeHtml
-          : (isPf10Park
-            ? '<span class="strat-extreme-pill" title="PF 6+ Intraday Vol Dislocation (~30-DTE, true term-structure backtest)">PF 6+</span>'
-            : (isPf5FreeGamma
-              ? '<span class="strat-extreme-pill" title="PF 5+ Free-Gamma Tier (ex-pre-announce backtest)">PF 5+</span>'
+          : (isRowPark
+            ? parkBadgeHtml
+            : (isRowPreEr
+              ? preErBadgeHtml
               : (isExtreme
                 ? '<span class="strat-extreme-pill" title="Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80, ≥55d to ER)">EXTREME</span>'
                 : ''))));

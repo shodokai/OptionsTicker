@@ -1112,10 +1112,11 @@
               <section class="info-card">
                 <div class="info-pdf-head">
                   <div>
-                    <h3>All 6 Strategies &amp; 29 Live Brackets — Master PF Ranking &amp; Playbook <span class="info-badge">4-PAGE LANDSCAPE PDF</span></h3>
+                    <h3>All 6 Strategies &amp; 29 Live Brackets — Master PF Ranking &amp; Playbook <span class="info-badge">5-PAGE LANDSCAPE PDF</span></h3>
                     <p class="info-prose" style="margin-top:4px;">
-                      <strong>Page 1:</strong> All 29 live brackets (22 at ≥ 9.0 PF) ranked from <code>60.8 PF</code> down to <code>2.4 PF</code> (with Win %, Med ROI, Max DD, Hold, Sample <em>n</em>, Hedge/Exit rules &amp; Plain-English Column Guide). &nbsp;·&nbsp;
-                      <strong>Pages 2–4:</strong> Complete factor attribution, universe gates, and execution rules for Strategies #1–#6 (including <strong>v2 Pre-ER Straddle</strong>, <strong>v2 Intraday Vol</strong> &amp; <strong>v2 Cheap Time Spreads</strong>).
+                      <strong>Page 1:</strong> All 29 live brackets (22 at ≥ 9.0 PF) ranked from <code>60.8 PF</code> down to <code>2.4 PF</code>. &nbsp;·&nbsp;
+                      <strong>Pages 2–4:</strong> Complete factor attribution, universe gates, and execution rules for Strategies #1–#6. &nbsp;·&nbsp;
+                      <strong>Page 5:</strong> Complete Plain-English Legend, Acronyms &amp; Badge Glossary (<code>Park10/20</code>, <code>H1/H2</code>, <code>VOL ACCEL</code>, <code>Carry</code>, <code>Quiet/Calm</code>, etc.).
                     </p>
                   </div>
                   <div class="info-pdf-btns">
@@ -1336,27 +1337,42 @@
               </div>
 
               <section class="info-card">
-                <h3>3. Plain-English Metrics Glossary (What Every Column Means) <span class="info-badge">PLAYBOOK &amp; APP</span></h3>
-                <table class="info-table">
-                  <tbody>
-                    <tr>
-                      <td style="width:170px;"><strong>PF (Profit Factor)</strong></td>
-                      <td>Total gross winning dollars ÷ total gross losing dollars across all backtested trades. <code>1.0</code> = break-even, <code>5.0</code> = $5 made per $1 lost, <code>10+</code> = elite institutional edge.</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Max DD (Max Drawdown)</strong></td>
-                      <td>Worst <em>peak-to-trough portfolio equity drop</em> over the 3-year backtest at standard sizing (~2% risk per trade, ~1% on ½-size tiers) — <strong>not</strong> the maximum loss on a single option contract.</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Win % &amp; Med ROI</strong></td>
-                      <td><strong>Win %</strong> is the percentage of individual trades finishing profitable (net of hedging &amp; slippage). <strong>Med ROI</strong> is the median return on option premium / calendar debit for a typical trade (immune to single-outlier skew).</td>
-                    </tr>
-                    <tr>
-                      <td><strong>Slow-Flashing Gold</strong></td>
-                      <td>Automatically highlights any live strategy row whose backtested bracket has <strong>PF ≥ 9.0</strong>, <strong>Win % &gt; 70%</strong>, or <strong>Max DD &lt; 3.0%</strong> — your highest-conviction tiers at a glance.</td>
-                    </tr>
-                  </tbody>
-                </table>
+                <h3>3. Complete Plain-English Legend — Metrics, Acronyms &amp; Badges <span class="info-badge">PLAYBOOK &amp; LIVE APP</span></h3>
+                <div class="info-two-col">
+                  <table class="info-table">
+                    <thead><tr><th style="width:155px;">Metric / Acronym</th><th>Plain-English Meaning</th></tr></thead>
+                    <tbody>
+                      <tr><td><strong>PF (Profit Factor)</strong></td><td>Total gross winning dollars ÷ total gross losing dollars. <code>1.0</code> = break-even, <code>5.0</code> = $5 made per $1 lost, <code>10+</code> = elite edge.</td></tr>
+                      <tr><td><strong>Win % / Med ROI</strong></td><td><strong>Win %</strong> = % of trades finishing profitable (net of hedging &amp; slippage). <strong>Med ROI</strong> = typical middle-of-the-pack return on premium/debit.</td></tr>
+                      <tr><td><strong>Max DD</strong></td><td>Worst <em>peak-to-trough portfolio equity drop</em> over the 3Y backtest (~2% risk/trade, ~1% on ½-size) — <strong>not</strong> single-option max loss.</td></tr>
+                      <tr><td><strong>H1 / H2 PF</strong></td><td><strong>First-Half vs Second-Half Profit Factor</strong> (splitting the 3-year backtest into two separate halves). Proves an edge works in <em>both</em> time periods and isn't a one-year fluke.</td></tr>
+                      <tr><td><strong>Park20 / TrimPark20</strong></td><td><strong>20-Day Trimmed Parkinson Intraday Vol</strong>: annualized High–Low range vol over the last 20 completed days, dropping the 2 biggest outlier days so one news bar can't fake a signal.</td></tr>
+                      <tr><td><strong>Park10 &amp; Park10/20</strong></td><td><strong>10-Day Parkinson Vol</strong> divided by <strong>TrimPark20</strong>. When <code>≥ 1.00×</code>, intraday movement is actively <em>accelerating</em> over the last 2 weeks while front IV is still cheap.</td></tr>
+                      <tr><td><strong>IV30 / IV90 / Term</strong></td><td>30-day &amp; 90-day Implied Vol. <strong>Term Ratio (IV30/IV90) ≤ 0.88</strong> means steep contango (front options are heavily discounted vs back options).</td></tr>
+                      <tr><td><strong>TD IV</strong></td><td><strong>True Trading-Day IV</strong>: strips out dead weekend/holiday calendar drag and intraday theta burn using our dual Index vs Single-Stock empirical curves.</td></tr>
+                      <tr><td><strong>Carry Ratio</strong></td><td><em>(Strategy #3)</em> Current ATM straddle price ÷ expected day-before-earnings straddle price. <code>≤ 1.00×</code> = "Free Gamma" (pre-ER IV ramp offsets theta decay).</td></tr>
+                      <tr><td><strong>BaseVol / HistBase</strong></td><td>Ex-earnings baseline implied volatility vs the stock's own 1-year median (<code>≤ 1.00×</code> = cheap base vol; <code>≤ 45%</code> = Calm).</td></tr>
+                      <tr><td><strong>FwdVol Ratio</strong></td><td><em>(Strategy #6)</em> Forward variance priced between front &amp; back monthly (covering earnings) ÷ historical median ER+base variance (<code>&lt; 0.90×</code> = underpriced event).</td></tr>
+                    </tbody>
+                  </table>
+
+                  <table class="info-table">
+                    <thead><tr><th style="width:155px;">App Badge / Tag</th><th>What It Tells You Immediately</th></tr></thead>
+                    <tbody>
+                      <tr><td><strong>Slow-Flashing Gold</strong></td><td>Row's backtested tier clears <strong>PF ≥ 9.0</strong>, <strong>Win % &gt; 70%</strong>, or <strong>Max DD &lt; 3.0%</strong> — your highest-conviction trades at a glance.</td></tr>
+                      <tr><td><strong>NEW</strong></td><td>Stock freshly entered this strategy on the <strong>most recent scan run only</strong> (automatically clears on the next scheduled run).</td></tr>
+                      <tr><td><strong>⚡ VOL ACCEL</strong></td><td><em>(Strategy #4)</em> <code>Park10 / Park20 ≥ 1.00×</code> — intraday range is accelerating over the last 10 days while IV is still pinned at the floor (lifts Win % from 63.6% to <strong>81.1%</strong>).</td></tr>
+                      <tr><td><strong>⚡ EXT+ACT / ⚡ ACTIVE</strong></td><td><em>(Strategy #1)</em> Coiled Deep/Extreme Contango stock waking up <strong>today</strong> (<code>|1d move| ≥ 1.10σ</code> up or down, or intraday range <code>≥ 1.40× IV30</code>) — catches the vol inflection live.</td></tr>
+                      <tr><td><strong>★ EXTREME</strong></td><td><em>(Strategy #1)</em> Steepest ex-ER contango (<code>IV30/IV90 ≤ 0.80</code>) with 18.5+ PF even when quiet today.</td></tr>
+                      <tr><td><strong>Pullback (&lt;50-DMA)</strong></td><td><em>(Strategies #3 &amp; #4)</em> Stock is trading below its 50-day moving average with cheap vol — highest-PF long-gamma regime (<code>31.2 PF</code> on Strat #3, <code>60.8 PF</code> on Strat #4).</td></tr>
+                      <tr><td><strong>M1/M2 &amp; M2/M3</strong></td><td><em>(Strategies #5 &amp; #6)</em> Standard 3rd-Friday monthly calendar pairs: sell front monthly, buy next monthly (e.g. Jan/Feb = M1/M2; Feb/Mar = M2/M3).</td></tr>
+                      <tr><td><strong>ER-Back / Ex-ER</strong></td><td><strong>ER-Back</strong> = earnings fall in the <em>back</em> leg (helps calendars). <strong>Ex-ER</strong> = no earnings in either leg. (ER in front leg is strictly excluded.)</td></tr>
+                      <tr><td><strong>Quiet / Calm / &lt;13.5%</strong></td><td><em>(Strategy #5 v2)</em> <strong>&lt;13.5% / &lt;28%</strong> = ultra-cheap calendar debit % of back leg; <strong>Quiet</strong> = <code>HV20/IV30 ≤ 0.85</code> (stock pinned); <strong>Calm</strong> = <code>IV30 ≤ 45% &amp; |20d Ret| ≤ 8%</code>.</td></tr>
+                      <tr><td><strong>⚠ BIO</strong></td><td>Biotech / Pharma stock on an unhedged calendar — check FDA/PDUFA or trial dates and trade <strong>½ Size</strong> (−3 pts Rank penalty).</td></tr>
+                      <tr><td><strong>+25% TP / +35% TP</strong></td><td><strong>Take-Profit target</strong>: lock in <code>+25%</code> on hedged straddles (#3/#4) or <code>+35%</code> on M1/M2 calendars (#5) instead of waiting for the time stop.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
               </section>
             </div>
           </div>
@@ -1890,7 +1906,7 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/strategy-playbooks.js?v=8"></script>
-  <script src="/app.js?v=89"></script>
+  <script src="/strategy-playbooks.js?v=9"></script>
+  <script src="/app.js?v=90"></script>
 </body>
 </html>
