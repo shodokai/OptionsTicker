@@ -10948,6 +10948,14 @@
       const detailRowHtml = isExpanded ? renderStratDetailDrawerHtml(rowStratId, r, rank, cols.length) : '';
       const rowClasses = ['strat-row-clickable'];
       if (isExtreme || isActiveTodayDc || isPf5FreeGamma || isPf10Park || isEliteTs || isEliteErCal) rowClasses.push('strat-row-extreme');
+      const rowPf = Number(rank?.metrics?.pf ?? r.pfNum);
+      const rowWinPct = Number(rank?.metrics?.winRatePct);
+      const ddMatch = String(rank?.metrics?.maxDdLabel || '').match(/([\d.]+)\s*%/);
+      const rowMaxDd = ddMatch ? Number(ddMatch[1]) : NaN;
+      const isElitePulse = (Number.isFinite(rowPf) && rowPf >= 9)
+        || (Number.isFinite(rowWinPct) && rowWinPct > 70)
+        || (Number.isFinite(rowMaxDd) && rowMaxDd < 3);
+      if (isElitePulse) rowClasses.push('strat-row-elite-pulse');
       if (isExpanded) rowClasses.push('strat-row-expanded');
       const rowClsAttr = ` class="${rowClasses.join(' ')}"`;
       const termCls = isExtreme || isPf10Park ? 'strat-term-extreme' : (r.termRatio != null && Number(r.termRatio) <= 0.92 ? 'strat-skew-cheap' : '');
