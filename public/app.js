@@ -9888,7 +9888,7 @@
       stratResults = mergeStrategyResultsByRecency(stratResults, msg.results);
     }
     if (msg.alertsEnabled) stratAlertsEnabled = { ...stratAlertsEnabled, ...msg.alertsEnabled };
-    if (Array.isArray(msg.recentAlerts) && (msg.recentAlerts.length > 0 || !stratRecentAlerts.length)) {
+    if (Array.isArray(msg.recentAlerts)) {
       stratRecentAlerts = msg.recentAlerts;
     }
     if (stratDefs.length > 0) stratLoaded = true;
@@ -9926,7 +9926,7 @@
         stratResults = mergeStrategyResultsByRecency(stratResults, serverResults);
       }
       stratAlertsEnabled = { ...stratAlertsEnabled, ...(data.alertsEnabled || {}) };
-      if (Array.isArray(data.recentAlerts) && (data.recentAlerts.length > 0 || !stratRecentAlerts.length)) {
+      if (Array.isArray(data.recentAlerts) && (Object.keys(serverResults).length > 0 || data.recentAlerts.length > 0)) {
         stratRecentAlerts = data.recentAlerts;
       }
       stratRunning = Boolean(data.running);

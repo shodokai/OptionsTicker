@@ -55,22 +55,29 @@ test('diffNewStrategyEntries suppresses baseline spam, alerts new entries, and e
   assert.equal(base.newAlerts.length, 0);
   assert.ok(base.updatedSeenMap.PLTR > 0);
 
-  // 2 hours later: GTLB enters, PLTR stays -> only GTLB alerts
+  // 2 hours later: GTLB enters, PLTR stays -> only GTLB alerts & gets NEW badge
   const t1 = t0 + 2 * 3600 * 1000;
   const run2 = diffNewStrategyEntries([{ ticker: 'PLTR' }, { ticker: 'GTLB' }], base.updatedSeenMap, t1, { isBaseline: false });
   assert.deepEqual(run2.newAlerts.map(r => r.ticker), ['GTLB']);
   assert.equal(run2.markedRows.find(r => r.ticker === 'GTLB').isNew, true);
   assert.equal(run2.markedRows.find(r => r.ticker === 'PLTR').isNew, false);
 
+  // 1 hour later (next run): GTLB is still present -> NO longer marked NEW
+  const run2b = diffNewStrategyEntries([{ ticker: 'PLTR' }, { ticker: 'GTLB' }], run2.updatedSeenMap, t1 + 3600 * 1000, { isBaseline: false });
+  assert.equal(run2b.newAlerts.length, 0);
+  assert.equal(run2b.markedRows.find(r => r.ticker === 'GTLB').isNew, false);
+
   // 1 day later: GEO flickers back in -> still inside 3-day cooldown, should NOT re-alert
   const t2 = t0 + 24 * 3600 * 1000;
-  const run3 = diffNewStrategyEntries([{ ticker: 'GEO' }], run2.updatedSeenMap, t2, { isBaseline: false });
+  const run3 = diffNewStrategyEntries([{ ticker: 'GEO' }], run2b.updatedSeenMap, t2, { isBaseline: false });
   assert.equal(run3.newAlerts.length, 0);
+  assert.equal(run3.markedRows.find(r => r.ticker === 'GEO').isNew, false);
 
   // 4 days later: GEO re-enters after cooldown -> SHOULD alert again
   const t3 = t0 + 4 * 24 * 3600 * 1000;
   const run4 = diffNewStrategyEntries([{ ticker: 'GEO' }], run3.updatedSeenMap, t3, { isBaseline: false });
   assert.deepEqual(run4.newAlerts.map(r => r.ticker), ['GEO']);
+  assert.equal(run4.markedRows.find(r => r.ticker === 'GEO').isNew, true);
 });
 
 test('getDueScheduledSlot fires on 09:45, 12:00, 14:30 ET weekdays and skips weekends or already-ran slots', () => {

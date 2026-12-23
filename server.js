@@ -1292,6 +1292,7 @@ async function runAndRecordStrategies(strategyId = 'all', { forceRefresh = false
   const nowMs = Date.now();
   const allNewAlerts = [];
 
+  const ranSids = new Set();
   for (const [sid, res] of Object.entries(rawResults)) {
     // If UW screener returned 0 rows (API hiccup/rate-limit) and we already have a saved snapshot,
     // preserve the existing snapshot rather than wiping overnight/previous results.
@@ -1299,6 +1300,7 @@ async function runAndRecordStrategies(strategyId = 'all', { forceRefresh = false
       console.warn(`[Strategies] Skipping overwrite for ${sid}: screener returned 0 rows (keeping previous snapshot)`);
       continue;
     }
+    ranSids.add(sid);
     const def = STRATEGY_MAP.get(sid);
     const prevSeen = strategiesState.seenMaps[sid] || {};
     const isBaseline = !strategiesState.results[sid] && Object.keys(prevSeen).length === 0;
@@ -1334,11 +1336,18 @@ async function runAndRecordStrategies(strategyId = 'all', { forceRefresh = false
         trigger
       }));
       allNewAlerts.push(...alertItems);
-      strategiesState.recentAlerts = [...alertItems, ...strategiesState.recentAlerts].slice(0, 60);
       if (def) {
         sendStrategyPushNotification(def, newAlerts).catch(() => {});
       }
     }
+  }
+
+  // Keep only entries that were NEW on the latest run for each strategy that ran
+  if (ranSids.size > 0) {
+    strategiesState.recentAlerts = [
+      ...allNewAlerts,
+      ...strategiesState.recentAlerts.filter(a => !ranSids.has(a.strategyId))
+    ].slice(0, 60);
   }
 
   await saveStrategiesState();
