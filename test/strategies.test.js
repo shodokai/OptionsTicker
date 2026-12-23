@@ -71,7 +71,7 @@ test('diffNewStrategyEntries suppresses baseline spam, alerts new entries, and e
   assert.deepEqual(run4.newAlerts.map(r => r.ticker), ['GEO']);
 });
 
-test('getDueScheduledSlot fires on 10:00, 12:30, 15:30 ET weekdays and skips weekends or already-ran slots', () => {
+test('getDueScheduledSlot fires on 10:00, 12:30, 15:00 ET weekdays and skips weekends or already-ran slots', () => {
   const ran = new Set();
   // Mon Dec 21, 2026 10:03 ET = 15:03 UTC (EST = UTC-5)
   const mon1003 = Date.parse('2026-12-21T15:03:00Z');
@@ -84,8 +84,8 @@ test('getDueScheduledSlot fires on 10:00, 12:30, 15:30 ET weekdays and skips wee
   // Mon Dec 21, 2026 11:00 ET = 16:00 UTC -> not due
   assert.equal(getDueScheduledSlot(Date.parse('2026-12-21T16:00:00Z'), ran), null);
 
-  // Mon Dec 21, 2026 15:32 ET = 20:32 UTC -> 15:30 slot due
-  assert.equal(getDueScheduledSlot(Date.parse('2026-12-21T20:32:00Z'), ran), '2026-12-21@15:30');
+  // Mon Dec 21, 2026 15:02 ET = 20:02 UTC -> 15:00 slot due
+  assert.equal(getDueScheduledSlot(Date.parse('2026-12-21T20:02:00Z'), ran), '2026-12-21@15:00');
 
   // Sun Dec 20, 2026 10:03 ET -> weekend, returns null
   assert.equal(getDueScheduledSlot(Date.parse('2026-12-20T15:03:00Z'), new Set()), null);
