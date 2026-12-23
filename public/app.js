@@ -3768,8 +3768,27 @@
   syncOptTdIvButton();
   if (els.btnOptTdIv) els.btnOptTdIv.addEventListener('click', toggleTdIvMode);
   if (els.btnStratTdIv) els.btnStratTdIv.addEventListener('click', toggleTdIvMode);
+  function switchInfoSection(sec) {
+    const target = sec || 'playbook';
+    document.querySelectorAll('.info-subtab').forEach(btn => {
+      const active = btn.dataset.infoSec === target;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('.info-panel').forEach(panel => {
+      panel.classList.toggle('active', panel.dataset.infoPanel === target);
+    });
+    const scrollEl = els.infoMain?.querySelector('.info-scroll');
+    if (scrollEl) scrollEl.scrollTop = 0;
+  }
+  document.querySelectorAll('.info-subtab').forEach(btn => {
+    btn.addEventListener('click', () => switchInfoSection(btn.dataset.infoSec));
+  });
   if (els.btnOptTdIvInfo) {
-    els.btnOptTdIvInfo.addEventListener('click', () => switchView('info'));
+    els.btnOptTdIvInfo.addEventListener('click', () => {
+      switchView('info');
+      switchInfoSection('tdiv');
+    });
   }
   if (els.tabInfo) {
     els.tabInfo.addEventListener('click', () => switchView('info'));

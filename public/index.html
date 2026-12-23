@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=48" />
+  <link rel="stylesheet" href="/styles.css?v=49" />
 </head>
 <body>
   <div class="app-shell">
@@ -1071,15 +1071,29 @@
         </div>
       </main>
 
-      <!-- Info & Methodology Guide Pane -->
+      <!-- Info & Knowledge Hub Pane -->
       <main id="info-main" class="info-pane hidden">
+        <!-- Sticky Sub-Navigation Bar -->
+        <div class="info-subnav" role="tablist" aria-label="Info Hub Sections">
+          <div class="info-subnav-pills">
+            <button type="button" class="info-subtab active" data-info-sec="playbook" role="tab" aria-selected="true">📄 Strategy Playbook PDF</button>
+            <button type="button" class="info-subtab" data-info-sec="features" role="tab" aria-selected="false">🧭 Site &amp; Feature Guide</button>
+            <button type="button" class="info-subtab" data-info-sec="tdiv" role="tab" aria-selected="false">📐 TD IV &amp; Theta Model</button>
+            <button type="button" class="info-subtab" data-info-sec="ranking" role="tab" aria-selected="false">🏆 Rank, Metrics &amp; Execution</button>
+          </div>
+          <div class="info-subnav-actions">
+            <a href="/docs/All_Strategies_Playbook_and_PF_Ranking.pdf" target="_blank" rel="noopener" class="info-doc-btn">↗ Open PDF</a>
+            <a href="/docs/All_Strategies_Playbook_and_PF_Ranking.pdf" download="OptionsTicker_All_Strategies_Playbook_and_PF_Ranking.pdf" class="info-doc-btn primary">⬇ Download PDF</a>
+          </div>
+        </div>
+
         <div class="info-scroll">
           <div class="info-wrap">
-            <!-- Hero + Live Intraday Clock Stats -->
+            <!-- Hero + Live Intraday Clock Stats (Always Visible) -->
             <div class="info-hero">
               <div>
-                <h2>How OptionsTicker Measures Volatility &amp; Ranks Trades</h2>
-                <p>A plain-English guide to our <strong>True Trading-Day IV (TD IV)</strong> model, <strong>Intraday Theta Curve</strong>, <strong>Holiday Adjustments</strong>, and <strong>Unified Trade Rank (0–100)</strong> — built from real multi-year SPY and 502-stock backtests.</p>
+                <h2>OptionsTicker Knowledge Hub &amp; Strategy Playbook</h2>
+                <p>Everything you need to operate the terminal — the complete <strong>6-Strategy / 27-Bracket PF Playbook PDF</strong>, a plain-English guide to every tab and tool, our empirical <strong>True Trading-Day IV (TD IV)</strong> model, and the <strong>0–100 Unified Trade Rank</strong>.</p>
               </div>
               <div class="info-live-pill-row">
                 <div class="info-live-stat">
@@ -1093,148 +1107,256 @@
               </div>
             </div>
 
-            <!-- Section 1: TD IV in Plain English -->
-            <section class="info-card" id="info-sec-tdiv">
-              <h3>1. True Trading-Day IV (TD IV) — Why Standard Broker IV Lies <span class="info-badge">OPTIONS CHAIN TOGGLE</span></h3>
-              <p class="info-prose">
-                Standard option feeds (including Unusual Whales and most brokers) calculate Implied Volatility using <strong>calendar days divided by 365</strong>. That formula pretends a closed Saturday, Christmas Day, and a quiet 2:00 PM afternoon produce the exact same price movement as a busy Tuesday morning at 9:30 AM.
-              </p>
-              <p class="info-prose">
-                In reality, <strong>option market makers price options off trading variance, not wall-clock time</strong>. When a 30-day window contains 3.5 closed/half market days (like Christmas Eve, Christmas, New Year's, and MLK Day), standard calendar-day <code>IV30</code> gets pushed down by ~7–9% — making completely normal stocks look like they are at the 1st percentile of volatility or in fake "Deep Contango." Similarly, on a <strong>0DTE or weekly option</strong> at 2:00 PM ET, over 80% of the day's movement is already gone, making standard IV look artificially cheap.
-              </p>
-              <div class="info-callout">
-                <strong>How our <code>TD IV</code> toggle fixes it (in &lt; 0.05 ms, zero lag):</strong> We measure the exact <em>effective variance days</em> remaining until expiration — weighting every remaining minute of today plus every future weekday, weekend, holiday, and half-day — and convert calendar-day IV into true trading-day IV on a consistent <strong>262.5 effective-days/year</strong> scale. That makes a 0DTE option at 2:30 PM directly comparable to a 30-DTE monthly option.
-              </div>
-            </section>
-
-            <!-- Section 2: Empirical Day Weights -->
-            <section class="info-card">
-              <h3>2. Calendar Day Weights — Why Weekends &amp; Holidays Aren't Zero <span class="info-badge">3Y SPY + 502 STOCKS</span></h3>
-              <p class="info-prose">
-                News can still break over a weekend or holiday, so closed days don't have <em>zero</em> variance — they just have a tiny fraction of a normal trading day. We backtested <strong>3 years of SPY (752 days)</strong> and <strong>502 liquid US stocks (233,470 stock-days)</strong> to measure the exact weight of each day type:
-              </p>
-              <table class="info-table">
-                <thead>
-                  <tr>
-                    <th>Day Type</th>
-                    <th class="num">Empirical Weight</th>
-                    <th>What It Means in Plain English</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><strong>Normal Trading Weekday</strong></td>
-                    <td class="num mono"><strong>1.00</strong></td>
-                    <td>Full baseline day: <strong>33% overnight</strong> (prev close → open) + <strong>67% regular session</strong> (9:30 AM – 4:00 PM ET).</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Weekend Day (Sat or Sun)</strong></td>
-                    <td class="num mono"><strong>0.10</strong></td>
-                    <td>Saturday + Sunday together equal <strong>0.20</strong> of a trading day (not 2.00 like calendar-day Black-Scholes assumes).</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Closed US Market Holiday</strong></td>
-                    <td class="num mono"><strong>0.10</strong></td>
-                    <td>Christmas, New Year's, MLK, Thanksgiving, July 4, etc. Behaves like a quiet weekend day — loses <strong>0.90</strong> of a trading day.</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Early-Close Half-Day (1:00 PM ET)</strong></td>
-                    <td class="num mono"><strong>0.60</strong></td>
-                    <td>Christmas Eve, Black Friday, July 3. Captures the open + morning news flow (~60% of a normal day's variance).</td>
-                  </tr>
-                </tbody>
-              </table>
-            </section>
-
-            <!-- Section 3: Intraday Theta / Variance Curve -->
-            <section class="info-card">
-              <h3>3. Intraday Theta Model (0DTE &amp; Weeklies) — Dual Empirical 15-Minute Curves <span class="info-badge">AUTO INDEX vs STOCK</span></h3>
-              <p class="info-prose">
-                Volatility does <strong>not</strong> decay evenly from 9:30 AM to 4:00 PM — and <strong>single stocks decay dramatically faster in the morning than index ETFs</strong>. We backtested 15-minute bars across <code>SPY</code>, <code>QQQ</code>, <code>IWM</code>, and the Top-10 liquid US stocks (<code>NVDA</code>, <code>AAPL</code>, <code>MSFT</code>, <code>AMZN</code>, <code>META</code>, <code>TSLA</code>, <code>GOOGL</code>, <code>AMD</code>, <code>PLTR</code>, <code>AVGO</code>). The <strong>TD IV</strong> overlay automatically selects the right 27-knot continuous curve based on the ticker you load — smooth to the exact second with no hourly step-jumps:
-              </p>
-              <table class="info-table" style="margin-bottom:12px;">
-                <thead>
-                  <tr>
-                    <th>Time Block (ET)</th>
-                    <th class="num">Index / ETF (<code>SPY/QQQ/IWM</code>)</th>
-                    <th class="num">Single Stocks (Top-10 Avg)</th>
-                    <th>Why They Differ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><strong>09:30–10:00 (Open 30m)</strong></td>
-                    <td class="num mono"><strong style="color:#fde047;">21.9%</strong></td>
-                    <td class="num mono"><strong style="color:#fb923c;">36.5%</strong></td>
-                    <td>Single stocks absorb overnight news &amp; opening order imbalances immediately; <code>TSLA</code> burns 43% in 30m.</td>
-                  </tr>
-                  <tr>
-                    <td><strong>10:00–10:30 (10am Data)</strong></td>
-                    <td class="num mono"><strong>14.5%</strong></td>
-                    <td class="num mono"><strong>14.4%</strong></td>
-                    <td>By 10:30 AM, single stocks have already burned <strong>50.9%</strong> of today's variance (vs <strong>36.4%</strong> for <code>SPY</code>).</td>
-                  </tr>
-                  <tr>
-                    <td><strong>10:30–11:30 (Late Morning)</strong></td>
-                    <td class="num mono">19.0%</td>
-                    <td class="num mono">15.4%</td>
-                    <td>By 11:30 AM, <strong>66.4%</strong> is gone on single stocks vs <strong>55.4%</strong> on <code>SPY</code>.</td>
-                  </tr>
-                  <tr>
-                    <td><strong>11:30–13:30 (Midday Lull)</strong></td>
-                    <td class="num mono">21.3%</td>
-                    <td class="num mono">15.9%</td>
-                    <td>Single stocks go quiet midday while index ETFs still react to macro/Treasury flows.</td>
-                  </tr>
-                  <tr>
-                    <td><strong>13:30–15:00 (Afternoon)</strong></td>
-                    <td class="num mono">11.7%</td>
-                    <td class="num mono">8.7%</td>
-                    <td>Slowest decay rate of the day (~0.5–0.6× flat clock speed).</td>
-                  </tr>
-                  <tr>
-                    <td><strong>15:00–15:45 (Pre-Close)</strong></td>
-                    <td class="num mono">5.1%</td>
-                    <td class="num mono">4.4%</td>
-                    <td>Quiet lead-in ahead of the closing imbalance auctions.</td>
-                  </tr>
-                  <tr>
-                    <td><strong>15:45–16:00 (MOC 15m)</strong></td>
-                    <td class="num mono"><strong style="color:#fde047;">6.5%</strong></td>
-                    <td class="num mono"><strong style="color:#fde047;">4.6%</strong></td>
-                    <td>Closing U-curve surge driven by ETF/index MOC rebalances (<code>AAPL</code>/<code>AVGO</code> match <code>SPY</code> at ~6.5%).</td>
-                  </tr>
-                </tbody>
-              </table>
-              <p class="info-prose" style="font-size:11.5px; color:var(--muted);">
-                <strong>Quick Example:</strong> At <strong>10:30 AM ET</strong> on a 0DTE or 1DTE option, 85% of the RTH clock is still left, but a single stock like <code>NVDA</code> or <code>TSLA</code> has already burned <strong>51%</strong> of today's variance (vs <strong>36%</strong> for <code>SPY</code>). Hover any IV cell in the Options Chain with <strong>TD IV: ON</strong> to see the exact curve (<code>Index/ETF</code> vs <code>Single-Stock</code>), effective variance days, and multiplier.
-              </p>
-            </section>
-
-            <!-- Section 4: Unified Trade Rank & Pre-Trade Checklist -->
-            <div class="info-two-col">
+            <!-- ==================== SUB-TAB 1: STRATEGY PLAYBOOK PDF ==================== -->
+            <div class="info-panel active" data-info-panel="playbook">
               <section class="info-card">
-                <h3>4. Unified Trade Rank (0–100) <span class="info-badge">ALL STRATEGIES</span></h3>
+                <div class="info-pdf-head">
+                  <div>
+                    <h3>All 6 Strategies &amp; 27 Live Brackets — Master PF Ranking &amp; Playbook <span class="info-badge">4-PAGE LANDSCAPE PDF</span></h3>
+                    <p class="info-prose" style="margin-top:4px;">
+                      <strong>Page 1:</strong> All 27 live brackets ranked from <code>60.8 PF</code> down to <code>2.4 PF</code> (with Win %, Med ROI, Max DD, Hold, Sample <em>n</em>, Hedge/Exit rules &amp; Plain-English Column Guide). &nbsp;·&nbsp;
+                      <strong>Pages 2–4:</strong> Complete factor attribution, universe gates, and execution rules for Strategies #1–#6 (including <strong>v2 Intraday Vol</strong> &amp; <strong>v2 Cheap Time Spreads</strong>).
+                    </p>
+                  </div>
+                  <div class="info-pdf-btns">
+                    <a href="/docs/All_Strategies_Playbook_and_PF_Ranking.pdf" target="_blank" rel="noopener" class="info-doc-btn">↗ Fullscreen Tab</a>
+                    <a href="/docs/All_Strategies_Playbook_and_PF_Ranking.pdf" download="OptionsTicker_All_Strategies_Playbook_and_PF_Ranking.pdf" class="info-doc-btn primary">⬇ Download PDF</a>
+                  </div>
+                </div>
+                <div class="info-pdf-frame-wrap">
+                  <iframe
+                    id="info-playbook-iframe"
+                    class="info-pdf-frame"
+                    src="/docs/All_Strategies_Playbook_and_PF_Ranking.pdf#view=FitH"
+                    title="OptionsTicker All Strategies Playbook & PF Ranking PDF"
+                  ></iframe>
+                </div>
+              </section>
+            </div>
+
+            <!-- ==================== SUB-TAB 2: SITE & FEATURE GUIDE ==================== -->
+            <div class="info-panel" data-info-panel="features">
+              <section class="info-card">
+                <h3>OptionsTicker Workspace &amp; Feature Guide <span class="info-badge">ALL TABS &amp; SHORTCUTS</span></h3>
                 <p class="info-prose">
-                  Every alert across all 6 strategies is ranked on one apples-to-apples <strong>0–100 scale</strong> (click any row in Strategies to expand its live 4-pillar breakdown):
+                  Each tab in the top navigation bar is wired into a shared real-time Unusual Whales WebSocket + REST backend. Here is how each workspace works and how they connect together:
+                </p>
+                <div class="info-feature-grid">
+                  <div class="info-feat-card">
+                    <div class="info-feat-head"><span class="info-feat-icon">⚡</span><strong>Trade Tape &amp; Watchlist</strong><span class="info-feat-tag">LIVE WS</span></div>
+                    <p>Streams live option prints filtered by your custom minimum volume thresholds, per-ticker overrides, ask/bid/mid color coding, and optional audio chimes. Use the bottom bar to <strong>Backfill</strong> (30m–Day), pause the feed, or inspect Watchlist price/move alerts.</p>
+                  </div>
+
+                  <div class="info-feat-card">
+                    <div class="info-feat-head"><span class="info-feat-icon">📊</span><strong>Options Chain</strong><span class="info-feat-tag">REAL-TIME NBBO</span></div>
+                    <p>Full live NBBO call/put option chain with Greeks, OI, volume, and the synced <strong>TD IV: ON/OFF</strong> toggle. Quotes stream live via WebSocket while the Options tab is open and automatically pause when you switch away. <em>Tip:</em> Clicking any ticker in Strategies jumps straight here.</p>
+                  </div>
+
+                  <div class="info-feat-card">
+                    <div class="info-feat-head"><span class="info-feat-icon">🎯</span><strong>Strategies &amp; Symbol X-Ray</strong><span class="info-feat-tag">6 STRATS · 27 TIERS</span></div>
+                    <p>Auto-scans at <strong>09:45, 12:00, and 14:30 ET</strong> (persisting results overnight until the next run) with live WS price/NBBO updates while open. Click any row to expand its 4-pillar <strong>0–100 Rank</strong> &amp; Playbook button, or type any ticker into <strong>Symbol X-Ray</strong> to grade it against all 6 strategies instantly.</p>
+                  </div>
+
+                  <div class="info-feat-card">
+                    <div class="info-feat-head"><span class="info-feat-icon">📈</span><strong>Vol Chart</strong><span class="info-feat-tag">IV vs HV</span></div>
+                    <p>Plots multi-year Implied Volatility (<code>IV30</code>, <code>IV90</code>, etc.) against Realized Historical Volatility (<code>HV20/30/60</code>) with side-by-side multi-ticker comparison so you can visually verify whether vol is genuinely cheap or stretched before sizing a trade.</p>
+                  </div>
+
+                  <div class="info-feat-card">
+                    <div class="info-feat-head"><span class="info-feat-icon">🔎</span><strong>Scanner</strong><span class="info-feat-tag">CUSTOM SCREENS</span></div>
+                    <p>LiveVol-style custom stock &amp; volatility screener with saved Custom Scans and built-in Example Scans. Filter the full optionable equity universe by IV rank, term-structure contango, short interest, option volume, and price trends.</p>
+                  </div>
+
+                  <div class="info-feat-card">
+                    <div class="info-feat-head"><span class="info-feat-icon">📰</span><strong>News &amp; Fundamentals</strong><span class="info-feat-tag">CATALYSTS</span></div>
+                    <p><strong>News</strong> streams real-time market and portfolio headlines via WebSocket. <strong>Fundamentals</strong> gives you earnings dates, dividend history (critical for calendar spreads), financials, analyst ratings, and short-borrow fee/rebate data.</p>
+                  </div>
+
+                  <div class="info-feat-card">
+                    <div class="info-feat-head"><span class="info-feat-icon">⊞</span><strong>Columns, Layout &amp; Clock</strong><span class="info-feat-tag">GLOBAL UI</span></div>
+                    <p>Use <strong>⊞ Columns</strong> (top right) to show/hide columns on any table, drag headers left/right to reorder, or drag column edges to resize (double-click edge to reset). Click the live <strong>ET Market Clock</strong> (top right) to toggle between US Eastern and Local time.</p>
+                  </div>
+
+                  <div class="info-feat-card">
+                    <div class="info-feat-head"><span class="info-feat-icon">✨</span><strong>Slow-Flashing Gold Alerts</strong><span class="info-feat-tag">ELITE FILTER</span></div>
+                    <p>In the Strategies table, rows that meet <strong>any</strong> elite criterion — <strong>PF ≥ 9.0</strong>, <strong>Win % &gt; 70%</strong>, or <strong>Max DD &lt; 3.0%</strong> — pulse with a gentle gold glow so your eyes lock onto the highest-edge trades immediately, while <strong>NEW</strong> badges show only fresh entries from the latest run.</p>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- ==================== SUB-TAB 3: TD IV & THETA MODEL ==================== -->
+            <div class="info-panel" data-info-panel="tdiv">
+              <!-- Section 1: TD IV in Plain English -->
+              <section class="info-card" id="info-sec-tdiv">
+                <h3>1. True Trading-Day IV (TD IV) — Why Standard Broker IV Lies <span class="info-badge">SYNCED OPTIONS &amp; STRATEGIES TOGGLE</span></h3>
+                <p class="info-prose">
+                  Standard option feeds (including Unusual Whales, LiveVol, and most brokers) calculate Implied Volatility using <strong>calendar days divided by 365</strong>. That formula pretends a closed Saturday, Christmas Day, and a quiet 2:00 PM afternoon produce the exact same price movement as a busy Tuesday morning at 9:30 AM.
+                </p>
+                <p class="info-prose">
+                  In reality, <strong>option market makers price options off trading variance, not wall-clock time</strong>. When a 30-day window contains 3.5 closed/half market days (like Christmas Eve, Christmas, New Year's, and MLK Day), standard calendar-day <code>IV30</code> gets pushed down by ~7–9% — making completely normal stocks look like they are at the 1st percentile of volatility or in fake "Deep Contango." Similarly, on a <strong>0DTE or weekly option</strong> at 2:00 PM ET, over 80% of the day's movement is already gone, making standard IV look artificially cheap.
+                </p>
+                <div class="info-callout">
+                  <strong>How our <code>TD IV</code> toggle fixes it (in &lt; 0.05 ms, zero lag):</strong> We measure the exact <em>effective variance days</em> remaining until expiration — weighting every remaining minute of today plus every future weekday, weekend, holiday, and half-day — and convert calendar-day IV into true trading-day IV on a consistent <strong>262.5 effective-days/year</strong> scale. Toggle <strong>TD IV: ON/OFF</strong> in either the Options Chain or Strategies toolbar (they stay synced).
+                </div>
+              </section>
+
+              <!-- Section 2: Empirical Day Weights -->
+              <section class="info-card">
+                <h3>2. Calendar Day Weights — Why Weekends &amp; Holidays Aren't Zero <span class="info-badge">3Y SPY + 502 STOCKS</span></h3>
+                <p class="info-prose">
+                  News can still break over a weekend or holiday, so closed days don't have <em>zero</em> variance — they just have a tiny fraction of a normal trading day. We backtested <strong>3 years of SPY (752 days)</strong> and <strong>502 liquid US stocks (233,470 stock-days)</strong> to measure the exact weight of each day type:
                 </p>
                 <table class="info-table">
+                  <thead>
+                    <tr>
+                      <th>Day Type</th>
+                      <th class="num">Empirical Weight</th>
+                      <th>What It Means in Plain English</th>
+                    </tr>
+                  </thead>
                   <tbody>
-                    <tr><td><strong>Profit Factor</strong></td><td class="num mono"><strong>40 pts</strong></td><td>Log-scaled reward-to-risk (PF 25+ = 40/40).</td></tr>
-                    <tr><td><strong>Timing &amp; Velocity</strong></td><td class="num mono"><strong>25 pts</strong></td><td>Fast hold turnover (15 pts) + firing today (10 pts, e.g. ⚡ Active Today ≥ 1.10σ).</td></tr>
-                    <tr><td><strong>Win Rate</strong></td><td class="num mono"><strong>20 pts</strong></td><td>Consistency of typical trade (40% → 0, 85%+ → 20).</td></tr>
-                    <tr><td><strong>Downside &amp; Exec</strong></td><td class="num mono"><strong>15 pts</strong></td><td>Hedge/Max DD (10 pts, −3 for ⚠ BIO) + live NBBO spread tightness (5 pts).</td></tr>
+                    <tr>
+                      <td><strong>Normal Trading Weekday</strong></td>
+                      <td class="num mono"><strong>1.00</strong></td>
+                      <td>Full baseline day: <strong>33% overnight</strong> (prev close → open) + <strong>67% regular session</strong> (9:30 AM – 4:00 PM ET).</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Weekend Day (Sat or Sun)</strong></td>
+                      <td class="num mono"><strong>0.10</strong></td>
+                      <td>Saturday + Sunday together equal <strong>0.20</strong> of a trading day (not 2.00 like calendar-day Black-Scholes assumes).</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Closed US Market Holiday</strong></td>
+                      <td class="num mono"><strong>0.10</strong></td>
+                      <td>Christmas, New Year's, MLK, Thanksgiving, July 4, etc. Behaves like a quiet weekend day — loses <strong>0.90</strong> of a trading day.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Early-Close Half-Day (1:00 PM ET)</strong></td>
+                      <td class="num mono"><strong>0.60</strong></td>
+                      <td>Christmas Eve, Black Friday, July 3. Captures the open + morning news flow (~60% of a normal day's variance).</td>
+                    </tr>
                   </tbody>
                 </table>
               </section>
 
+              <!-- Section 3: Intraday Theta / Variance Curve -->
               <section class="info-card">
-                <h3>5. Pre-Trade Sizing &amp; Execution Rules</h3>
+                <h3>3. Intraday Theta Model (0DTE &amp; Weeklies) — Dual Empirical 15-Minute Curves <span class="info-badge">AUTO INDEX vs STOCK</span></h3>
                 <p class="info-prose">
-                  <strong>1. Check the Live Spread:</strong> Tight NBBO spreads keep your backtested edge intact. Work limits near mid and skip/size down if spread is near the cap.<br /><br />
-                  <strong>2. Size by Payoff Shape:</strong> Use <strong>Full Size</strong> on high-win-rate hedged or calendar tiers (Deep Contango, Pre-ER Calendar, Pre-ER Straddle, Intraday Vol). Use <strong>½ Size</strong> on unhedged convex tail plays (Neg-Rate Squeeze) or any <strong>⚠ BIO</strong> calendar.<br /><br />
-                  <strong>3. Don't Stack Correlated Vol:</strong> Five long-vol trades in five semiconductors are really one 5× bet. Spread across sectors and strategies.
+                  Volatility does <strong>not</strong> decay evenly from 9:30 AM to 4:00 PM — and <strong>single stocks decay dramatically faster in the morning than index ETFs</strong>. We backtested 15-minute bars across <code>SPY</code>, <code>QQQ</code>, <code>IWM</code>, and the Top-10 liquid US stocks (<code>NVDA</code>, <code>AAPL</code>, <code>MSFT</code>, <code>AMZN</code>, <code>META</code>, <code>TSLA</code>, <code>GOOGL</code>, <code>AMD</code>, <code>PLTR</code>, <code>AVGO</code>). The <strong>TD IV</strong> overlay automatically selects the right 27-knot continuous curve based on the ticker you load — smooth to the exact second with no hourly step-jumps:
                 </p>
+                <table class="info-table" style="margin-bottom:12px;">
+                  <thead>
+                    <tr>
+                      <th>Time Block (ET)</th>
+                      <th class="num">Index / ETF (<code>SPY/QQQ/IWM</code>)</th>
+                      <th class="num">Single Stocks (Top-10 Avg)</th>
+                      <th>Why They Differ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>09:30–10:00 (Open 30m)</strong></td>
+                      <td class="num mono"><strong style="color:#fde047;">21.9%</strong></td>
+                      <td class="num mono"><strong style="color:#fb923c;">36.5%</strong></td>
+                      <td>Single stocks absorb overnight news &amp; opening order imbalances immediately; <code>TSLA</code> burns 43% in 30m.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>10:00–10:30 (10am Data)</strong></td>
+                      <td class="num mono"><strong>14.5%</strong></td>
+                      <td class="num mono"><strong>14.4%</strong></td>
+                      <td>By 10:30 AM, single stocks have already burned <strong>50.9%</strong> of today's variance (vs <strong>36.4%</strong> for <code>SPY</code>).</td>
+                    </tr>
+                    <tr>
+                      <td><strong>10:30–11:30 (Late Morning)</strong></td>
+                      <td class="num mono">19.0%</td>
+                      <td class="num mono">15.4%</td>
+                      <td>By 11:30 AM, <strong>66.4%</strong> is gone on single stocks vs <strong>55.4%</strong> on <code>SPY</code>.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>11:30–13:30 (Midday Lull)</strong></td>
+                      <td class="num mono">21.3%</td>
+                      <td class="num mono">15.9%</td>
+                      <td>Single stocks go quiet midday while index ETFs still react to macro/Treasury flows.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>13:30–15:00 (Afternoon)</strong></td>
+                      <td class="num mono">11.7%</td>
+                      <td class="num mono">8.7%</td>
+                      <td>Slowest decay rate of the day (~0.5–0.6× flat clock speed).</td>
+                    </tr>
+                    <tr>
+                      <td><strong>15:00–15:45 (Pre-Close)</strong></td>
+                      <td class="num mono">5.1%</td>
+                      <td class="num mono">4.4%</td>
+                      <td>Quiet lead-in ahead of the closing imbalance auctions.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>15:45–16:00 (MOC 15m)</strong></td>
+                      <td class="num mono"><strong style="color:#fde047;">6.5%</strong></td>
+                      <td class="num mono"><strong style="color:#fde047;">4.6%</strong></td>
+                      <td>Closing U-curve surge driven by ETF/index MOC rebalances (<code>AAPL</code>/<code>AVGO</code> match <code>SPY</code> at ~6.5%).</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p class="info-prose" style="font-size:11.5px; color:var(--muted);">
+                  <strong>Quick Example:</strong> At <strong>10:30 AM ET</strong> on a 0DTE or 1DTE option, 85% of the RTH clock is still left, but a single stock like <code>NVDA</code> or <code>TSLA</code> has already burned <strong>51%</strong> of today's variance (vs <strong>36%</strong> for <code>SPY</code>). Hover any IV cell in the Options Chain with <strong>TD IV: ON</strong> to see the exact curve (<code>Index/ETF</code> vs <code>Single-Stock</code>), effective variance days, and multiplier.
+                </p>
+              </section>
+            </div>
+
+            <!-- ==================== SUB-TAB 4: RANK, METRICS & EXECUTION ==================== -->
+            <div class="info-panel" data-info-panel="ranking">
+              <div class="info-two-col">
+                <section class="info-card">
+                  <h3>1. Unified Trade Rank (0–100) <span class="info-badge">ALL 6 STRATEGIES</span></h3>
+                  <p class="info-prose">
+                    Every alert across all 6 strategies is ranked on one apples-to-apples <strong>0–100 scale</strong> (click any row in Strategies to expand its live 4-pillar breakdown):
+                  </p>
+                  <table class="info-table">
+                    <tbody>
+                      <tr><td><strong>Profit Factor</strong></td><td class="num mono"><strong>40 pts</strong></td><td>Log-scaled reward-to-risk (PF 25+ = 40/40).</td></tr>
+                      <tr><td><strong>Timing &amp; Velocity</strong></td><td class="num mono"><strong>25 pts</strong></td><td>Fast hold turnover (15 pts) + firing today (10 pts, e.g. ⚡ Active Today ≥ 1.10σ).</td></tr>
+                      <tr><td><strong>Win Rate</strong></td><td class="num mono"><strong>20 pts</strong></td><td>Consistency of typical trade (40% → 0, 85%+ → 20).</td></tr>
+                      <tr><td><strong>Downside &amp; Exec</strong></td><td class="num mono"><strong>15 pts</strong></td><td>Hedge/Max DD (10 pts, −3 for ⚠ BIO) + live NBBO spread tightness (5 pts).</td></tr>
+                    </tbody>
+                  </table>
+                </section>
+
+                <section class="info-card">
+                  <h3>2. Pre-Trade Sizing &amp; Execution Rules</h3>
+                  <p class="info-prose">
+                    <strong>1. Check the Live Spread:</strong> Tight NBBO spreads keep your backtested edge intact. Work limits near mid and skip/size down if spread is near the cap.<br /><br />
+                    <strong>2. Size by Payoff Shape:</strong> Use <strong>Full Size</strong> on high-win-rate hedged or calendar tiers (Deep Contango, Pre-ER Calendar, Pre-ER Straddle, Intraday Vol v2, Cheap Time Spreads v2). Use <strong>½ Size</strong> on unhedged convex tail plays (Neg-Rate Squeeze) or any <strong>⚠ BIO</strong> calendar.<br /><br />
+                    <strong>3. Respect Take-Profits &amp; Time Stops:</strong> Lock in <strong>+25% TP</strong> on Intraday Vol v2 straddles (≤15d) and <strong>+35% TP</strong> on M1/M2 Cheap Time Spreads (or exit 5–7d before M1).<br /><br />
+                    <strong>4. Don't Stack Correlated Vol:</strong> Five long-vol trades in five semiconductors are really one 5× bet. Spread across sectors and strategies.
+                  </p>
+                </section>
+              </div>
+
+              <section class="info-card">
+                <h3>3. Plain-English Metrics Glossary (What Every Column Means) <span class="info-badge">PLAYBOOK &amp; APP</span></h3>
+                <table class="info-table">
+                  <tbody>
+                    <tr>
+                      <td style="width:170px;"><strong>PF (Profit Factor)</strong></td>
+                      <td>Total gross winning dollars ÷ total gross losing dollars across all backtested trades. <code>1.0</code> = break-even, <code>5.0</code> = $5 made per $1 lost, <code>10+</code> = elite institutional edge.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Max DD (Max Drawdown)</strong></td>
+                      <td>Worst <em>peak-to-trough portfolio equity drop</em> over the 3-year backtest at standard sizing (~2% risk per trade, ~1% on ½-size tiers) — <strong>not</strong> the maximum loss on a single option contract.</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Win % &amp; Med ROI</strong></td>
+                      <td><strong>Win %</strong> is the percentage of individual trades finishing profitable (net of hedging &amp; slippage). <strong>Med ROI</strong> is the median return on option premium / calendar debit for a typical trade (immune to single-outlier skew).</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Slow-Flashing Gold</strong></td>
+                      <td>Automatically highlights any live strategy row whose backtested bracket has <strong>PF ≥ 9.0</strong>, <strong>Win % &gt; 70%</strong>, or <strong>Max DD &lt; 3.0%</strong> — your highest-conviction tiers at a glance.</td>
+                    </tr>
+                  </tbody>
+                </table>
               </section>
             </div>
           </div>
@@ -1769,6 +1891,6 @@
   </div>
 
   <script src="/strategy-playbooks.js?v=7"></script>
-  <script src="/app.js?v=88"></script>
+  <script src="/app.js?v=89"></script>
 </body>
 </html>
