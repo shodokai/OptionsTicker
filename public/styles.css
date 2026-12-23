@@ -5128,12 +5128,13 @@ body.opt-resizing * {
 
 /* --- Scheduled Volatility Strategies Tab --- */
 .strat-sidebar {
-  width: 268px;
-  min-width: 240px;
+  width: 196px;
+  min-width: 185px;
+  padding: 8px;
 }
 .strat-sched-pill {
-  font-size: 10.5px;
-  padding: 2px 6px;
+  font-size: 10px;
+  padding: 2px 5px;
   border-radius: 999px;
   background: rgba(56, 189, 248, 0.14);
   color: #7dd3fc;
@@ -5142,13 +5143,13 @@ body.opt-resizing * {
 .strat-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 .strat-item {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 8px 9px;
+  gap: 2px;
+  padding: 6px 7px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.02);
@@ -5168,25 +5169,27 @@ body.opt-resizing * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
 }
 .strat-item-name {
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.2;
   font-weight: 600;
   color: var(--text-bright);
 }
 .strat-item-count {
-  font-size: 11px;
-  padding: 1px 6px;
+  font-size: 10px;
+  padding: 1px 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--text-bright);
+  flex-shrink: 0;
 }
 .strat-item-sub {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10.5px;
+  font-size: 9.5px;
   color: var(--text-dim);
 }
 .strat-title-row {
