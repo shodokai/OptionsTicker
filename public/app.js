@@ -3594,7 +3594,30 @@
     return { dateStr, minutes: h * 60 + min + sec / 60, isTrading, isHalf: CLIENT_US_HALF_DAYS.has(dateStr) };
   }
 
-  function getClientIntradayRemShare(nowMs = Date.now()) {
+  const CLIENT_INDEX_ETF_SET = new Set([
+    'SPY', 'QQQ', 'IWM', 'DIA', 'SPX', 'SPXW', 'NDX', 'RUT', 'XSP', 'VIX', 'OEX', 'XEO',
+    'TLT', 'IEF', 'HYG', 'LQD', 'GLD', 'SLV', 'GDX', 'USO', 'UNG', 'EEM', 'EFA', 'FXI', 'KWEB',
+    'SMH', 'XLF', 'XLE', 'XLK', 'XLV', 'XLI', 'XLU', 'XLP', 'XLY', 'XLB', 'XLRE', 'XLC',
+    'XBI', 'IBB', 'ARKK', 'KRE', 'OIH', 'XRT', 'XHB', 'ITB', 'JETS',
+    'TQQQ', 'SQQQ', 'UVXY', 'VXX', 'SVXY', 'SOXL', 'SOXS', 'BITO', 'IBIT', 'FBTC', 'ETHA'
+  ]);
+
+  const CLIENT_INTRADAY_KNOTS_STOCK = [
+    [570, 1.0000], [585, 0.7373], [600, 0.6346], [615, 0.5475], [630, 0.4905],
+    [645, 0.4450], [660, 0.4028], [675, 0.3673], [690, 0.3362], [705, 0.3116],
+    [720, 0.2880], [735, 0.2640], [750, 0.2426], [765, 0.2223], [780, 0.2052],
+    [795, 0.1895], [810, 0.1770], [825, 0.1623], [840, 0.1494], [855, 0.1328],
+    [870, 0.1209], [885, 0.1039], [900, 0.0901], [915, 0.0735], [930, 0.0600],
+    [945, 0.0463], [960, 0.0000]
+  ];
+
+  function getClientTdIvCurve(symbol = optChainSymbol) {
+    const s = String(symbol || '').trim().toUpperCase().replace(/^\^/, '');
+    if (!s || CLIENT_INDEX_ETF_SET.has(s)) return 'index';
+    return 'stock';
+  }
+
+  function getClientIntradayRemShare(nowMs = Date.now(), curve = 'index') {
     const et = getClientEtClock(nowMs);
     if (!et.isTrading) return 0;
     const openMin = 570;
@@ -3602,9 +3625,10 @@
     if (et.minutes <= openMin) return 1.0;
     if (et.minutes >= closeMin) return 0.0;
     const mapped = et.isHalf ? openMin + ((et.minutes - openMin) / (closeMin - openMin)) * 390 : et.minutes;
-    for (let i = 0; i < CLIENT_INTRADAY_KNOTS.length - 1; i++) {
-      const [m0, r0] = CLIENT_INTRADAY_KNOTS[i];
-      const [m1, r1] = CLIENT_INTRADAY_KNOTS[i + 1];
+    const knots = curve === 'stock' ? CLIENT_INTRADAY_KNOTS_STOCK : CLIENT_INTRADAY_KNOTS;
+    for (let i = 0; i < knots.length - 1; i++) {
+      const [m0, r0] = knots[i];
+      const [m1, r1] = knots[i + 1];
       if (mapped >= m0 && mapped <= m1) {
         return r0 + ((mapped - m0) / (m1 - m0)) * (r1 - r0);
       }
@@ -3630,9 +3654,10 @@
     return { mult, lost: Number(lost.toFixed(1)), adjPct: Number(((mult - 1) * 100).toFixed(1)) };
   }
 
-  function getClientExpiryTdIvInfo(expiryIso, nowMs = Date.now()) {
+  function getClientExpiryTdIvInfo(expiryIso, nowMs = Date.now(), symbol = optChainSymbol) {
+    const curve = getClientTdIvCurve(symbol);
     if (!expiryIso || !/^\d{4}-\d{2}-\d{2}$/.test(expiryIso)) {
-      return { mult: 1, calDays: 0, effVarDays: 0, holDaysLost: 0, is0dte: false };
+      return { mult: 1, calDays: 0, effVarDays: 0, holDaysLost: 0, is0dte: false, curve };
     }
     const et = getClientEtClock(nowMs);
     const todayIso = et.dateStr;
@@ -3640,11 +3665,12 @@
     const [ty, tm, td] = todayIso.split('-').map(Number);
     const startUtc = Date.UTC(ty, tm - 1, td);
     const wholeCalDays = Math.round((Date.UTC(ey, em - 1, ed) - startUtc) / 86400000);
-    if (wholeCalDays < 0) return { mult: 1, calDays: 0, effVarDays: 0, holDaysLost: 0, is0dte: false };
+    if (wholeCalDays < 0) return { mult: 1, calDays: 0, effVarDays: 0, holDaysLost: 0, is0dte: false, curve };
 
     const is0dte = wholeCalDays === 0;
-    const remShare = getClientIntradayRemShare(nowMs);
-    const todayIntradayWt = et.isHalf ? (0.60 * 0.67) : 0.67;
+    const remShare = getClientIntradayRemShare(nowMs, curve);
+    const rthShare = curve === 'stock' ? 0.78 : 0.67;
+    const todayIntradayWt = et.isHalf ? (0.60 * rthShare) : rthShare;
     const todayRemVar = todayIntradayWt * remShare;
     const closeMin = et.isHalf ? 780 : 960;
     const fracDayLeft = Math.max(0, (closeMin - et.minutes) / 1440);
@@ -3670,7 +3696,7 @@
     const tEff = effVarDays / 262.5;
     const rawMult = (tCal > 0 && tEff > 0) ? Math.sqrt(tCal / tEff) : 1;
     const mult = Number(Math.max(0.45, Math.min(1.65, rawMult)).toFixed(4));
-    return { mult, calDays: Number(calDays.toFixed(2)), effVarDays: Number(effVarDays.toFixed(2)), holDaysLost: Number(holDaysLost.toFixed(1)), is0dte };
+    return { mult, calDays: Number(calDays.toFixed(2)), effVarDays: Number(effVarDays.toFixed(2)), holDaysLost: Number(holDaysLost.toFixed(1)), is0dte, curve };
   }
 
   function applyOptTdIv(rawIv, expiryIso) {
@@ -3686,12 +3712,13 @@
       if (!et.isTrading) {
         els.infoLiveRem.textContent = 'Closed (0%)';
       } else if (et.minutes < 570) {
-        els.infoLiveRem.textContent = '100.0% (Pre-Open)';
+        els.infoLiveRem.textContent = '100% (Pre-Open)';
       } else if (et.minutes >= (et.isHalf ? 780 : 960)) {
-        els.infoLiveRem.textContent = '0.0% (After Close)';
+        els.infoLiveRem.textContent = '0% (After Close)';
       } else {
-        const rem = getClientIntradayRemShare();
-        els.infoLiveRem.textContent = `${(rem * 100).toFixed(1)}% left`;
+        const remIdx = getClientIntradayRemShare(Date.now(), 'index');
+        const remStk = getClientIntradayRemShare(Date.now(), 'stock');
+        els.infoLiveRem.textContent = `ETF ${(remIdx * 100).toFixed(1)}% · Stock ${(remStk * 100).toFixed(1)}%`;
       }
     }
     if (els.infoLiveHol) {
@@ -3839,7 +3866,8 @@
     const txt = formatOptCellText(colKey, sideData, expiry);
     if (colKey === 'iv' && optTdIvEnabled && expiry && v !== null && v !== undefined && Number.isFinite(Number(v))) {
       const tdInfo = getClientExpiryTdIvInfo(expiry);
-      const tip = `TD IV ${txt}% · Raw Cal IV ${Number(v).toFixed(2)}% (${tdInfo.effVarDays} eff var d / ${tdInfo.calDays} cal d · ×${tdInfo.mult.toFixed(3)})`;
+      const curveLbl = tdInfo.curve === 'stock' ? 'Single-Stock curve' : 'Index/ETF curve';
+      const tip = `TD IV ${txt}% · Raw Cal IV ${Number(v).toFixed(2)}% (${tdInfo.effVarDays} eff var d / ${tdInfo.calDays} cal d · ×${tdInfo.mult.toFixed(3)} · ${curveLbl})`;
       return `<td class="${itmCls.trim()}"${dataAttrs} title="${escHtml(tip)}">${txt}</td>`;
     }
     if (colKey === 'oiChg') {
@@ -3917,8 +3945,9 @@
         : '';
       const dispExpIv = (expObj.atmIv !== null && expObj.atmIv !== undefined) ? applyOptTdIv(Number(expObj.atmIv), exp) : null;
       const expTdInfo = optTdIvEnabled ? getClientExpiryTdIvInfo(exp) : null;
+      const expCurveLbl = expTdInfo?.curve === 'stock' ? 'Single-Stock curve' : 'Index/ETF curve';
       const expIvTitle = (optTdIvEnabled && dispExpIv !== null && expTdInfo)
-        ? ` title="TD IV ${dispExpIv.toFixed(2)}% · Raw Cal IV ${Number(expObj.atmIv).toFixed(2)}% (${expTdInfo.effVarDays} eff var d / ${expTdInfo.calDays} cal d)"`
+        ? ` title="TD IV ${dispExpIv.toFixed(2)}% · Raw Cal IV ${Number(expObj.atmIv).toFixed(2)}% (${expTdInfo.effVarDays} eff var d / ${expTdInfo.calDays} cal d · ${expCurveLbl})"`
         : '';
       const ivChip = dispExpIv !== null
         ? `<span><span class="opt-exp-stat-lbl">${optTdIvEnabled ? 'TD IV:' : 'IV:'}</span><span class="opt-exp-stat-val iv" data-opt-exp-iv="${escHtml(exp)}"${expIvTitle}>${dispExpIv.toFixed(2)}%${expChgHtml}</span></span>`

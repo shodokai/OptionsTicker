@@ -1147,56 +1147,66 @@
 
             <!-- Section 3: Intraday Theta / Variance Curve -->
             <section class="info-card">
-              <h3>3. Intraday Theta Model (0DTE &amp; Weeklies) — Continuous 15-Minute Curve <span class="info-badge">50-DAY SPY BACKTEST</span></h3>
+              <h3>3. Intraday Theta Model (0DTE &amp; Weeklies) — Dual Empirical 15-Minute Curves <span class="info-badge">AUTO INDEX vs STOCK</span></h3>
               <p class="info-prose">
-                Volatility does <strong>not</strong> decay evenly from 9:30 AM to 4:00 PM. Backtesting 50 full trading days of 15-minute <code>SPY</code> bars showed that <strong>more than half of the entire day's movement happens before 11:30 AM ET</strong>, midday slows to a crawl, and the final 15-minute MOC close spikes back up. Instead of clunky hourly "steps" that make IV jump at the top of every hour, we run a <strong>continuous piecewise-linear curve</strong> across all 26 empirical 15-minute knots — smooth to the exact second:
+                Volatility does <strong>not</strong> decay evenly from 9:30 AM to 4:00 PM — and <strong>single stocks decay dramatically faster in the morning than index ETFs</strong>. We backtested 15-minute bars across <code>SPY</code>, <code>QQQ</code>, <code>IWM</code>, and the Top-10 liquid US stocks (<code>NVDA</code>, <code>AAPL</code>, <code>MSFT</code>, <code>AMZN</code>, <code>META</code>, <code>TSLA</code>, <code>GOOGL</code>, <code>AMD</code>, <code>PLTR</code>, <code>AVGO</code>). The <strong>TD IV</strong> overlay automatically selects the right 27-knot continuous curve based on the ticker you load — smooth to the exact second with no hourly step-jumps:
               </p>
-              <div class="info-curve-list mono">
-                <div class="info-curve-row">
-                  <span>09:30–10:00 (Open 30m)</span>
-                  <div class="info-curve-track"><div class="info-curve-fill hot" style="width:100%"></div></div>
-                  <span><strong>19.7%</strong></span>
-                  <span style="color:#fde047;">2.57× flat</span>
-                </div>
-                <div class="info-curve-row">
-                  <span>10:00–10:30 (10am Data)</span>
-                  <div class="info-curve-track"><div class="info-curve-fill hot" style="width:70%"></div></div>
-                  <span><strong>13.8%</strong></span>
-                  <span style="color:#fde047;">1.80× flat</span>
-                </div>
-                <div class="info-curve-row">
-                  <span>10:30–11:30 (Late Morning)</span>
-                  <div class="info-curve-track"><div class="info-curve-fill" style="width:46%"></div></div>
-                  <span><strong>18.1%</strong></span>
-                  <span style="color:#7dd3fc;">1.18× flat</span>
-                </div>
-                <div class="info-curve-row">
-                  <span>11:30–13:30 (Midday Lull)</span>
-                  <div class="info-curve-track"><div class="info-curve-fill lull" style="width:28%"></div></div>
-                  <span><strong>21.9%</strong></span>
-                  <span style="color:#94a3b8;">0.71× flat</span>
-                </div>
-                <div class="info-curve-row">
-                  <span>13:30–15:00 (Afternoon)</span>
-                  <div class="info-curve-track"><div class="info-curve-fill lull" style="width:24%"></div></div>
-                  <span><strong>14.1%</strong></span>
-                  <span style="color:#94a3b8;">0.61× flat</span>
-                </div>
-                <div class="info-curve-row">
-                  <span>15:00–15:45 (Pre-Close)</span>
-                  <div class="info-curve-track"><div class="info-curve-fill lull" style="width:21%"></div></div>
-                  <span><strong>6.3%</strong></span>
-                  <span style="color:#94a3b8;">0.54× flat</span>
-                </div>
-                <div class="info-curve-row">
-                  <span>15:45–16:00 (MOC 15m)</span>
-                  <div class="info-curve-track"><div class="info-curve-fill hot" style="width:60%"></div></div>
-                  <span><strong>6.0%</strong></span>
-                  <span style="color:#fde047;">1.55× flat</span>
-                </div>
-              </div>
+              <table class="info-table" style="margin-bottom:12px;">
+                <thead>
+                  <tr>
+                    <th>Time Block (ET)</th>
+                    <th class="num">Index / ETF (<code>SPY/QQQ/IWM</code>)</th>
+                    <th class="num">Single Stocks (Top-10 Avg)</th>
+                    <th>Why They Differ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>09:30–10:00 (Open 30m)</strong></td>
+                    <td class="num mono"><strong style="color:#fde047;">21.9%</strong></td>
+                    <td class="num mono"><strong style="color:#fb923c;">36.5%</strong></td>
+                    <td>Single stocks absorb overnight news &amp; opening order imbalances immediately; <code>TSLA</code> burns 43% in 30m.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>10:00–10:30 (10am Data)</strong></td>
+                    <td class="num mono"><strong>14.5%</strong></td>
+                    <td class="num mono"><strong>14.4%</strong></td>
+                    <td>By 10:30 AM, single stocks have already burned <strong>50.9%</strong> of today's variance (vs <strong>36.4%</strong> for <code>SPY</code>).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>10:30–11:30 (Late Morning)</strong></td>
+                    <td class="num mono">19.0%</td>
+                    <td class="num mono">15.4%</td>
+                    <td>By 11:30 AM, <strong>66.4%</strong> is gone on single stocks vs <strong>55.4%</strong> on <code>SPY</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>11:30–13:30 (Midday Lull)</strong></td>
+                    <td class="num mono">21.3%</td>
+                    <td class="num mono">15.9%</td>
+                    <td>Single stocks go quiet midday while index ETFs still react to macro/Treasury flows.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>13:30–15:00 (Afternoon)</strong></td>
+                    <td class="num mono">11.7%</td>
+                    <td class="num mono">8.7%</td>
+                    <td>Slowest decay rate of the day (~0.5–0.6× flat clock speed).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>15:00–15:45 (Pre-Close)</strong></td>
+                    <td class="num mono">5.1%</td>
+                    <td class="num mono">4.4%</td>
+                    <td>Quiet lead-in ahead of the closing imbalance auctions.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>15:45–16:00 (MOC 15m)</strong></td>
+                    <td class="num mono"><strong style="color:#fde047;">6.5%</strong></td>
+                    <td class="num mono"><strong style="color:#fde047;">4.6%</strong></td>
+                    <td>Closing U-curve surge driven by ETF/index MOC rebalances (<code>AAPL</code>/<code>AVGO</code> match <code>SPY</code> at ~6.5%).</td>
+                  </tr>
+                </tbody>
+              </table>
               <p class="info-prose" style="font-size:11.5px; color:var(--muted);">
-                <strong>Quick Example:</strong> At <strong>2:00 PM ET</strong> on a 0DTE option, 31% of the clock day is left, but only <strong>19.4%</strong> of the day's variance remains. Standard Black-Scholes understates true IV by ~21% — turning on <strong>TD IV</strong> restores the real implied vol immediately.
+                <strong>Quick Example:</strong> At <strong>10:30 AM ET</strong> on a 0DTE or 1DTE option, 85% of the RTH clock is still left, but a single stock like <code>NVDA</code> or <code>TSLA</code> has already burned <strong>51%</strong> of today's variance (vs <strong>36%</strong> for <code>SPY</code>). Hover any IV cell in the Options Chain with <strong>TD IV: ON</strong> to see the exact curve (<code>Index/ETF</code> vs <code>Single-Stock</code>), effective variance days, and multiplier.
               </p>
             </section>
 
@@ -1758,6 +1768,6 @@
   </div>
 
   <script src="/strategy-playbooks.js?v=6"></script>
-  <script src="/app.js?v=84"></script>
+  <script src="/app.js?v=85"></script>
 </body>
 </html>

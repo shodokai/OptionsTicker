@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   getHolidayVolMultiplier,
   getIntradayRemainingShare,
-  getExpiryTdIvMultiplier
+  getExpiryTdIvMultiplier,
+  isIndexOrEtfSymbol
 } from '../lib/normalizer.js';
 import {
   prefilterScreenerForStrategies,
@@ -1038,11 +1039,28 @@ test('getIntradayRemainingShare and getExpiryTdIvMultiplier follow continuous 50
   assert.ok(td0dteOpen.mult > 0.45 && td0dteOpen.mult < td0dte2pm.mult && td0dte2pm.mult < 1.0);
 
   // 30-DTE across Christmas/New Year/MLK lifts IV significantly vs a normal non-holiday 30-DTE window
-  const td30Xmas = getExpiryTdIvMultiplier(at1130, '2027-01-22');
-  const td30Norm = getExpiryTdIvMultiplier(Date.parse('2026-08-05T15:30:00Z'), '2026-09-04');
+  const td30Xmas = getExpiryTdIvMultiplier(at1130, '2027-01-22', { symbol: 'SPY' });
+  const td30Norm = getExpiryTdIvMultiplier(Date.parse('2026-08-05T15:30:00Z'), '2026-09-04', { symbol: 'SPY' });
   assert.equal(td30Xmas.is0dte, false);
+  assert.equal(td30Xmas.curve, 'index');
   assert.ok(td30Xmas.mult > 1.03 && td30Xmas.mult < 1.08);
   assert.ok(td30Xmas.mult / td30Norm.mult > 1.06);
+
+  // Dual curve: Single stocks burn much faster in the morning than Index/ETFs (10:30 ET: ~49.1% vs ~66.4% left)
+  const at1030 = Date.parse('2026-12-23T15:30:00Z');
+  assert.equal(isIndexOrEtfSymbol('SPY'), true);
+  assert.equal(isIndexOrEtfSymbol('QQQ'), true);
+  assert.equal(isIndexOrEtfSymbol('NVDA'), false);
+  assert.equal(isIndexOrEtfSymbol('TSLA'), false);
+  const remIdx1030 = getIntradayRemainingShare(at1030, { curve: 'index' });
+  const remStk1030 = getIntradayRemainingShare(at1030, { curve: 'stock' });
+  assert.ok(remStk1030 < 0.50 && remIdx1030 > 0.65);
+
+  const tdNvda = getExpiryTdIvMultiplier(at1030, '2026-12-23', { symbol: 'NVDA' });
+  const tdSpy = getExpiryTdIvMultiplier(at1030, '2026-12-23', { symbol: 'SPY' });
+  assert.equal(tdNvda.curve, 'stock');
+  assert.equal(tdSpy.curve, 'index');
+  assert.ok(tdNvda.effectiveVarDays < tdSpy.effectiveVarDays);
 });
 
 
