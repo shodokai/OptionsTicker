@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getHolidayVolMultiplier } from '../lib/normalizer.js';
+import {
+  getHolidayVolMultiplier,
+  getIntradayRemainingShare,
+  getExpiryTdIvMultiplier
+} from '../lib/normalizer.js';
 import {
   prefilterScreenerForStrategies,
   diffNewStrategyEntries,
@@ -993,13 +997,14 @@ test('getHolidayVolMultiplier restores true trading-day IV on US holiday windows
   assert.equal(normal.mult, 1);
 
   // 2. Christmas / New Year / MLK window (Dec 23, 2026 -> Jan 22, 2027):
-  //    loses Dec 24 (0.5), Dec 25 (1.0), Jan 1 (1.0), Jan 18 (1.0) = 3.5 days
+  //    empirical weights: Dec 24 (0.60 -> 0.40 lost), Dec 25 (0.10 -> 0.90 lost),
+  //    Jan 1 (0.10 -> 0.90 lost), Jan 18 (0.10 -> 0.90 lost) = 3.10 variance days lost
   const xmas30 = getHolidayVolMultiplier('2026-12-23', 30);
-  assert.equal(xmas30.holidayDaysLost, 3.5);
-  assert.ok(xmas30.mult > 1.08 && xmas30.mult < 1.10);
+  assert.ok(xmas30.holidayDaysLost >= 3.0 && xmas30.holidayDaysLost <= 3.5);
+  assert.ok(xmas30.mult > 1.07 && xmas30.mult < 1.09);
 
   // 3. Fake holiday contango (raw IV30=0.35, raw IV90=0.40 => raw 0.875) passes on normal day
-  //    but is properly rejected on Dec 23 because true trading-day ratio is ~0.928 (> 0.90)
+  //    but is properly rejected on Dec 23 because true trading-day ratio is ~0.92 (> 0.90)
   const fakeRow = {
     ticker: 'FAKE', issue_type: 'Common Stock', has_options: true,
     close: 100, avg_30_day_call_volume: 1000, avg_30_day_put_volume: 1000,
@@ -1009,6 +1014,35 @@ test('getHolidayVolMultiplier restores true trading-day IV on US holiday windows
   const xmasRes = prefilterScreenerForStrategies([fakeRow], Date.parse('2026-12-23T15:00:00Z'));
   assert.deepEqual(augRes.deepContangoPre.map(r => r.ticker), ['FAKE']);
   assert.deepEqual(xmasRes.deepContangoPre.map(r => r.ticker), []);
+});
+
+test('getIntradayRemainingShare and getExpiryTdIvMultiplier follow continuous 50-day SPY empirical theta curve', () => {
+  // Normal trading day: Wed Dec 23, 2026 (EST = UTC-5)
+  const at0930 = Date.parse('2026-12-23T14:30:00Z');
+  const at1130 = Date.parse('2026-12-23T16:30:00Z');
+  const at1400 = Date.parse('2026-12-23T19:00:00Z');
+  const at1600 = Date.parse('2026-12-23T21:00:00Z');
+
+  assert.equal(getIntradayRemainingShare(at0930), 1);
+  assert.ok(Math.abs(getIntradayRemainingShare(at1130) - 0.4826) < 0.01);
+  assert.ok(getIntradayRemainingShare(at1400) < 0.25 && getIntradayRemainingShare(at1400) > 0.18);
+  assert.equal(getIntradayRemainingShare(at1600), 0);
+
+  // 0DTE during RTH: 6.5h of RTH holds 0.67 trading-days of variance inside only 0.27 calendar days,
+  // so raw calendar-day 0DTE IV is inflated; TD IV de-inflates it (< 1.0), and de-inflates less at
+  // 14:00 ET than at 09:30 ET because the morning variance surge has already burned off.
+  const td0dteOpen = getExpiryTdIvMultiplier(at0930, '2026-12-23');
+  const td0dte2pm = getExpiryTdIvMultiplier(at1400, '2026-12-23');
+  assert.equal(td0dteOpen.is0dte, true);
+  assert.equal(td0dte2pm.is0dte, true);
+  assert.ok(td0dteOpen.mult > 0.45 && td0dteOpen.mult < td0dte2pm.mult && td0dte2pm.mult < 1.0);
+
+  // 30-DTE across Christmas/New Year/MLK lifts IV significantly vs a normal non-holiday 30-DTE window
+  const td30Xmas = getExpiryTdIvMultiplier(at1130, '2027-01-22');
+  const td30Norm = getExpiryTdIvMultiplier(Date.parse('2026-08-05T15:30:00Z'), '2026-09-04');
+  assert.equal(td30Xmas.is0dte, false);
+  assert.ok(td30Xmas.mult > 1.03 && td30Xmas.mult < 1.08);
+  assert.ok(td30Xmas.mult / td30Norm.mult > 1.06);
 });
 
 

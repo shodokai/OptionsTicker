@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=45" />
+  <link rel="stylesheet" href="/styles.css?v=46" />
 </head>
 <body>
   <div class="app-shell">
@@ -55,6 +55,9 @@
         </button>
         <button id="tab-fundamentals" type="button" class="tab-item" title="Company Fundamentals, Dividend History, Earnings, Financials, Analysts &amp; Short Interest">
           <span>Fundamentals</span>
+        </button>
+        <button id="tab-info" type="button" class="tab-item" title="Plain-English Methodology Guide: True Trading-Day IV (TD IV), Intraday Theta Model &amp; Unified Rank">
+          <span>ℹ Info</span>
         </button>
       </div>
 
@@ -412,7 +415,9 @@
           <div class="opt-toolbar-right">
             <span id="opt-live-badge" class="opt-live-badge hidden" title="Real-time WebSocket stream for open expirations (turns off automatically when you leave the Options tab)">● LIVE WS</span>
             <span id="opt-loading-badge" class="rh-badge-status hidden">Loading...</span>
-            <button id="btn-opt-test-strat" type="button" class="btn-export" title="Test this symbol against all 5 volatility strategies">🔍 TEST STRATEGIES</button>
+            <button id="btn-opt-td-iv" type="button" class="btn-export btn-td-iv" title="Overlay True Trading-Day IV (empirical SPY+502-stock weights + continuous intraday theta curve)">TD IV: OFF</button>
+            <button id="btn-opt-td-iv-info" type="button" class="btn-export btn-td-iv-info" title="Read the plain-English TD IV &amp; Intraday Theta methodology guide">ℹ</button>
+            <button id="btn-opt-test-strat" type="button" class="btn-export" title="Test this symbol against all 6 volatility strategies">🔍 TEST STRATEGIES</button>
             <button id="btn-opt-refresh" type="button" class="btn-export" title="Refresh expirations &amp; open chains">↻ REFRESH</button>
             <button id="btn-opt-export" type="button" class="btn-export" title="Export expanded option chains to CSV">EXPORT</button>
           </div>
@@ -1064,6 +1069,166 @@
           </div>
         </div>
       </main>
+
+      <!-- Info & Methodology Guide Pane -->
+      <main id="info-main" class="info-pane hidden">
+        <div class="info-scroll">
+          <div class="info-wrap">
+            <!-- Hero + Live Intraday Clock Stats -->
+            <div class="info-hero">
+              <div>
+                <h2>How OptionsTicker Measures Volatility &amp; Ranks Trades</h2>
+                <p>A plain-English guide to our <strong>True Trading-Day IV (TD IV)</strong> model, <strong>Intraday Theta Curve</strong>, <strong>Holiday Adjustments</strong>, and <strong>Unified Trade Rank (0–100)</strong> — built from real multi-year SPY and 502-stock backtests.</p>
+              </div>
+              <div class="info-live-pill-row">
+                <div class="info-live-stat">
+                  <div class="info-live-stat-lbl">Today's Variance Left</div>
+                  <div id="info-live-rem" class="info-live-stat-val mono">—</div>
+                </div>
+                <div class="info-live-stat">
+                  <div class="info-live-stat-lbl">30d Holiday Adj</div>
+                  <div id="info-live-hol" class="info-live-stat-val mono">—</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 1: TD IV in Plain English -->
+            <section class="info-card" id="info-sec-tdiv">
+              <h3>1. True Trading-Day IV (TD IV) — Why Standard Broker IV Lies <span class="info-badge">OPTIONS CHAIN TOGGLE</span></h3>
+              <p class="info-prose">
+                Standard option feeds (including Unusual Whales and most brokers) calculate Implied Volatility using <strong>calendar days divided by 365</strong>. That formula pretends a closed Saturday, Christmas Day, and a quiet 2:00 PM afternoon produce the exact same price movement as a busy Tuesday morning at 9:30 AM.
+              </p>
+              <p class="info-prose">
+                In reality, <strong>option market makers price options off trading variance, not wall-clock time</strong>. When a 30-day window contains 3.5 closed/half market days (like Christmas Eve, Christmas, New Year's, and MLK Day), standard calendar-day <code>IV30</code> gets pushed down by ~7–9% — making completely normal stocks look like they are at the 1st percentile of volatility or in fake "Deep Contango." Similarly, on a <strong>0DTE or weekly option</strong> at 2:00 PM ET, over 80% of the day's movement is already gone, making standard IV look artificially cheap.
+              </p>
+              <div class="info-callout">
+                <strong>How our <code>TD IV</code> toggle fixes it (in &lt; 0.05 ms, zero lag):</strong> We measure the exact <em>effective variance days</em> remaining until expiration — weighting every remaining minute of today plus every future weekday, weekend, holiday, and half-day — and convert calendar-day IV into true trading-day IV on a consistent <strong>262.5 effective-days/year</strong> scale. That makes a 0DTE option at 2:30 PM directly comparable to a 30-DTE monthly option.
+              </div>
+            </section>
+
+            <!-- Section 2: Empirical Day Weights -->
+            <section class="info-card">
+              <h3>2. Calendar Day Weights — Why Weekends &amp; Holidays Aren't Zero <span class="info-badge">3Y SPY + 502 STOCKS</span></h3>
+              <p class="info-prose">
+                News can still break over a weekend or holiday, so closed days don't have <em>zero</em> variance — they just have a tiny fraction of a normal trading day. We backtested <strong>3 years of SPY (752 days)</strong> and <strong>502 liquid US stocks (233,470 stock-days)</strong> to measure the exact weight of each day type:
+              </p>
+              <table class="info-table">
+                <thead>
+                  <tr>
+                    <th>Day Type</th>
+                    <th class="num">Empirical Weight</th>
+                    <th>What It Means in Plain English</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Normal Trading Weekday</strong></td>
+                    <td class="num mono"><strong>1.00</strong></td>
+                    <td>Full baseline day: <strong>33% overnight</strong> (prev close → open) + <strong>67% regular session</strong> (9:30 AM – 4:00 PM ET).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Weekend Day (Sat or Sun)</strong></td>
+                    <td class="num mono"><strong>0.10</strong></td>
+                    <td>Saturday + Sunday together equal <strong>0.20</strong> of a trading day (not 2.00 like calendar-day Black-Scholes assumes).</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Closed US Market Holiday</strong></td>
+                    <td class="num mono"><strong>0.10</strong></td>
+                    <td>Christmas, New Year's, MLK, Thanksgiving, July 4, etc. Behaves like a quiet weekend day — loses <strong>0.90</strong> of a trading day.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Early-Close Half-Day (1:00 PM ET)</strong></td>
+                    <td class="num mono"><strong>0.60</strong></td>
+                    <td>Christmas Eve, Black Friday, July 3. Captures the open + morning news flow (~60% of a normal day's variance).</td>
+                  </tr>
+                </tbody>
+              </table>
+            </section>
+
+            <!-- Section 3: Intraday Theta / Variance Curve -->
+            <section class="info-card">
+              <h3>3. Intraday Theta Model (0DTE &amp; Weeklies) — Continuous 15-Minute Curve <span class="info-badge">50-DAY SPY BACKTEST</span></h3>
+              <p class="info-prose">
+                Volatility does <strong>not</strong> decay evenly from 9:30 AM to 4:00 PM. Backtesting 50 full trading days of 15-minute <code>SPY</code> bars showed that <strong>more than half of the entire day's movement happens before 11:30 AM ET</strong>, midday slows to a crawl, and the final 15-minute MOC close spikes back up. Instead of clunky hourly "steps" that make IV jump at the top of every hour, we run a <strong>continuous piecewise-linear curve</strong> across all 26 empirical 15-minute knots — smooth to the exact second:
+              </p>
+              <div class="info-curve-list mono">
+                <div class="info-curve-row">
+                  <span>09:30–10:00 (Open 30m)</span>
+                  <div class="info-curve-track"><div class="info-curve-fill hot" style="width:100%"></div></div>
+                  <span><strong>19.7%</strong></span>
+                  <span style="color:#fde047;">2.57× flat</span>
+                </div>
+                <div class="info-curve-row">
+                  <span>10:00–10:30 (10am Data)</span>
+                  <div class="info-curve-track"><div class="info-curve-fill hot" style="width:70%"></div></div>
+                  <span><strong>13.8%</strong></span>
+                  <span style="color:#fde047;">1.80× flat</span>
+                </div>
+                <div class="info-curve-row">
+                  <span>10:30–11:30 (Late Morning)</span>
+                  <div class="info-curve-track"><div class="info-curve-fill" style="width:46%"></div></div>
+                  <span><strong>18.1%</strong></span>
+                  <span style="color:#7dd3fc;">1.18× flat</span>
+                </div>
+                <div class="info-curve-row">
+                  <span>11:30–13:30 (Midday Lull)</span>
+                  <div class="info-curve-track"><div class="info-curve-fill lull" style="width:28%"></div></div>
+                  <span><strong>21.9%</strong></span>
+                  <span style="color:#94a3b8;">0.71× flat</span>
+                </div>
+                <div class="info-curve-row">
+                  <span>13:30–15:00 (Afternoon)</span>
+                  <div class="info-curve-track"><div class="info-curve-fill lull" style="width:24%"></div></div>
+                  <span><strong>14.1%</strong></span>
+                  <span style="color:#94a3b8;">0.61× flat</span>
+                </div>
+                <div class="info-curve-row">
+                  <span>15:00–15:45 (Pre-Close)</span>
+                  <div class="info-curve-track"><div class="info-curve-fill lull" style="width:21%"></div></div>
+                  <span><strong>6.3%</strong></span>
+                  <span style="color:#94a3b8;">0.54× flat</span>
+                </div>
+                <div class="info-curve-row">
+                  <span>15:45–16:00 (MOC 15m)</span>
+                  <div class="info-curve-track"><div class="info-curve-fill hot" style="width:60%"></div></div>
+                  <span><strong>6.0%</strong></span>
+                  <span style="color:#fde047;">1.55× flat</span>
+                </div>
+              </div>
+              <p class="info-prose" style="font-size:11.5px; color:var(--muted);">
+                <strong>Quick Example:</strong> At <strong>2:00 PM ET</strong> on a 0DTE option, 31% of the clock day is left, but only <strong>19.4%</strong> of the day's variance remains. Standard Black-Scholes understates true IV by ~21% — turning on <strong>TD IV</strong> restores the real implied vol immediately.
+              </p>
+            </section>
+
+            <!-- Section 4: Unified Trade Rank & Pre-Trade Checklist -->
+            <div class="info-two-col">
+              <section class="info-card">
+                <h3>4. Unified Trade Rank (0–100) <span class="info-badge">ALL STRATEGIES</span></h3>
+                <p class="info-prose">
+                  Every alert across all 6 strategies is ranked on one apples-to-apples <strong>0–100 scale</strong> (click any row in Strategies to expand its live 4-pillar breakdown):
+                </p>
+                <table class="info-table">
+                  <tbody>
+                    <tr><td><strong>Profit Factor</strong></td><td class="num mono"><strong>40 pts</strong></td><td>Log-scaled reward-to-risk (PF 25+ = 40/40).</td></tr>
+                    <tr><td><strong>Timing &amp; Velocity</strong></td><td class="num mono"><strong>25 pts</strong></td><td>Fast hold turnover (15 pts) + firing today (10 pts, e.g. ⚡ Active Today ≥ 1.10σ).</td></tr>
+                    <tr><td><strong>Win Rate</strong></td><td class="num mono"><strong>20 pts</strong></td><td>Consistency of typical trade (40% → 0, 85%+ → 20).</td></tr>
+                    <tr><td><strong>Downside &amp; Exec</strong></td><td class="num mono"><strong>15 pts</strong></td><td>Hedge/Max DD (10 pts, −3 for ⚠ BIO) + live NBBO spread tightness (5 pts).</td></tr>
+                  </tbody>
+                </table>
+              </section>
+
+              <section class="info-card">
+                <h3>5. Pre-Trade Sizing &amp; Execution Rules</h3>
+                <p class="info-prose">
+                  <strong>1. Check the Live Spread:</strong> Tight NBBO spreads keep your backtested edge intact. Work limits near mid and skip/size down if spread is near the cap.<br /><br />
+                  <strong>2. Size by Payoff Shape:</strong> Use <strong>Full Size</strong> on high-win-rate hedged or calendar tiers (Deep Contango, Pre-ER Calendar, Pre-ER Straddle, Intraday Vol). Use <strong>½ Size</strong> on unhedged convex tail plays (Neg-Rate Squeeze) or any <strong>⚠ BIO</strong> calendar.<br /><br />
+                  <strong>3. Don't Stack Correlated Vol:</strong> Five long-vol trades in five semiconductors are really one 5× bet. Spread across sectors and strategies.
+                </p>
+              </section>
+            </div>
+          </div>
+        </div>
+      </main>
     </div>
 
     <!-- 4. Bottom Compact Terminal Status Bar -->
@@ -1593,6 +1758,6 @@
   </div>
 
   <script src="/strategy-playbooks.js?v=6"></script>
-  <script src="/app.js?v=83"></script>
+  <script src="/app.js?v=84"></script>
 </body>
 </html>

@@ -978,6 +978,8 @@
     stratTestForm: $('strat-test-form'),
     stratTestInput: $('strat-test-input'),
     btnStratTest: $('btn-strat-test'),
+    btnOptTdIv: $('btn-opt-td-iv'),
+    btnOptTdIvInfo: $('btn-opt-td-iv-info'),
     btnOptTestStrat: $('btn-opt-test-strat'),
     stratThead: $('strat-thead'),
     stratTbody: $('strat-tbody'),
@@ -987,6 +989,10 @@
     tabNews: $('tab-news'),
     tabNewsCount: $('tab-news-count'),
     tabFundamentals: $('tab-fundamentals'),
+    tabInfo: $('tab-info'),
+    infoMain: $('info-main'),
+    infoLiveRem: $('info-live-rem'),
+    infoLiveHol: $('info-live-hol'),
     tabWatchlist: $('tab-watchlist'),
     tabWatchlistLabel: $('tab-watchlist-label'),
     tabWatchlistCount: $('tab-watchlist-count'),
@@ -2964,6 +2970,7 @@
     if (els.tabStrategies) els.tabStrategies.classList.toggle('active', view === 'strategies');
     if (els.tabNews) els.tabNews.classList.toggle('active', view === 'news');
     if (els.tabFundamentals) els.tabFundamentals.classList.toggle('active', view === 'fundamentals');
+    if (els.tabInfo) els.tabInfo.classList.toggle('active', view === 'info');
     if (els.tabTs) els.tabTs.classList.toggle('active', view === 'ts');
 
     els.tapeMain.classList.toggle('hidden', view !== 'tape');
@@ -2974,11 +2981,13 @@
     if (els.strategiesMain) els.strategiesMain.classList.toggle('hidden', view !== 'strategies');
     if (els.newsMain) els.newsMain.classList.toggle('hidden', view !== 'news');
     if (els.fundMain) els.fundMain.classList.toggle('hidden', view !== 'fundamentals');
+    if (els.infoMain) els.infoMain.classList.toggle('hidden', view !== 'info');
     if (els.tsMain) els.tsMain.classList.toggle('hidden', view !== 'ts');
-    if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'vol-chart' || view === 'scanner' || view === 'strategies' || view === 'ts' || view === 'news' || view === 'fundamentals');
+    if (els.tapeToolbar) els.tapeToolbar.classList.toggle('hidden', view === 'options' || view === 'vol-chart' || view === 'scanner' || view === 'strategies' || view === 'ts' || view === 'news' || view === 'fundamentals' || view === 'info');
 
     syncOptionsWatch();
     syncStrategiesWatch();
+    if (view === 'info' && typeof updateInfoLiveStats === 'function') updateInfoLiveStats();
 
     if (view === 'tape') {
       if (tapeDirty) {
@@ -3545,6 +3554,174 @@
     });
   }
 
+  // ==================== UNIFIED CONTINUOUS TRUE TRADING-DAY IV (TD IV) ENGINE ====================
+  // Empirical weights (3Y SPY + 502 stocks): Weekday 1.00 (0.33 ovn + 0.67 RTH), Weekend 0.10, Holiday 0.10, Half-day 0.60
+  const CLIENT_US_HOLIDAYS = new Set([
+    '2025-01-01','2025-01-20','2025-02-17','2025-04-18','2025-05-26','2025-06-19','2025-07-04','2025-09-01','2025-11-27','2025-12-25',
+    '2026-01-01','2026-01-19','2026-02-16','2026-04-03','2026-05-25','2026-06-19','2026-07-03','2026-09-07','2026-11-26','2026-12-25',
+    '2027-01-01','2027-01-18','2027-02-15','2027-03-26','2027-05-31','2027-06-18','2027-07-05','2027-09-06','2027-11-25','2027-12-24'
+  ]);
+  const CLIENT_US_HALF_DAYS = new Set([
+    '2025-07-03','2025-11-28','2025-12-24','2026-11-27','2026-12-24','2027-11-26'
+  ]);
+  // 50-day SPY empirical remaining intraday RTH variance curve (09:30 -> 16:00 ET, 27 knots)
+  const CLIENT_INTRADAY_KNOTS = [
+    [570,1.0000],[585,0.8848],[600,0.8026],[615,0.7202],[630,0.6642],[645,0.6091],
+    [660,0.5581],[675,0.5182],[690,0.4826],[705,0.4485],[720,0.4198],[735,0.3886],
+    [750,0.3621],[765,0.3333],[780,0.3014],[795,0.2802],[810,0.2634],[825,0.2441],
+    [840,0.2232],[855,0.1936],[870,0.1698],[885,0.1460],[900,0.1223],[915,0.0976],
+    [930,0.0791],[945,0.0596],[960,0.0000]
+  ];
+  const CLIENT_ET_PARTS_FMT = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+  });
+  let optTdIvEnabled = false;
+  try { optTdIvEnabled = localStorage.getItem('ot_opt_td_iv') === '1'; } catch {}
+
+  function getClientEtClock(nowMs = Date.now()) {
+    const ps = CLIENT_ET_PARTS_FMT.formatToParts(new Date(nowMs));
+    const m = {};
+    for (const p of ps) if (p.type !== 'literal') m[p.type] = p.value;
+    const h = Number(m.hour) === 24 ? 0 : Number(m.hour || 0);
+    const min = Number(m.minute || 0);
+    const sec = Number(m.second || 0);
+    const dateStr = `${m.year}-${m.month}-${m.day}`;
+    const [yy, mm, dd] = dateStr.split('-').map(Number);
+    const dow = new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay();
+    const isTrading = dow >= 1 && dow <= 5 && !CLIENT_US_HOLIDAYS.has(dateStr);
+    return { dateStr, minutes: h * 60 + min + sec / 60, isTrading, isHalf: CLIENT_US_HALF_DAYS.has(dateStr) };
+  }
+
+  function getClientIntradayRemShare(nowMs = Date.now()) {
+    const et = getClientEtClock(nowMs);
+    if (!et.isTrading) return 0;
+    const openMin = 570;
+    const closeMin = et.isHalf ? 780 : 960;
+    if (et.minutes <= openMin) return 1.0;
+    if (et.minutes >= closeMin) return 0.0;
+    const mapped = et.isHalf ? openMin + ((et.minutes - openMin) / (closeMin - openMin)) * 390 : et.minutes;
+    for (let i = 0; i < CLIENT_INTRADAY_KNOTS.length - 1; i++) {
+      const [m0, r0] = CLIENT_INTRADAY_KNOTS[i];
+      const [m1, r1] = CLIENT_INTRADAY_KNOTS[i + 1];
+      if (mapped >= m0 && mapped <= m1) {
+        return r0 + ((mapped - m0) / (m1 - m0)) * (r1 - r0);
+      }
+    }
+    return 0;
+  }
+
+  function getClientHoliday30Info(todayIso) {
+    const [y, m, d] = todayIso.split('-').map(Number);
+    const startUtc = Date.UTC(y, m - 1, d);
+    let norm = 0, act = 0, lost = 0;
+    for (let k = 1; k <= 30; k++) {
+      const dt = new Date(startUtc + k * 86400000);
+      const dow = dt.getUTCDay();
+      if (dow === 0 || dow === 6) { norm += 0.10; act += 0.10; continue; }
+      norm += 1.00;
+      const iso = dt.toISOString().slice(0, 10);
+      if (CLIENT_US_HOLIDAYS.has(iso)) { act += 0.10; lost += 1.0; }
+      else if (CLIENT_US_HALF_DAYS.has(iso)) { act += 0.60; lost += 0.5; }
+      else { act += 1.00; }
+    }
+    const mult = (norm > 0 && act > 0) ? Math.sqrt(norm / act) : 1;
+    return { mult, lost: Number(lost.toFixed(1)), adjPct: Number(((mult - 1) * 100).toFixed(1)) };
+  }
+
+  function getClientExpiryTdIvInfo(expiryIso, nowMs = Date.now()) {
+    if (!expiryIso || !/^\d{4}-\d{2}-\d{2}$/.test(expiryIso)) {
+      return { mult: 1, calDays: 0, effVarDays: 0, holDaysLost: 0, is0dte: false };
+    }
+    const et = getClientEtClock(nowMs);
+    const todayIso = et.dateStr;
+    const [ey, em, ed] = expiryIso.split('-').map(Number);
+    const [ty, tm, td] = todayIso.split('-').map(Number);
+    const startUtc = Date.UTC(ty, tm - 1, td);
+    const wholeCalDays = Math.round((Date.UTC(ey, em - 1, ed) - startUtc) / 86400000);
+    if (wholeCalDays < 0) return { mult: 1, calDays: 0, effVarDays: 0, holDaysLost: 0, is0dte: false };
+
+    const is0dte = wholeCalDays === 0;
+    const remShare = getClientIntradayRemShare(nowMs);
+    const todayIntradayWt = et.isHalf ? (0.60 * 0.67) : 0.67;
+    const todayRemVar = todayIntradayWt * remShare;
+    const closeMin = et.isHalf ? 780 : 960;
+    const fracDayLeft = Math.max(0, (closeMin - et.minutes) / 1440);
+    const calDays = is0dte ? Math.max(1 / 96, fracDayLeft) : Math.max(0.25, wholeCalDays + fracDayLeft - (closeMin - 960) / 1440);
+
+    let effVarDays = todayRemVar;
+    let holDaysLost = 0;
+    if (wholeCalDays > 0) {
+      for (let k = 1; k <= wholeCalDays; k++) {
+        const dt = new Date(startUtc + k * 86400000);
+        const dow = dt.getUTCDay();
+        if (dow === 0 || dow === 6) { effVarDays += 0.10; continue; }
+        const iso = dt.toISOString().slice(0, 10);
+        if (CLIENT_US_HOLIDAYS.has(iso)) { effVarDays += 0.10; holDaysLost += 1.0; }
+        else if (CLIENT_US_HALF_DAYS.has(iso)) { effVarDays += 0.60; holDaysLost += 0.5; }
+        else { effVarDays += 1.00; }
+      }
+    } else {
+      effVarDays = Math.max(0.015, todayRemVar);
+    }
+
+    const tCal = calDays / 365;
+    const tEff = effVarDays / 262.5;
+    const rawMult = (tCal > 0 && tEff > 0) ? Math.sqrt(tCal / tEff) : 1;
+    const mult = Number(Math.max(0.45, Math.min(1.65, rawMult)).toFixed(4));
+    return { mult, calDays: Number(calDays.toFixed(2)), effVarDays: Number(effVarDays.toFixed(2)), holDaysLost: Number(holDaysLost.toFixed(1)), is0dte };
+  }
+
+  function applyOptTdIv(rawIv, expiryIso) {
+    if (rawIv === null || rawIv === undefined || !Number.isFinite(Number(rawIv))) return rawIv;
+    const v = Number(rawIv);
+    if (!optTdIvEnabled || !expiryIso) return v;
+    return v * getClientExpiryTdIvInfo(expiryIso).mult;
+  }
+
+  function updateInfoLiveStats() {
+    const et = getClientEtClock();
+    if (els.infoLiveRem) {
+      if (!et.isTrading) {
+        els.infoLiveRem.textContent = 'Closed (0%)';
+      } else if (et.minutes < 570) {
+        els.infoLiveRem.textContent = '100.0% (Pre-Open)';
+      } else if (et.minutes >= (et.isHalf ? 780 : 960)) {
+        els.infoLiveRem.textContent = '0.0% (After Close)';
+      } else {
+        const rem = getClientIntradayRemShare();
+        els.infoLiveRem.textContent = `${(rem * 100).toFixed(1)}% left`;
+      }
+    }
+    if (els.infoLiveHol) {
+      const h = getClientHoliday30Info(et.dateStr);
+      els.infoLiveHol.textContent = h.lost > 0 ? `+${h.adjPct}% (${h.lost}d off)` : 'None (1.00×)';
+    }
+  }
+
+  function syncOptTdIvButton() {
+    if (!els.btnOptTdIv) return;
+    els.btnOptTdIv.classList.toggle('active', optTdIvEnabled);
+    els.btnOptTdIv.textContent = optTdIvEnabled ? 'TD IV: ON' : 'TD IV: OFF';
+  }
+  syncOptTdIvButton();
+  if (els.btnOptTdIv) {
+    els.btnOptTdIv.addEventListener('click', () => {
+      optTdIvEnabled = !optTdIvEnabled;
+      try { localStorage.setItem('ot_opt_td_iv', optTdIvEnabled ? '1' : '0'); } catch {}
+      syncOptTdIvButton();
+      renderOptTermRibbon();
+      renderOptTableBody();
+    });
+  }
+  if (els.btnOptTdIvInfo) {
+    els.btnOptTdIvInfo.addEventListener('click', () => switchView('info'));
+  }
+  if (els.tabInfo) {
+    els.tabInfo.addEventListener('click', () => switchView('info'));
+  }
+
   function renderOptTermRibbon() {
     if (!els.optTermRibbon) return;
     const list = getFilteredOptExpiries();
@@ -3555,14 +3732,20 @@
     els.optTermRibbon.innerHTML = list.map(e => {
       const isOpen = optExpandedExpiries.has(e.expiry);
       const expLbl = fmtOptExpLabel(e.expiry, { uppercase: false, alwaysYear: false });
-      const ivStr = e.atmIv !== null && e.atmIv !== undefined ? Number(e.atmIv).toFixed(2) : '—';
+      const rawIv = (e.atmIv !== null && e.atmIv !== undefined) ? Number(e.atmIv) : null;
+      const dispIv = rawIv !== null ? applyOptTdIv(rawIv, e.expiry) : null;
+      const ivStr = dispIv !== null ? dispIv.toFixed(2) : '—';
       const hasChg = e.atmIvChg !== null && e.atmIvChg !== undefined && Number.isFinite(Number(e.atmIvChg));
-      const chgNum = hasChg ? Number(e.atmIvChg) : null;
+      const chgNum = hasChg ? applyOptTdIv(Number(e.atmIvChg), e.expiry) : null;
       const chgStr = hasChg ? `${chgNum > 0 ? '+' : ''}${chgNum.toFixed(2)}` : '—';
       const chgCls = !hasChg || Math.abs(chgNum) < 0.005 ? 'flat' : (chgNum > 0 ? 'pos' : 'neg');
-      const prevStr = e.prevAtmIv !== null && e.prevAtmIv !== undefined ? ` (Prev: ${Number(e.prevAtmIv).toFixed(2)}%)` : '';
+      const prevStr = e.prevAtmIv !== null && e.prevAtmIv !== undefined ? ` (Prev: ${applyOptTdIv(Number(e.prevAtmIv), e.expiry).toFixed(2)}%)` : '';
+      const tdInfo = optTdIvEnabled ? getClientExpiryTdIvInfo(e.expiry) : null;
+      const tdTip = (optTdIvEnabled && rawIv !== null && tdInfo)
+        ? ` · TD IV ${ivStr}% vs Raw Cal IV ${rawIv.toFixed(2)}% (${tdInfo.effVarDays} eff d / ${tdInfo.calDays} cal d)`
+        : '';
       return `
-        <button type="button" class="opt-term-chip ${isOpen ? 'open' : ''}" data-opt-chip="${escHtml(e.expiry)}" title="${escHtml(e.expiry)} (${e.dte}d) · ATM IV ${ivStr}% · Chg ${chgStr}${prevStr}">
+        <button type="button" class="opt-term-chip ${isOpen ? 'open' : ''}" data-opt-chip="${escHtml(e.expiry)}" title="${escHtml(e.expiry)} (${e.dte}d) · ATM IV ${ivStr}% · Chg ${chgStr}${prevStr}${tdTip}">
           <span class="opt-term-exp">${escHtml(expLbl)}</span>
           <span class="opt-term-iv">${escHtml(ivStr)}</span>
           <span class="opt-term-move ${chgCls}">${escHtml(chgStr)}</span>
@@ -3597,7 +3780,7 @@
     return `${cleanSym}${yymmdd}${sideChar}${String(strikeInt).padStart(8, '0')}`;
   }
 
-  function formatOptCellText(colKey, sideData) {
+  function formatOptCellText(colKey, sideData, expiry = '') {
     if (!sideData) return '';
     const v = sideData[colKey];
     switch (colKey) {
@@ -3627,8 +3810,11 @@
         return (v !== null && v !== undefined && Number.isFinite(Number(v)) && (colKey === 'mid' || Number(v) > 0))
           ? Number(v).toFixed(2)
           : '';
-      case 'iv':
-        return (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Number(v).toFixed(2) : '';
+      case 'iv': {
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) return '';
+        const disp = applyOptTdIv(Number(v), expiry);
+        return Number(disp).toFixed(2);
+      }
       case 'delta':
         return (v !== null && v !== undefined && Number.isFinite(Number(v))) ? Math.abs(Number(v)).toFixed(2) : '';
       case 'gamma':
@@ -3643,14 +3829,19 @@
     }
   }
 
-  function formatOptCell(colKey, sideData, { isItm = false, hotThreshold = 250, optionSymbol = '', contractLabel = '', side = '' } = {}) {
+  function formatOptCell(colKey, sideData, { isItm = false, hotThreshold = 250, optionSymbol = '', contractLabel = '', side = '', expiry = '' } = {}) {
     const itmCls = isItm ? ' opt-itm' : '';
     const dataAttrs = side ? ` data-opt-side="${side}" data-opt-col="${escHtml(colKey)}"` : '';
     if (!sideData) {
       return `<td class="opt-muted${itmCls}"${dataAttrs}></td>`;
     }
     const v = sideData[colKey];
-    const txt = formatOptCellText(colKey, sideData);
+    const txt = formatOptCellText(colKey, sideData, expiry);
+    if (colKey === 'iv' && optTdIvEnabled && expiry && v !== null && v !== undefined && Number.isFinite(Number(v))) {
+      const tdInfo = getClientExpiryTdIvInfo(expiry);
+      const tip = `TD IV ${txt}% · Raw Cal IV ${Number(v).toFixed(2)}% (${tdInfo.effVarDays} eff var d / ${tdInfo.calDays} cal d · ×${tdInfo.mult.toFixed(3)})`;
+      return `<td class="${itmCls.trim()}"${dataAttrs} title="${escHtml(tip)}">${txt}</td>`;
+    }
     if (colKey === 'oiChg') {
       if (v === null || v === undefined || v === 0) return `<td class="opt-muted${itmCls}"${dataAttrs}></td>`;
       const cCls = v > 0 ? ' opt-pos' : ' opt-neg';
@@ -3720,12 +3911,17 @@
       const expTitle = `${fmtOptExpLabel(exp, { uppercase: true, alwaysYear: true })} - ${expObj.dte} DAYS`;
       const weeklyBadge = expObj.isMonthly ? '' : '<span class="opt-exp-weekly-tag" title="Weekly / Non-Monthly Expiration">W</span>';
       const hasExpChg = expObj.atmIvChg !== null && expObj.atmIvChg !== undefined && Number.isFinite(Number(expObj.atmIvChg));
-      const expChgNum = hasExpChg ? Number(expObj.atmIvChg) : null;
+      const expChgNum = hasExpChg ? applyOptTdIv(Number(expObj.atmIvChg), exp) : null;
       const expChgHtml = hasExpChg
         ? ` (<span style="color:${Math.abs(expChgNum) < 0.005 ? 'var(--text-dim)' : (expChgNum > 0 ? 'var(--green-tape)' : 'var(--red-tape)')};">${expChgNum > 0 ? '+' : ''}${expChgNum.toFixed(2)}</span>)`
         : '';
-      const ivChip = expObj.atmIv !== null && expObj.atmIv !== undefined
-        ? `<span><span class="opt-exp-stat-lbl">IV:</span><span class="opt-exp-stat-val iv" data-opt-exp-iv="${escHtml(exp)}">${Number(expObj.atmIv).toFixed(2)}%${expChgHtml}</span></span>`
+      const dispExpIv = (expObj.atmIv !== null && expObj.atmIv !== undefined) ? applyOptTdIv(Number(expObj.atmIv), exp) : null;
+      const expTdInfo = optTdIvEnabled ? getClientExpiryTdIvInfo(exp) : null;
+      const expIvTitle = (optTdIvEnabled && dispExpIv !== null && expTdInfo)
+        ? ` title="TD IV ${dispExpIv.toFixed(2)}% · Raw Cal IV ${Number(expObj.atmIv).toFixed(2)}% (${expTdInfo.effVarDays} eff var d / ${expTdInfo.calDays} cal d)"`
+        : '';
+      const ivChip = dispExpIv !== null
+        ? `<span><span class="opt-exp-stat-lbl">${optTdIvEnabled ? 'TD IV:' : 'IV:'}</span><span class="opt-exp-stat-val iv" data-opt-exp-iv="${escHtml(exp)}"${expIvTitle}>${dispExpIv.toFixed(2)}%${expChgHtml}</span></span>`
         : '';
 
       rowsHtml.push(`
@@ -3802,14 +3998,16 @@
           hotThreshold,
           optionSymbol: callOsi,
           contractLabel: `${strikeTxt} C`,
-          side: 'call'
+          side: 'call',
+          expiry: exp
         })).join('');
         const pCells = putCols.map(c => formatOptCell(c.key, s.put, {
           isItm: putItm,
           hotThreshold,
           optionSymbol: putOsi,
           contractLabel: `${strikeTxt} P`,
-          side: 'put'
+          side: 'put',
+          expiry: exp
         })).join('');
         rowsHtml.push(`<tr class="${rowCls}" data-opt-exp="${escHtml(exp)}" data-opt-strike="${Number(s.strike)}">${cCells}<td class="opt-strike-cell">${escHtml(strikeTxt)}</td>${pCells}</tr>`);
       }
@@ -3950,7 +4148,7 @@
         for (const colKey of changedKeys) {
           const td = tr.querySelector(`td[data-opt-side="${sideKey}"][data-opt-col="${CSS.escape(colKey)}"]`);
           if (!td) continue;
-          const nextText = formatOptCellText(colKey, side);
+          const nextText = formatOptCellText(colKey, side, exp);
           if (td.textContent !== nextText) {
             td.textContent = nextText;
             if (flashCols.has(colKey) && Number.isFinite(Number(prevVals[colKey])) && Number.isFinite(Number(side[colKey]))) {
@@ -3977,11 +4175,12 @@
           const ivEl = els.optTbody?.querySelector(`[data-opt-exp-iv="${CSS.escape(t.expiry)}"]`);
           if (ivEl) {
             const hasChg = expObj.atmIvChg !== null && expObj.atmIvChg !== undefined && Number.isFinite(Number(expObj.atmIvChg));
-            const chgNum = hasChg ? Number(expObj.atmIvChg) : null;
+            const chgNum = hasChg ? applyOptTdIv(Number(expObj.atmIvChg), t.expiry) : null;
             const chgHtml = hasChg
               ? ` (<span style="color:${Math.abs(chgNum) < 0.005 ? 'var(--text-dim)' : (chgNum > 0 ? 'var(--green-tape)' : 'var(--red-tape)')};">${chgNum > 0 ? '+' : ''}${chgNum.toFixed(2)}</span>)`
               : '';
-            ivEl.innerHTML = `${Number(t.atmIv).toFixed(2)}%${chgHtml}`;
+            const dispIv = applyOptTdIv(Number(t.atmIv), t.expiry);
+            ivEl.innerHTML = `${dispIv.toFixed(2)}%${chgHtml}`;
             if (Number.isFinite(prevIv)) flashOptCell(ivEl, t.atmIv - prevIv);
           }
         }
