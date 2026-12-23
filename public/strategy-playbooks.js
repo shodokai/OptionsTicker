@@ -105,52 +105,52 @@
     },
 
     'pre-er-straddle': {
-      title: 'Pre-ER Free-Gamma Straddle',
+      title: 'Pre-ER Free-Gamma Straddle (v2)',
       badge: 'Free Gamma',
       accent: 'gold',
-      subtitle: 'Buying post-earnings ATM straddles 14–55 days before earnings when the market prices the straddle at or below its historical pre-ER carry value—giving you weeks of near-free gamma.',
+      subtitle: 'Buying post-earnings ATM straddles 14–55 days before earnings on calm-vol (BaseVol ≤ 50%) or pullback (Below 50-DMA) stocks priced at or below historical pre-ER carry—with daily EOD Δ-hedging and a +25% take-profit.',
       kpis: [
-        { label: 'PF 5+ Elite Tier', value: '4.14–5.5+ PF', sub: 'Gold FREE GAMMA highlight · 0.5% Max DD' },
-        { label: 'All Qualifying (Hedged)', value: '3.15 PF', sub: 'n=115 · 65.2% win · 1.6% Max DD' },
-        { label: 'Structure', value: 'Post-ER ATM Straddle', sub: 'First expiry after ER (≤ 30d post-ER)' },
-        { label: 'Hedge Rule', value: 'Daily EOD Δ-Hedge', sub: 'Rebalance delta to 0 at each close' },
-        { label: 'Exit Timing', value: '1 Day Before ER', sub: 'ALWAYS close before earnings release!' }
+        { label: 'Pullback Free-Gamma', value: '31.2 PF', sub: 'Carry ≤ 1.00 + <50-DMA · 87.8% win · −0.6% DD (n=41)' },
+        { label: 'Calm Free-Gamma', value: '18.0 PF', sub: 'Carry ≤ 1.00 + Base ≤ 45% · 77.9% win · −0.6% DD (n=68)' },
+        { label: 'Pullback / Calm ≤1.05', value: '13.9–16.3 PF', sub: '73.4–79.4% win · −0.8% to −1.0% Max DD (n=68–109)' },
+        { label: 'Core v2 Gate', value: '10.9 PF', sub: 'Base ≤ 50% + (<50-DMA | IV%≤30% | ≤1.05) · 71.5% win' },
+        { label: 'Hedge & Exit', value: 'EOD Δ · +25% TP', sub: 'Bank +25% TP early or close T−1 day before ER' }
       ],
       thesis: [
-        'We decompose every stock’s historical earnings cycles by assigning 2 days of event variance to the earnings release (t and t+1) and stripping out the remaining days as ex-event Base Vol. This tells us what the ATM straddle historically trades for the day BEFORE earnings.',
-        'Carry Ratio = (Current ATM Straddle Price) / (Expected Day-Before-ER Straddle Price). When Carry Ratio is ≤ 1.00–1.20× (and current Base Vol is cheap vs. historical Base Vol), the straddle experiences virtually zero net decay—or actually appreciates—as implied volatility ramps into the earnings date.',
-        'By delta-hedging daily at the close and exiting the day BEFORE earnings, you harvest 2–6 weeks of realized gamma and pre-ER IV expansion without ever taking the binary overnight earnings gap.'
+        'We decompose every stock’s historical earnings cycles by assigning 2 days of event variance to the release (t and t+1) and stripping out the remaining days as ex-event Base Vol, establishing what the ATM straddle historically trades for on T−1 before earnings.',
+        'v2 factor research uncovered three decisive upgrades: (1) adding a +25% take-profit (instead of blindly holding to T−1) doubles PF by banking early gamma + IV-ramp spikes before late-window theta/mean-reversion eats them back; (2) capping BaseVol ≤ 50% (≤ 45% for Calm Elite) removes high-vol theta-burners (BaseVol > 60% posted just 2.03 PF / H1 0.36 PF); and (3) Pullbacks Below 50-DMA delivered 87.8% win rate, 31.16 PF, and −0.6% Max DD at Carry ≤ 1.00.',
+        'Every qualifying Strategy #3 v2 tier now clears >71% win rate, ≥10.9 PF (rock-solid across both H1 and H2), and ≤−1.6% Max DD—triggering the slow-flashing Gold alert automatically.'
       ],
       universe: [
         { filter: 'Stock Price', rule: '$20 – $500 (clean strikes, low percentage bid/ask drag)' },
         { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 2,000 contracts/day' },
-        { filter: 'Days to Earnings Window', rule: '14 to 55 calendar days before next ER (E40 bucket: 30–55d; E20 bucket: 14–29d)' },
-        { filter: 'Pre-Announcement Filter', rule: 'Automatically excludes stocks with recent unscheduled gap/vol-crush pre-announcements' },
-        { filter: 'Straddle Liquidity', rule: 'Combined ATM Call+Put OI ≥ 200, combined NBBO spread ≤ 8%, ≥ 3 historical ER cycles' }
+        { filter: 'Days to Earnings Window', rule: '14 to 55 calendar days before next ER (E40: 30–55d; E20: 14–29d)' },
+        { filter: 'v2 Calm / Pullback Cap', rule: 'Pullback (Carry ≤ 1.05 + Below 50-DMA) OR BaseVol ≤ 50% + (Carry ≤ 1.05 | Below 50-DMA | 1Y IV% ≤ 30%)' },
+        { filter: 'Pre-Announcement & Liquidity', rule: 'Excludes unscheduled pre-announcements; combined OI ≥ 200, NBBO spread ≤ 8%, ≥ 3 clean ER cycles' }
       ],
       factors: [
-        { factor: 'Carry Ratio (Entry vs Pre-ER Value)', rule: 'E40: ≤ 1.20× (≤ 1.05× Elite); E20: ≤ 1.00× (≤ 0.95× Elite)', weight: 'Up to +5 pts', contribution: 'Core predictor: measures whether pre-ER IV ramp offsets theta decay completely.' },
-        { factor: 'Live Base Vol / Historical Base Vol', rule: '≤ 0.90× (unlocks E40 1.15–1.20× & E20 1.00–1.10×)', weight: 'Up to +4 pts', contribution: 'When current ex-ER base vol is below its own historical norm, mean reversion adds a second vega tailwind.' },
-        { factor: 'Historical ER Cycle Consistency', rule: '≥ 4 clean historical ER cycles (ex pre-announcements)', weight: '+1 pt', contribution: 'Ensures the 2-day earnings variance estimate is statistically stable.' },
-        { factor: 'Tight Straddle Spread', rule: 'Combined NBBO spread ≤ 4% (max 8%)', weight: 'Up to +2 pts', contribution: 'Critical for hedged straddles—every 1% of entry/exit spread directly impacts PF (max score = 12 pts).' }
+        { factor: 'Carry Ratio (Entry vs Pre-ER Value)', rule: 'Core E40 ≤ 1.15–1.20× / E20 ≤ 1.00–1.40×; Elite ≤ 1.00–1.05×', weight: 'Up to +4 pts', contribution: 'Primary free-gamma gauge: Carry ≤ 1.00× lifts PF to 18.0–31.2 and cuts Max DD to −0.6%.' },
+        { factor: 'Pullback (<50-DMA) & Calm BaseVol', rule: 'Below 50-DMA (+2) · BaseVol ≤ 45% (+2) · Hard cap BaseVol ≤ 50%', weight: 'Up to +4 pts', contribution: 'v2 breakthrough: eliminates >60% BaseVol drag and captures unpriced pre-ER pullback gamma.' },
+        { factor: 'Lead-Time Window & ER Consistency', rule: 'E40 (30–55d: +2) / E20 (18–29d: +1) · Real/Imp ≥ 0.75 (+1)', weight: 'Up to +3 pts', contribution: 'Stocks that historically deliver on ER moves force market makers to bid up pre-ER straddles.' },
+        { factor: 'Tight Straddle Spread', rule: 'Combined NBBO spread ≤ 3.5% (+1; max 8%)', weight: '+1 pt', contribution: 'Preserves hedged gamma edge across entry/exit (max score = 12 pts).' }
       ],
       backtest: {
-        caption: '3.3-year backtest across 265 liquid $50–$500 stocks (Jul 2023 – Nov 2026), ex pre-announcements, exit 1 day before ER.',
-        columns: ['Cohort / Test', 'Trades (n)', 'Win Rate', 'Med ROI', 'Profit Factor', 'Max DD / Notes'],
+        caption: '3-year v2 backtest across 500+ liquid $20–$500 stocks, holiday-adjusted IV, ex pre-announcements, daily EOD Δ-hedged, +25% TP or T−1 exit, net −3% slippage.',
+        columns: ['Tagged Setup Bucket (v2)', 'Trades (n)', 'Win Rate', 'Med ROI', 'Profit Factor', 'Max DD / H1–H2 PF'],
         rows: [
-          ['All Qualifying — Daily EOD Δ-Hedged', '115', '65.2%', '+5.6%', '3.15', '1.6% Max DD · 3.59 Calmar · avg hold 24.2d'],
-          ['PF 5+ Elite Tier (FREE GAMMA)', '40', '65.0%', '+6.9%', '4.14', '0.5% Max DD · 4.58 Calmar · highest precision'],
-          ['E40 Window (30–55d to ER, Hedged)', '26', '65.4%', '+8.5%', '4.52', '1.0% Max DD · avg hold 40.7d'],
-          ['E20 Window (14–29d to ER, Hedged)', '104', '65.4%', '+5.0%', '3.23', '1.4% Max DD · avg hold 20.3d'],
-          ['All Qualifying — Unhedged (No Δ-Hedge)', '115', '54.8%', '+1.4%', '2.13', '4.3% Max DD — EOD hedging cuts DD by 63% & lifts PF +48%'],
-          ['Daily EOD Δ-Hedged (3% Slippage)', '115', '57.4%', '+2.6%', '2.03', '2.1% Max DD — stay selective on tight ≤ 4–5% spreads']
+          ['Pullback Free-Gamma (Carry ≤ 1.00 + <50-DMA)', '41', '87.8%', '+29.4%', '31.16', '−0.6% DD · H1 121.0 / H2 28.0'],
+          ['Calm Free-Gamma (Carry ≤ 1.00 + Base ≤ 45%)', '68', '77.9%', '+26.4%', '18.04', '−0.6% DD · H1 6.33 / H2 27.35'],
+          ['Pullback Low-Carry (Carry ≤ 1.05 + <50-DMA)', '68', '79.4%', '+26.0%', '16.28', '−1.0% DD · H1 39.10 / H2 14.50'],
+          ['Calm Low-Carry (Carry ≤ 1.05 + Base ≤ 45%)', '109', '73.4%', '+22.1%', '13.85', '−0.8% DD · H1 7.28 / H2 17.34'],
+          ['Core v2 (Base ≤ 50% + <50-DMA | IV%≤30% | ≤1.05)', '144', '71.5%', '+10.4%', '10.89', '−1.6% DD · H1 5.40 / H2 13.70'],
+          ['Old v1 Baseline (Hold T−1, no Base cap)', '410', '59.8%', '+4.1%', '2.74', '−4.0% DD · Replaced by v2']
         ]
       },
       execution: [
         { step: 'Select Option', detail: 'Buy the ATM Straddle (same strike Call + Put) in the first expiration AFTER the earnings date. Verify combined NBBO spread ≤ 8% (ideally ≤ 4%) and combined OI ≥ 200.' },
-        { step: 'Daily EOD Delta-Hedge', detail: 'At each market close, hedge net option delta back to 0 using shares (short shares if stock rallied, cover/buy if stock fell). This monetizes realized gamma and cuts Max DD from 4.3% to 1.6%.' },
-        { step: 'Pre-Announcement Check', detail: 'Confirm no preliminary earnings release or M&A deal has been announced (scanner filters historical gaps automatically).' },
-        { step: 'Mandatory Exit Timing', detail: 'ALWAYS close the entire straddle + stock hedge 1 trading day BEFORE the earnings release (or morning of AMC earnings). Never carry through the print.' }
+        { step: 'Daily EOD Delta-Hedge', detail: 'At each market close, hedge net option delta back to 0 using shares. Monetizes realized gamma and keeps Max DD at −0.6% to −1.6%.' },
+        { step: 'Take-Profit (+25% TP)', detail: 'Take profit automatically whenever the hedged straddle hits +25% ROI—capturing early gamma/vega pops before late-window mean-reversion.' },
+        { step: 'Mandatory Pre-ER Exit', detail: 'If +25% TP has not triggered, ALWAYS close the entire straddle + stock hedge 1 trading day BEFORE earnings (or morning of AMC print). Never hold through the release.' }
       ]
     },
 

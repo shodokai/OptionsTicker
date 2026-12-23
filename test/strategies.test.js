@@ -15,6 +15,7 @@ import {
   detectPreAnnouncement,
   decomposeHistoricalEarnings,
   isPreErQualifying,
+  classifyPreErTier,
   isPreErElitePf5,
   scorePreErStraddle,
   computeTrimmedParkinson20,
@@ -383,14 +384,22 @@ test('Pre-ER Free-Gamma Straddle: prefilter, pre-announcement detector, PF>=4 ga
   assert.equal(isPreErQualifying({ daysToEr: 20, carryRatio: 1.32, baseRatio: 0.88 }), true);  // E20 <= 1.40 + Base<=0.90
   assert.equal(isPreErQualifying({ daysToEr: 20, carryRatio: 1.32, baseRatio: 0.98 }), false); // E20 > 1.15 needs Base<=0.90
 
-  // PF 5+ special highlight tier
-  assert.equal(isPreErElitePf5({ daysToEr: 40, carryRatio: 1.04, baseRatio: 1.05 }), true);
-  assert.equal(isPreErElitePf5({ daysToEr: 20, carryRatio: 1.02, baseRatio: 0.98 }), true);
-  assert.equal(isPreErElitePf5({ daysToEr: 20, carryRatio: 1.12, baseRatio: 0.88 }), true);
-  assert.equal(isPreErElitePf5({ daysToEr: 20, carryRatio: 1.30, baseRatio: 0.88 }), false);
+  // v2 Calm BaseVol / Pullback overlay & tier classification
+  assert.equal(isPreErQualifying({ daysToEr: 40, carryRatio: 1.12, baseRatio: 0.95, baseVol: 0.62, above50: true, ivPct1y: 0.20 }), false); // high BaseVol > 50% rejected
+  assert.equal(isPreErQualifying({ daysToEr: 40, carryRatio: 1.12, baseRatio: 0.95, baseVol: 0.42, above50: true, ivPct1y: 0.55 }), false); // needs Carry<=1.05, <50-DMA, or IV%<=30%
+  assert.equal(classifyPreErTier({ daysToEr: 40, carryRatio: 0.96, baseRatio: 0.92, baseVol: 0.55, above50: false })?.pfNum, 31.2); // Pullback Free-Gamma
+  assert.equal(classifyPreErTier({ daysToEr: 40, carryRatio: 0.96, baseRatio: 0.92, baseVol: 0.40, above50: true })?.pfNum, 18.0);  // Calm Free-Gamma
+  assert.equal(classifyPreErTier({ daysToEr: 40, carryRatio: 1.04, baseRatio: 0.92, baseVol: 0.52, above50: false })?.pfNum, 16.3); // Pullback Low-Carry
+  assert.equal(classifyPreErTier({ daysToEr: 40, carryRatio: 1.04, baseRatio: 0.92, baseVol: 0.42, above50: true })?.pfNum, 13.9);  // Calm Low-Carry
+  assert.equal(classifyPreErTier({ daysToEr: 40, carryRatio: 1.12, baseRatio: 0.92, baseVol: 0.44, above50: true, ivPct1y: 0.22 })?.pfNum, 10.9); // Core v2
+
+  // Elite v2 highlight tier
+  assert.equal(isPreErElitePf5({ daysToEr: 40, carryRatio: 1.04, baseRatio: 0.95, baseVol: 0.42, above50: true }), true);
+  assert.equal(isPreErElitePf5({ daysToEr: 20, carryRatio: 1.04, baseRatio: 0.98, baseVol: 0.55, above50: false }), true);
+  assert.equal(isPreErElitePf5({ daysToEr: 20, carryRatio: 1.12, baseRatio: 0.88, baseVol: 0.42, above50: true }), false);
 
   // Max score = 12
-  assert.equal(scorePreErStraddle({ daysToEr: 40, carryRatio: 0.92, baseRatio: 0.82, realizedVsImplied: 0.90, spreadPct: 2.5 }), 12);
+  assert.equal(scorePreErStraddle({ daysToEr: 40, carryRatio: 0.92, baseRatio: 0.82, baseVol: 0.40, above50: false, realizedVsImplied: 0.90, spreadPct: 2.5 }), 12);
 });
 
 test('decomposeHistoricalEarnings strips 2-day earnings variance and getLiveErStraddle extracts ATM straddle NBBO + live base vol', async () => {
@@ -1005,11 +1014,12 @@ test('computeUnifiedRank (0-100) ranks all 6 strategies by PF (40), Timing (25),
   // Pillar bounds
   assert.ok(extAct.pfPts === 40 && extAct.timingPts === 22 && extAct.winPts === 20);
   assert.ok(extAct.rankScore >= 90 && extAct.rankScore <= 100);
-  // Ordering: Ext+Active > M1/M2 ER Cal > Deep+Active > Pre-ER Straddle E20 > Neg-Rate Tail
+  // Ordering: Ext+Active (26.9 PF) > M1/M2 ER Cal (11.9 PF) & Pre-ER v2 Elite (13.9 PF) > Deep+Active (10.3 PF) > Neg-Rate Tail (2.4 PF)
   assert.ok(extAct.rankScore > erCalM12.rankScore);
+  assert.ok(extAct.rankScore > preErE20.rankScore);
   assert.ok(erCalM12.rankScore > deepAct.rankScore);
-  assert.ok(deepAct.rankScore > preErE20.rankScore);
-  assert.ok(preErE20.rankScore > negRate.rankScore);
+  assert.ok(preErE20.rankScore > deepAct.rankScore);
+  assert.ok(deepAct.rankScore > negRate.rankScore);
   // BIO penalty deducts 3 pts from Downside/Exec on unhedged calendars
   assert.equal(erCalM12.downsidePts - erCalBio.downsidePts, 3);
   assert.equal(erCalBio.metrics.isBioPenalty, true);
