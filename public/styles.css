@@ -5358,6 +5358,17 @@ body.opt-resizing * {
 .strat-pillar-fill.timing { background: linear-gradient(90deg, #0ea5e9, #38bdf8); }
 .strat-pillar-fill.win { background: linear-gradient(90deg, #10b981, #34d399); }
 .strat-pillar-fill.downside { background: linear-gradient(90deg, #8b5cf6, #a78bfa); }
+.strat-pillar-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+}
+.strat-pillar-val.pf { color: #fde047; }
+.strat-pillar-val.timing { color: #7dd3fc; }
+.strat-pillar-val.win { color: #6ee7b7; }
+.strat-pillar-val.downside { color: #c4b5fd; }
 .strat-pillar-note {
   font-size: 10.5px;
   color: #cbd5e1;

@@ -10167,10 +10167,13 @@
   }
 
   function computeClientUnifiedRank(strategyId, row = {}) {
-    if (row.rankBreakdown && Number.isFinite(row.rankBreakdown.rankScore)) return row.rankBreakdown;
+    if (row.rankBreakdown && Number.isFinite(row.rankBreakdown.rankScore) && row.rankBreakdown.metrics?.maxDdLabel) {
+      return row.rankBreakdown;
+    }
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const num = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : NaN);
-    let pf = 2.0, pfLabel = 'PF 2.0', winRatePct = 50.0, holdPts = 8, holdDaysLabel = '20–25d';
+    let pf = 2.0, pfLabel = 'PF 2.0', winRatePct = 50.0, medRoiLabel = '+15%', sampleN = null, maxDdLabel = '−6.0% DD';
+    let holdPts = 8, holdDaysLabel = '20–25d', exitRule = 'Exit ~20d', sizingLabel = 'Full size';
     let triggerPts = 3, timingLabel = 'Coiled baseline', downsideBase = 7, downsideLabel = 'Defined risk';
     let spreadPct = num(row.c25SpreadPct), spreadType = 'call', isBioPenalty = false, qualityAdj = 0;
 
@@ -10180,35 +10183,49 @@
       const sig = num(row.todaySigma);
       const park = num(row.todayParkRatio);
       const strong = (Number.isFinite(sig) && sig >= 1.25) || (Number.isFinite(park) && park >= 1.40);
+      const hotIntraday = Number.isFinite(park) && park >= 1.25;
       pf = num(row.pfNum);
       if (!Number.isFinite(pf)) {
-        if (ext && act) pf = (Number.isFinite(park) && park >= 1.25) ? 58.6 : (strong ? 26.9 : 18.0);
+        if (ext && act) pf = hotIntraday ? 58.6 : (strong ? 26.9 : 18.0);
         else if (ext) pf = 18.5;
         else if (act) pf = strong ? 10.3 : 9.0;
         else pf = 5.0;
       }
       pfLabel = row.pfLabel || `PF ${pf.toFixed(1)}`;
-      if (ext && act) winRatePct = (Number.isFinite(park) && park >= 1.25) ? 87.5 : 84.0;
-      else if (ext) winRatePct = 81.5;
-      else if (act) winRatePct = strong ? 70.9 : 68.1;
-      else winRatePct = 60.4;
-      holdPts = 12; holdDaysLabel = '20–25d';
+      if (ext && act) {
+        winRatePct = hotIntraday ? 87.5 : (strong ? 84.0 : 83.6);
+        medRoiLabel = hotIntraday ? '+76.8% Med' : (strong ? '+66.1% Med' : '+51.7% Med');
+        sampleN = hotIntraday ? 16 : (strong ? 25 : 67);
+        maxDdLabel = hotIntraday ? '−3.5% DD' : '−4.5% DD';
+      } else if (ext) {
+        winRatePct = 81.5; medRoiLabel = '+52.4% Med'; sampleN = 254; maxDdLabel = '−5.5% DD';
+      } else if (act) {
+        winRatePct = strong ? 70.9 : 68.1; medRoiLabel = strong ? '+24.6% Med' : '+22.6% Med';
+        sampleN = strong ? 278 : 361; maxDdLabel = strong ? '−6.5% DD' : '−7.0% DD';
+      } else {
+        winRatePct = 60.4; medRoiLabel = '+15.5% Med'; sampleN = 1460; maxDdLabel = '−7.9% DD';
+      }
+      holdPts = 12; holdDaysLabel = '20–25d'; exitRule = 'Close ~5–7 DTE pre-exp (ex-ER)'; sizingLabel = 'Full size';
       triggerPts = act ? (strong ? 10 : 7) : 3;
       timingLabel = act ? (strong ? '⚡ Active Today (≥1.25σ)' : '⚡ Active Today (≥1.10σ)') : 'Coiled (quiet today)';
-      downsideBase = 8; downsideLabel = `Static ${row.recHedge || '-20d'} hedge (~7.9% DD)`;
+      downsideBase = 8; downsideLabel = `Static ${row.recHedge || '-20d'} hedge`;
       const skew = num(row.callSkewPts);
       if (Number.isFinite(skew)) { if (skew <= -2.5) qualityAdj += 3; else if (skew <= -1.0) qualityAdj += 1; else if (skew > 0) qualityAdj -= 1; }
       if (Number.isFinite(num(row.ivPct1y)) && num(row.ivPct1y) <= 10) qualityAdj += 1;
     } else if (strategyId === 'pre-er-calendar') {
       pf = Number.isFinite(num(row.pfNum)) ? num(row.pfNum) : 4.0;
       pfLabel = row.pfLabel || `PF ${pf.toFixed(1)}`;
-      winRatePct = pf >= 11 ? 75.0 : (pf >= 9 ? 73.0 : 66.0);
       const isM12 = row.pairType === 'M1/M2';
-      holdPts = isM12 ? 15 : 10; holdDaysLabel = isM12 ? '10–18d (pre-M1)' : '20–28d (15d pre-ER)';
+      if (pf >= 11) { winRatePct = 75.0; medRoiLabel = '+50.9% Med'; sampleN = 112; maxDdLabel = '−1.7% DD'; }
+      else if (pf >= 9) { winRatePct = 73.0; medRoiLabel = '+53.2% Med'; sampleN = 65; maxDdLabel = '−1.9% DD'; }
+      else { winRatePct = 66.0; medRoiLabel = '+28.4% Med'; sampleN = 943; maxDdLabel = '−3.2% DD'; }
+      holdPts = isM12 ? 15 : 10; holdDaysLabel = isM12 ? '10–18d' : '20–28d';
+      exitRule = isM12 ? 'Exit 1d pre-M1 expiry' : 'Exit 15d pre-ER';
       triggerPts = isM12 ? 8 : 5; timingLabel = isM12 ? `ER +${row.erAfterFront ?? '?'}d after M1` : 'M2/M3 DoubleCheap';
       isBioPenalty = Boolean(row.isBiotech);
       downsideBase = 9 - (isBioPenalty ? 3 : 0);
-      downsideLabel = isBioPenalty ? 'Low-DD Cal (−3 ⚠ BIO risk)' : 'Unhedged Cal (~1.7–1.9% DD)';
+      downsideLabel = isBioPenalty ? 'Unhedged Cal (−3 ⚠ BIO)' : 'Unhedged Calendar';
+      sizingLabel = isBioPenalty ? '½ size (⚠ BIO)' : 'Full size';
       spreadPct = Number.isFinite(num(row.maxLegSpreadPct)) ? num(row.maxLegSpreadPct) : num(row.c25SpreadPct);
       spreadType = 'cal';
       const fwd = num(row.fwdVolRatio);
@@ -10217,46 +10234,54 @@
     } else if (strategyId === 'cheap-time-spread') {
       pf = Number.isFinite(num(row.pfNum)) ? num(row.pfNum) : 4.6;
       pfLabel = row.pfLabel || `PF ${pf.toFixed(1)}`;
-      winRatePct = pf >= 10 ? 74.0 : (pf >= 4.5 ? 67.0 : 62.0);
       const isM12 = row.pairType === 'M1/M2';
+      if (pf >= 10) { winRatePct = 74.0; medRoiLabel = '+41.5% Med'; sampleN = 48; maxDdLabel = '−2.1% DD'; }
+      else if (pf >= 4.5) { winRatePct = 67.0; medRoiLabel = '+23.0% Med'; sampleN = 220; maxDdLabel = '−3.6% DD'; }
+      else { winRatePct = 62.0; medRoiLabel = '+16.0% Med'; sampleN = 280; maxDdLabel = '−4.5% DD'; }
       holdPts = isM12 ? 12 : 9; holdDaysLabel = isM12 ? '18–22d' : '22–28d';
+      exitRule = isM12 ? 'Exit ~15–20d (pre-M1)' : 'Exit ~20–25d';
       triggerPts = pf >= 10 ? 5 : 4; timingLabel = row.tsTag || 'Cheap Calendar';
       isBioPenalty = Boolean(row.isBiotech);
       downsideBase = 9 - (isBioPenalty ? 3 : 0);
-      downsideLabel = isBioPenalty ? 'Low-DD Cal (−3 ⚠ BIO risk)' : 'Unhedged Cal (~2–3% DD)';
+      downsideLabel = isBioPenalty ? 'Unhedged Cal (−3 ⚠ BIO)' : 'Unhedged Calendar';
+      sizingLabel = isBioPenalty ? '½ size (⚠ BIO)' : 'Full size';
       spreadPct = Number.isFinite(num(row.maxLegSpreadPct)) ? num(row.maxLegSpreadPct) : num(row.c25SpreadPct);
       spreadType = 'cal';
       if (Number.isFinite(num(row.backVsBase)) && num(row.backVsBase) <= 0.88) qualityAdj += 2;
       if (Number.isFinite(num(row.minOi)) && num(row.minOi) >= 1000) qualityAdj += 1;
     } else if (strategyId === 'pre-er-straddle') {
       const elite = Boolean(row.elitePf5);
-      pf = elite ? 6.0 : 4.5; pfLabel = elite ? 'PF 5+' : 'PF 4+';
-      winRatePct = elite ? 68.0 : 62.0;
+      pf = elite ? 6.0 : 4.5; pfLabel = elite ? '6.0 PF (5+)' : '4.5 PF (4+)';
+      winRatePct = elite ? 68.0 : 62.0; medRoiLabel = elite ? '+21.2% Med' : '+14.2% Med';
+      sampleN = elite ? 85 : 190; maxDdLabel = elite ? '−4.1% DD' : '−5.4% DD';
       const dEr = num(row.daysToEr);
       const isE20 = Number.isFinite(dEr) && dEr <= 25;
-      holdPts = isE20 ? 14 : 7; holdDaysLabel = Number.isFinite(dEr) ? `${Math.max(1, Math.round(dEr - 1))}d (exit T-1)` : '20–35d';
+      holdPts = isE20 ? 14 : 7; holdDaysLabel = Number.isFinite(dEr) ? `${Math.max(1, Math.round(dEr - 1))}d` : '20–35d';
+      exitRule = 'Exit T−1 day before ER';
       triggerPts = isE20 ? 7 : 4; timingLabel = isE20 ? 'E20 Pre-ER Window' : 'E40 Pre-ER Carry';
-      downsideBase = 9; downsideLabel = 'Daily EOD Δ-Hedge (exit pre-ER)'; spreadType = 'straddle';
+      downsideBase = 9; downsideLabel = 'Daily EOD Δ-Hedge'; sizingLabel = 'Full size'; spreadType = 'straddle';
       if (Number.isFinite(num(row.carryRatio)) && num(row.carryRatio) <= 0.95) qualityAdj += 2;
       if (Number.isFinite(num(row.baseRatio)) && num(row.baseRatio) <= 0.85) qualityAdj += 2;
     } else if (strategyId === 'intraday-vol-iv30') {
       const elite = Boolean(row.elitePf10);
-      pf = elite ? 6.5 : 4.5; pfLabel = elite ? 'PF 6+' : 'PF 4.5+';
-      winRatePct = elite ? 64.0 : 59.0;
-      holdPts = 12; holdDaysLabel = '~20d';
+      pf = elite ? 6.5 : 4.5; pfLabel = elite ? '6.5 PF (6+)' : '4.5 PF';
+      winRatePct = elite ? 64.0 : 59.0; medRoiLabel = elite ? '+24.8% Med' : '+16.5% Med';
+      sampleN = elite ? 95 : 180; maxDdLabel = elite ? '−5.2% DD' : '−6.8% DD';
+      holdPts = 12; holdDaysLabel = '~20d'; exitRule = 'Exit ~20d / 5–7 DTE pre-exp';
       const ratio = num(row.parkIvRatio);
       triggerPts = (Number.isFinite(ratio) && ratio >= 1.50) ? 8 : 6;
       timingLabel = Number.isFinite(ratio) ? `Intraday ${ratio.toFixed(2)}× IV30` : 'Hot Intraday Vol';
-      downsideBase = 8; downsideLabel = 'Daily EOD Δ-Hedge'; spreadType = 'straddle';
+      downsideBase = 8; downsideLabel = 'Daily EOD Δ-Hedge'; sizingLabel = 'Full size'; spreadType = 'straddle';
       if (Number.isFinite(ratio) && ratio >= 1.65) qualityAdj += 2;
       if (Number.isFinite(num(row.termRatio)) && num(row.termRatio) <= 0.88) qualityAdj += 1;
     } else if (strategyId === 'neg-rate-coiled') {
-      pf = 2.4; pfLabel = 'PF 2.4'; winRatePct = 50.0;
-      holdPts = 8; holdDaysLabel = '21–30d';
+      pf = 2.4; pfLabel = '2.4 PF'; winRatePct = 50.0; medRoiLabel = '+52.9% Avg (Tail)';
+      sampleN = 31; maxDdLabel = '−3.0% DD (½ sz)';
+      holdPts = 8; holdDaysLabel = '21–30d'; exitRule = 'Scale out on squeeze / ~10 DTE';
       const reb = num(row.rebateRate);
       triggerPts = (Number.isFinite(reb) && reb <= -15) ? 5 : 3;
       timingLabel = Number.isFinite(reb) ? `Rebate ${reb.toFixed(1)}%` : 'Coiled HTB';
-      downsideBase = 4; downsideLabel = 'Unhedged convex tail (½ size)'; spreadType = 'call';
+      downsideBase = 4; downsideLabel = 'Unhedged defined risk'; sizingLabel = '½ size (tail)'; spreadType = 'call';
       if (Number.isFinite(num(row.callSkewPts)) && num(row.callSkewPts) <= -1.0) qualityAdj += 2;
       if (Number.isFinite(num(row.termRatio)) && num(row.termRatio) <= 0.88) qualityAdj += 1;
     }
@@ -10277,7 +10302,8 @@
       rankScore, pfPts, timingPts, winPts, downsidePts, qualityAdj,
       metrics: {
         pf: Number(pf.toFixed(1)), pfLabel, winRatePct: Number(winRatePct.toFixed(1)),
-        holdDaysLabel, timingLabel, downsideLabel,
+        medRoiLabel, sampleN, maxDdLabel,
+        holdDaysLabel, exitRule, timingLabel, downsideLabel, sizingLabel,
         spreadPct: Number.isFinite(spreadPct) ? Number(spreadPct.toFixed(1)) : null,
         isBioPenalty
       }
@@ -10289,6 +10315,8 @@
     const stratDef = stratDefs.find(d => d.id === rowStratId);
     const stratTitle = stratDef?.name || r._strategyName || rowStratId;
     const kvs = [];
+    if (m.sizingLabel) kvs.push(['Sizing', m.sizingLabel]);
+    if (m.exitRule) kvs.push(['Exit Rule', m.exitRule]);
     if (m.spreadPct != null) kvs.push(['Live Spread', `${m.spreadPct}%`]);
     if (r.c25Mid != null) kvs.push(['Mid', `$${Number(r.c25Mid).toFixed(2)}`]);
     if (r.c25Oi != null || r.minOi != null) kvs.push(['OI', Number(r.minOi ?? r.c25Oi).toLocaleString()]);
@@ -10326,6 +10354,15 @@
     kvs.push(['Raw Strat Score', `${r.score ?? '-'}`]);
     if (rank.qualityAdj !== 0) kvs.push(['Tier Tie-Break', `${rank.qualityAdj > 0 ? '+' : ''}${rank.qualityAdj} pts`]);
 
+    const pfHeadline = m.pf != null ? `${Number(m.pf).toFixed(1)} PF` : (m.pfLabel || '-');
+    const pfSub = [m.sampleN ? `n=${m.sampleN.toLocaleString()} trades` : '', m.medRoiLabel || ''].filter(Boolean).join(' · ');
+    const timingHeadline = `${m.holdDaysLabel || '~20d'} Hold`;
+    const timingSub = m.timingLabel || m.exitRule || '-';
+    const winHeadline = m.winRatePct != null ? `${Number(m.winRatePct).toFixed(1)}% Win` : '-';
+    const winSub = m.medRoiLabel ? `${m.medRoiLabel} typical outcome` : 'Backtested win rate';
+    const ddHeadline = m.maxDdLabel || 'Defined Risk';
+    const ddSub = `${m.downsideLabel || '-'}${m.spreadPct != null ? ` · ${m.spreadPct}% sprd` : ''}`;
+
     const kvHtml = kvs.map(([k, v]) => `<span class="strat-metric-kv"><span class="strat-metric-k">${escHtml(k)}:</span><span class="strat-metric-v mono">${escHtml(String(v))}</span></span>`).join('');
     return `<tr class="strat-detail-row" data-strat-detail="${escHtml(rowStratId + ':' + r.ticker)}">
       <td colspan="${colCount}">
@@ -10344,23 +10381,27 @@
           <div class="strat-pillars-grid">
             <div class="strat-pillar-card">
               <div class="strat-pillar-top"><span>Profit Factor (40%)</span><span class="strat-pillar-pts mono">${rank.pfPts}/40</span></div>
+              <div class="strat-pillar-val pf mono">${escHtml(pfHeadline)}</div>
               <div class="strat-pillar-track"><div class="strat-pillar-fill pf" style="width:${Math.round((rank.pfPts / 40) * 100)}%"></div></div>
-              <div class="strat-pillar-note mono">${escHtml(m.pfLabel || '-')} backtested</div>
+              <div class="strat-pillar-note mono" title="${escHtml(pfSub)}">${escHtml(pfSub || 'Backtested cohort')}</div>
             </div>
             <div class="strat-pillar-card">
               <div class="strat-pillar-top"><span>Timing &amp; Velocity (25%)</span><span class="strat-pillar-pts mono">${rank.timingPts}/25</span></div>
+              <div class="strat-pillar-val timing mono">${escHtml(timingHeadline)}</div>
               <div class="strat-pillar-track"><div class="strat-pillar-fill timing" style="width:${Math.round((rank.timingPts / 25) * 100)}%"></div></div>
-              <div class="strat-pillar-note">${escHtml(m.holdDaysLabel || '-')} · ${escHtml(m.timingLabel || '-')}</div>
+              <div class="strat-pillar-note" title="${escHtml(timingSub)} · ${escHtml(m.exitRule || '')}">${escHtml(timingSub)}</div>
             </div>
             <div class="strat-pillar-card">
               <div class="strat-pillar-top"><span>Win Rate (20%)</span><span class="strat-pillar-pts mono">${rank.winPts}/20</span></div>
+              <div class="strat-pillar-val win mono">${escHtml(winHeadline)}</div>
               <div class="strat-pillar-track"><div class="strat-pillar-fill win" style="width:${Math.round((rank.winPts / 20) * 100)}%"></div></div>
-              <div class="strat-pillar-note mono">${m.winRatePct != null ? m.winRatePct.toFixed(1) + '% backtested Win' : '-'}</div>
+              <div class="strat-pillar-note mono" title="${escHtml(winSub)}">${escHtml(winSub)}</div>
             </div>
             <div class="strat-pillar-card">
               <div class="strat-pillar-top"><span>Downside &amp; Exec (15%)</span><span class="strat-pillar-pts mono">${rank.downsidePts}/15</span></div>
+              <div class="strat-pillar-val downside mono">${escHtml(ddHeadline)}</div>
               <div class="strat-pillar-track"><div class="strat-pillar-fill downside" style="width:${Math.round((rank.downsidePts / 15) * 100)}%"></div></div>
-              <div class="strat-pillar-note">${escHtml(m.downsideLabel || '-')}${m.spreadPct != null ? ` · ${m.spreadPct}% sprd` : ''}</div>
+              <div class="strat-pillar-note" title="${escHtml(ddSub)}">${escHtml(ddSub)}</div>
             </div>
           </div>
           <div class="strat-metrics-strip">${kvHtml}</div>
