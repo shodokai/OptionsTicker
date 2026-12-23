@@ -980,6 +980,7 @@
     btnStratTest: $('btn-strat-test'),
     btnOptTdIv: $('btn-opt-td-iv'),
     btnOptTdIvInfo: $('btn-opt-td-iv-info'),
+    btnStratTdIv: $('btn-strat-td-iv'),
     btnOptTestStrat: $('btn-opt-test-strat'),
     stratThead: $('strat-thead'),
     stratTbody: $('strat-tbody'),
@@ -3727,21 +3728,46 @@
     }
   }
 
+  function formatStratOptIv(rawIv, expiryIso, ticker) {
+    if (rawIv === null || rawIv === undefined || !Number.isFinite(Number(rawIv))) {
+      return { text: '-', title: '', dispIv: null };
+    }
+    const raw = Number(rawIv);
+    if (!optTdIvEnabled || !expiryIso) {
+      return {
+        text: `${raw.toFixed(1)}%`,
+        title: `Raw UW Calendar IV ${raw.toFixed(1)}% (turn on TD IV to adjust for weekends/holidays & intraday decay)`,
+        dispIv: raw
+      };
+    }
+    const tdInfo = getClientExpiryTdIvInfo(expiryIso, Date.now(), ticker);
+    const disp = raw * tdInfo.mult;
+    const curveLbl = tdInfo.curve === 'stock' ? 'Single-Stock curve' : 'Index/ETF curve';
+    return {
+      text: `${disp.toFixed(1)}%`,
+      title: `TD IV ${disp.toFixed(1)}% · Raw UW IV ${raw.toFixed(1)}% (${tdInfo.effVarDays} eff var d / ${tdInfo.calDays} cal d · ×${tdInfo.mult.toFixed(3)} · ${curveLbl})`,
+      dispIv: disp
+    };
+  }
+
   function syncOptTdIvButton() {
-    if (!els.btnOptTdIv) return;
-    els.btnOptTdIv.classList.toggle('active', optTdIvEnabled);
-    els.btnOptTdIv.textContent = optTdIvEnabled ? 'TD IV: ON' : 'TD IV: OFF';
+    for (const btn of [els.btnOptTdIv, els.btnStratTdIv]) {
+      if (!btn) continue;
+      btn.classList.toggle('active', optTdIvEnabled);
+      btn.textContent = optTdIvEnabled ? 'TD IV: ON' : 'TD IV: OFF';
+    }
+  }
+  function toggleTdIvMode() {
+    optTdIvEnabled = !optTdIvEnabled;
+    try { localStorage.setItem('ot_opt_td_iv', optTdIvEnabled ? '1' : '0'); } catch {}
+    syncOptTdIvButton();
+    renderOptTermRibbon();
+    renderOptTableBody();
+    if (typeof renderStrategiesTable === 'function') renderStrategiesTable();
   }
   syncOptTdIvButton();
-  if (els.btnOptTdIv) {
-    els.btnOptTdIv.addEventListener('click', () => {
-      optTdIvEnabled = !optTdIvEnabled;
-      try { localStorage.setItem('ot_opt_td_iv', optTdIvEnabled ? '1' : '0'); } catch {}
-      syncOptTdIvButton();
-      renderOptTermRibbon();
-      renderOptTableBody();
-    });
-  }
+  if (els.btnOptTdIv) els.btnOptTdIv.addEventListener('click', toggleTdIvMode);
+  if (els.btnStratTdIv) els.btnStratTdIv.addEventListener('click', toggleTdIvMode);
   if (els.btnOptTdIvInfo) {
     els.btnOptTdIvInfo.addEventListener('click', () => switchView('info'));
   }
@@ -10694,7 +10720,7 @@
           { key: 'expiry', label: 'Contract' },
           { key: 'c25Mid', label: 'NBBO', num: true },
           { key: 'c25Vol', label: 'Vol', num: true },
-          { key: 'c25IV', label: 'Opt IV', num: true },
+          { key: 'c25IV', label: optTdIvEnabled ? 'Opt TD IV' : 'Opt IV', num: true },
           { key: 'callSkewPts', label: 'Edge Metric', num: true },
           { key: 'nextEr', label: 'Next ER' },
           { key: 'recHedge', label: 'Hedge' },
@@ -10715,7 +10741,7 @@
             { key: 'expiry', label: '25d Call' },
             { key: 'c25Mid', label: 'NBBO', num: true },
             { key: 'c25Vol', label: 'Vol', num: true },
-            { key: 'c25IV', label: '25d IV', num: true },
+            { key: 'c25IV', label: optTdIvEnabled ? '25d TD IV' : '25d IV', num: true },
             { key: 'callSkewPts', label: '25dC-ATM', num: true },
             { key: 'nextEr', label: 'Next ER' },
             { key: 'rankScore', label: 'Rank', num: true },
@@ -10764,7 +10790,7 @@
                   { key: 'frontExp', label: 'Spread' },
                   { key: 'calMid', label: 'Cal $', num: true },
                   { key: 'calPctOfBack', label: '% Back', num: true },
-                  { key: 'frontIvPct', label: 'F / B IV', num: true },
+                  { key: 'frontIvPct', label: optTdIvEnabled ? 'F/B TD IV' : 'F / B IV', num: true },
                   { key: 'backVsBase', label: 'Back/Base', num: true },
                   { key: 'minOi', label: 'Min OI', num: true },
                   { key: 'nextEr', label: 'Next ER' },
@@ -10800,7 +10826,7 @@
                 { key: 'expiry', label: '25d Call' },
                 { key: 'c25Mid', label: 'NBBO', num: true },
                 { key: 'c25Vol', label: 'Vol', num: true },
-                { key: 'c25IV', label: '25d IV', num: true },
+                { key: 'c25IV', label: optTdIvEnabled ? '25d TD IV' : '25d IV', num: true },
                 { key: 'callSkewPts', label: '25dC-ATM', num: true },
                 { key: 'nextEr', label: 'Next ER' },
                 { key: 'recHedge', label: 'Hedge' },
@@ -10973,7 +10999,10 @@
       const c25VolTitle = r.c25Oi != null
         ? `${isRowTs ? 'Calendar Combined Vol · Min Leg' : (isRowStrd ? 'Straddle' : '25d Call') + ' Strike Vol ·'} OI ${Number(r.c25Oi).toLocaleString()}`
         : 'Chosen Strike Volume';
-      const c25IvStr = r.c25IV != null ? `${r.c25IV.toFixed(1)}%` : '-';
+      const ivExpiry = (isRowTs || isRowErCal) ? (r.backExp || r.expiry) : r.expiry;
+      const c25IvFmt = formatStratOptIv(r.c25IV, ivExpiry, r.ticker);
+      const c25IvStr = c25IvFmt.text;
+      const c25IvTitleAttr = c25IvFmt.title ? ` title="${escHtml(c25IvFmt.title)}"` : '';
       const nextErStr = nextErValid ? String(r.nextEr).slice(5, 10) : '-';
       const nextErTitle = nextErValid
         ? `Next Earnings: ${r.nextEr}${nextErDays != null ? ` (${nextErDays}d)` : ''}`
@@ -11053,7 +11082,7 @@
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
           <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
-          <td data-sc="iv" class="num mono">${c25IvStr}</td>
+          <td data-sc="iv" class="num mono"${c25IvTitleAttr}>${c25IvStr}</td>
           ${metricCell}
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td><span class="${hedgeCls}">${escHtml(r.recHedge || '-20d')}</span></td>
@@ -11079,7 +11108,7 @@
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
           <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
-          <td data-sc="iv" class="num mono">${c25IvStr}</td>
+          <td data-sc="iv" class="num mono"${c25IvTitleAttr}>${c25IvStr}</td>
           <td class="num mono ${skewCls}">${skewStr}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td class="num mono">${rankPillHtml}</td>
@@ -11137,9 +11166,18 @@
       }
 
       if (isTs) {
-        const fbIvStr = (r.frontIvPct != null || r.backIvPct != null)
-          ? `${r.frontIvPct != null ? r.frontIvPct.toFixed(1) : '-'} / ${r.backIvPct != null ? r.backIvPct.toFixed(1) : '-'}`
+        const fRaw = r.frontIvRawPct ?? r.frontIvPct;
+        const bRaw = r.backIvRawPct ?? r.backIvPct;
+        const fFmt = formatStratOptIv(fRaw, r.frontExp, r.ticker);
+        const bFmt = formatStratOptIv(bRaw, r.backExp, r.ticker);
+        const fbIvStr = (fFmt.dispIv != null || bFmt.dispIv != null)
+          ? `${fFmt.dispIv != null ? fFmt.dispIv.toFixed(1) : '-'} / ${bFmt.dispIv != null ? bFmt.dispIv.toFixed(1) : '-'}`
           : '-';
+        const fbIvTip = [
+          optTdIvEnabled ? 'Front / Back Leg TD IV %' : 'Front / Back Leg Raw UW IV %',
+          fFmt.title ? `Front: ${fFmt.title}` : '',
+          bFmt.title ? `Back: ${bFmt.title}` : ''
+        ].filter(Boolean).join('\n');
         const baseCls = r.backVsBase != null && r.backVsBase <= 1.00 ? 'strat-term-extreme' : (r.backVsBase != null && r.backVsBase <= 1.15 ? 'strat-skew-cheap' : '');
         return `<tr${rowClsAttr}${rowKeyAttr}>
           <td class="mono" title="${escHtml(tsBreakdownTitle)}">${tickerBtnHtml}${bioWarnBadge}${newBadge}</td>
@@ -11148,7 +11186,7 @@
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(tsSpreadLabel)}</strong></td>
           <td data-sc="calMid" class="num mono" title="${escHtml(tsBreakdownTitle)}">$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</td>
           <td data-sc="calPct" class="num mono ${isEliteTs ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(tsBreakdownTitle)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
-          <td data-sc="fbIv" class="num mono" title="Front Leg IV % / Back Leg IV %">${fbIvStr}</td>
+          <td data-sc="fbIv" class="num mono" title="${escHtml(fbIvTip)}">${fbIvStr}</td>
           <td class="num mono ${baseCls}" title="Back Leg IV ÷ 1Y Median Base Vol (${r.baseVolPct ?? '-'}%)">${r.backVsBase != null ? r.backVsBase.toFixed(2) + '×' : '-'}</td>
           <td class="num mono" title="Minimum Open Interest across Front & Back legs">${r.minOi != null ? Number(r.minOi).toLocaleString() : '-'}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
@@ -11205,7 +11243,7 @@
         <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
         <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
         <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
-        <td data-sc="iv" class="num mono">${c25IvStr}</td>
+        <td data-sc="iv" class="num mono"${c25IvTitleAttr}>${c25IvStr}</td>
         <td class="num mono ${skewCls}">${skewStr}</td>
         <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
         <td><span class="strat-hedge-pill">${escHtml(r.recHedge || '-20d')}</span></td>
@@ -11352,7 +11390,9 @@
             if (tr) {
               const td = tr.querySelector('td[data-sc="iv"]');
               if (td) {
-                td.textContent = `${r.c25IV}%`;
+                const ivFmt = formatStratOptIv(r.c25IV, r.expiry, r.ticker);
+                td.textContent = ivFmt.text;
+                if (ivFmt.title) td.title = ivFmt.title;
                 flashOptCell(td, r.c25IV - prevIv);
               }
             }
@@ -11430,11 +11470,18 @@
             }
           }
           if ((fLeg?.iv || bLeg?.iv) && tr) {
-            if (Number.isFinite(fLeg?.iv)) r.frontIvPct = Number(fLeg.iv.toFixed(1));
-            if (Number.isFinite(bLeg?.iv)) r.backIvPct = r.c25IV = Number(bLeg.iv.toFixed(1));
+            if (Number.isFinite(fLeg?.iv)) r.frontIvRawPct = r.frontIvPct = Number(fLeg.iv.toFixed(1));
+            if (Number.isFinite(bLeg?.iv)) r.backIvRawPct = r.backIvPct = r.c25IV = Number(bLeg.iv.toFixed(1));
+            const fFmt = formatStratOptIv(r.frontIvRawPct ?? r.frontIvPct, r.frontExp, r.ticker);
+            const bFmt = formatStratOptIv(r.backIvRawPct ?? r.backIvPct, r.backExp, r.ticker);
             const tdFb = tr.querySelector('td[data-sc="fbIv"]');
             if (tdFb) {
-              tdFb.textContent = `${r.frontIvPct != null ? r.frontIvPct.toFixed(1) : '-'} / ${r.backIvPct != null ? r.backIvPct.toFixed(1) : '-'}`;
+              tdFb.textContent = `${fFmt.dispIv != null ? fFmt.dispIv.toFixed(1) : '-'} / ${bFmt.dispIv != null ? bFmt.dispIv.toFixed(1) : '-'}`;
+            }
+            const tdIv = tr.querySelector('td[data-sc="iv"]');
+            if (tdIv && bFmt.dispIv != null) {
+              tdIv.textContent = bFmt.text;
+              if (bFmt.title) tdIv.title = bFmt.title;
             }
           }
         }
