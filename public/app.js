@@ -9804,7 +9804,8 @@
   let stratLoaded = false;
   let stratRunning = false;
   let stratUnreadAlerts = 0;
-  let stratSort = { key: 'score', dir: 'desc' };
+  let stratSort = { key: 'rankScore', dir: 'desc' };
+  const stratExpandedKeys = new Set();
 
   const STRAT_LOCAL_CACHE_KEY = 'ot_strategies_cache_v1';
 
@@ -10165,6 +10166,209 @@
     }
   }
 
+  function computeClientUnifiedRank(strategyId, row = {}) {
+    if (row.rankBreakdown && Number.isFinite(row.rankBreakdown.rankScore)) return row.rankBreakdown;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const num = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : NaN);
+    let pf = 2.0, pfLabel = 'PF 2.0', winRatePct = 50.0, holdPts = 8, holdDaysLabel = '20–25d';
+    let triggerPts = 3, timingLabel = 'Coiled baseline', downsideBase = 7, downsideLabel = 'Defined risk';
+    let spreadPct = num(row.c25SpreadPct), spreadType = 'call', isBioPenalty = false, qualityAdj = 0;
+
+    if (strategyId === 'deep-contango-25d') {
+      const ext = Boolean(row.extremeContango) || (num(row.termRatio) <= 0.80);
+      const act = Boolean(row.activeToday);
+      const sig = num(row.todaySigma);
+      const park = num(row.todayParkRatio);
+      const strong = (Number.isFinite(sig) && sig >= 1.25) || (Number.isFinite(park) && park >= 1.40);
+      pf = num(row.pfNum);
+      if (!Number.isFinite(pf)) {
+        if (ext && act) pf = (Number.isFinite(park) && park >= 1.25) ? 58.6 : (strong ? 26.9 : 18.0);
+        else if (ext) pf = 18.5;
+        else if (act) pf = strong ? 10.3 : 9.0;
+        else pf = 5.0;
+      }
+      pfLabel = row.pfLabel || `PF ${pf.toFixed(1)}`;
+      if (ext && act) winRatePct = (Number.isFinite(park) && park >= 1.25) ? 87.5 : 84.0;
+      else if (ext) winRatePct = 81.5;
+      else if (act) winRatePct = strong ? 70.9 : 68.1;
+      else winRatePct = 60.4;
+      holdPts = 12; holdDaysLabel = '20–25d';
+      triggerPts = act ? (strong ? 10 : 7) : 3;
+      timingLabel = act ? (strong ? '⚡ Active Today (≥1.25σ)' : '⚡ Active Today (≥1.10σ)') : 'Coiled (quiet today)';
+      downsideBase = 8; downsideLabel = `Static ${row.recHedge || '-20d'} hedge (~7.9% DD)`;
+      const skew = num(row.callSkewPts);
+      if (Number.isFinite(skew)) { if (skew <= -2.5) qualityAdj += 3; else if (skew <= -1.0) qualityAdj += 1; else if (skew > 0) qualityAdj -= 1; }
+      if (Number.isFinite(num(row.ivPct1y)) && num(row.ivPct1y) <= 10) qualityAdj += 1;
+    } else if (strategyId === 'pre-er-calendar') {
+      pf = Number.isFinite(num(row.pfNum)) ? num(row.pfNum) : 4.0;
+      pfLabel = row.pfLabel || `PF ${pf.toFixed(1)}`;
+      winRatePct = pf >= 11 ? 75.0 : (pf >= 9 ? 73.0 : 66.0);
+      const isM12 = row.pairType === 'M1/M2';
+      holdPts = isM12 ? 15 : 10; holdDaysLabel = isM12 ? '10–18d (pre-M1)' : '20–28d (15d pre-ER)';
+      triggerPts = isM12 ? 8 : 5; timingLabel = isM12 ? `ER +${row.erAfterFront ?? '?'}d after M1` : 'M2/M3 DoubleCheap';
+      isBioPenalty = Boolean(row.isBiotech);
+      downsideBase = 9 - (isBioPenalty ? 3 : 0);
+      downsideLabel = isBioPenalty ? 'Low-DD Cal (−3 ⚠ BIO risk)' : 'Unhedged Cal (~1.7–1.9% DD)';
+      spreadPct = Number.isFinite(num(row.maxLegSpreadPct)) ? num(row.maxLegSpreadPct) : num(row.c25SpreadPct);
+      spreadType = 'cal';
+      const fwd = num(row.fwdVolRatio);
+      if (Number.isFinite(fwd)) { if (fwd <= 0.72) qualityAdj += 2; else if (fwd <= 0.80) qualityAdj += 1; }
+      if (Number.isFinite(num(row.minOi)) && num(row.minOi) >= 1000) qualityAdj += 1;
+    } else if (strategyId === 'cheap-time-spread') {
+      pf = Number.isFinite(num(row.pfNum)) ? num(row.pfNum) : 4.6;
+      pfLabel = row.pfLabel || `PF ${pf.toFixed(1)}`;
+      winRatePct = pf >= 10 ? 74.0 : (pf >= 4.5 ? 67.0 : 62.0);
+      const isM12 = row.pairType === 'M1/M2';
+      holdPts = isM12 ? 12 : 9; holdDaysLabel = isM12 ? '18–22d' : '22–28d';
+      triggerPts = pf >= 10 ? 5 : 4; timingLabel = row.tsTag || 'Cheap Calendar';
+      isBioPenalty = Boolean(row.isBiotech);
+      downsideBase = 9 - (isBioPenalty ? 3 : 0);
+      downsideLabel = isBioPenalty ? 'Low-DD Cal (−3 ⚠ BIO risk)' : 'Unhedged Cal (~2–3% DD)';
+      spreadPct = Number.isFinite(num(row.maxLegSpreadPct)) ? num(row.maxLegSpreadPct) : num(row.c25SpreadPct);
+      spreadType = 'cal';
+      if (Number.isFinite(num(row.backVsBase)) && num(row.backVsBase) <= 0.88) qualityAdj += 2;
+      if (Number.isFinite(num(row.minOi)) && num(row.minOi) >= 1000) qualityAdj += 1;
+    } else if (strategyId === 'pre-er-straddle') {
+      const elite = Boolean(row.elitePf5);
+      pf = elite ? 6.0 : 4.5; pfLabel = elite ? 'PF 5+' : 'PF 4+';
+      winRatePct = elite ? 68.0 : 62.0;
+      const dEr = num(row.daysToEr);
+      const isE20 = Number.isFinite(dEr) && dEr <= 25;
+      holdPts = isE20 ? 14 : 7; holdDaysLabel = Number.isFinite(dEr) ? `${Math.max(1, Math.round(dEr - 1))}d (exit T-1)` : '20–35d';
+      triggerPts = isE20 ? 7 : 4; timingLabel = isE20 ? 'E20 Pre-ER Window' : 'E40 Pre-ER Carry';
+      downsideBase = 9; downsideLabel = 'Daily EOD Δ-Hedge (exit pre-ER)'; spreadType = 'straddle';
+      if (Number.isFinite(num(row.carryRatio)) && num(row.carryRatio) <= 0.95) qualityAdj += 2;
+      if (Number.isFinite(num(row.baseRatio)) && num(row.baseRatio) <= 0.85) qualityAdj += 2;
+    } else if (strategyId === 'intraday-vol-iv30') {
+      const elite = Boolean(row.elitePf10);
+      pf = elite ? 6.5 : 4.5; pfLabel = elite ? 'PF 6+' : 'PF 4.5+';
+      winRatePct = elite ? 64.0 : 59.0;
+      holdPts = 12; holdDaysLabel = '~20d';
+      const ratio = num(row.parkIvRatio);
+      triggerPts = (Number.isFinite(ratio) && ratio >= 1.50) ? 8 : 6;
+      timingLabel = Number.isFinite(ratio) ? `Intraday ${ratio.toFixed(2)}× IV30` : 'Hot Intraday Vol';
+      downsideBase = 8; downsideLabel = 'Daily EOD Δ-Hedge'; spreadType = 'straddle';
+      if (Number.isFinite(ratio) && ratio >= 1.65) qualityAdj += 2;
+      if (Number.isFinite(num(row.termRatio)) && num(row.termRatio) <= 0.88) qualityAdj += 1;
+    } else if (strategyId === 'neg-rate-coiled') {
+      pf = 2.4; pfLabel = 'PF 2.4'; winRatePct = 50.0;
+      holdPts = 8; holdDaysLabel = '21–30d';
+      const reb = num(row.rebateRate);
+      triggerPts = (Number.isFinite(reb) && reb <= -15) ? 5 : 3;
+      timingLabel = Number.isFinite(reb) ? `Rebate ${reb.toFixed(1)}%` : 'Coiled HTB';
+      downsideBase = 4; downsideLabel = 'Unhedged convex tail (½ size)'; spreadType = 'call';
+      if (Number.isFinite(num(row.callSkewPts)) && num(row.callSkewPts) <= -1.0) qualityAdj += 2;
+      if (Number.isFinite(num(row.termRatio)) && num(row.termRatio) <= 0.88) qualityAdj += 1;
+    }
+
+    const pfPts = clamp(Math.round(40 * (Math.log(Math.max(1, pf)) / Math.log(25))), 0, 40);
+    const timingPts = clamp(holdPts + triggerPts, 0, 25);
+    const winPts = clamp(Math.round(((winRatePct - 40) / 45) * 20), 0, 20);
+    let spreadPts = 3;
+    if (Number.isFinite(spreadPct)) {
+      if (spreadType === 'straddle') spreadPts = spreadPct <= 3.5 ? 5 : (spreadPct <= 5.5 ? 4 : (spreadPct <= 7.0 ? 2 : 1));
+      else if (spreadType === 'cal') spreadPts = spreadPct <= 8.0 ? 5 : (spreadPct <= 14.0 ? 4 : (spreadPct <= 20.0 ? 2 : 1));
+      else spreadPts = spreadPct <= 8.0 ? 5 : (spreadPct <= 15.0 ? 4 : (spreadPct <= 22.0 ? 2 : 1));
+    }
+    const downsidePts = clamp(downsideBase + spreadPts, 0, 15);
+    qualityAdj = clamp(qualityAdj, -4, 4);
+    const rankScore = clamp(pfPts + timingPts + winPts + downsidePts + qualityAdj, 0, 100);
+    return {
+      rankScore, pfPts, timingPts, winPts, downsidePts, qualityAdj,
+      metrics: {
+        pf: Number(pf.toFixed(1)), pfLabel, winRatePct: Number(winRatePct.toFixed(1)),
+        holdDaysLabel, timingLabel, downsideLabel,
+        spreadPct: Number.isFinite(spreadPct) ? Number(spreadPct.toFixed(1)) : null,
+        isBioPenalty
+      }
+    };
+  }
+
+  function renderStratDetailDrawerHtml(rowStratId, r, rank, colCount) {
+    const m = rank.metrics || {};
+    const stratDef = stratDefs.find(d => d.id === rowStratId);
+    const stratTitle = stratDef?.name || r._strategyName || rowStratId;
+    const kvs = [];
+    if (m.spreadPct != null) kvs.push(['Live Spread', `${m.spreadPct}%`]);
+    if (r.c25Mid != null) kvs.push(['Mid', `$${Number(r.c25Mid).toFixed(2)}`]);
+    if (r.c25Oi != null || r.minOi != null) kvs.push(['OI', Number(r.minOi ?? r.c25Oi).toLocaleString()]);
+    if (r.c25Vol != null) kvs.push(['Strike Vol', Number(r.c25Vol).toLocaleString()]);
+    if (rowStratId === 'deep-contango-25d') {
+      if (r.todaySigmaSigned != null) kvs.push(['Today Move', `${r.todaySigmaSigned >= 0 ? '+' : ''}${Number(r.todaySigmaSigned).toFixed(2)}σ (${r.ret1dPct >= 0 ? '+' : ''}${r.ret1dPct ?? '-'}%)`]);
+      if (r.todayParkRatio != null) kvs.push(['Intraday Vol', `${Number(r.todayParkRatio).toFixed(2)}× IV30`]);
+      if (r.termRatio != null) kvs.push(['IV30/IV90', Number(r.termRatio).toFixed(2)]);
+      if (r.callSkewPts != null) kvs.push(['25dC−ATM', `${r.callSkewPts > 0 ? '+' : ''}${Number(r.callSkewPts).toFixed(1)} pts`]);
+      if (r.ivPct1y != null) kvs.push(['1Y IV30 %', `${r.ivPct1y}%`]);
+    } else if (rowStratId === 'pre-er-calendar') {
+      if (r.calPctOfBack != null) kvs.push(['% of Back', `${Number(r.calPctOfBack).toFixed(1)}%`]);
+      if (r.fwdVolRatio != null) kvs.push(['FwdVol Ratio', `${Number(r.fwdVolRatio).toFixed(2)}×`]);
+      if (r.baseVolRatio != null) kvs.push(['Front BaseVol', `${Number(r.baseVolRatio).toFixed(2)}×`]);
+      if (r.erAfterFront != null) kvs.push(['ER After M1', `+${r.erAfterFront}d (${r.nextEr || '-'})`]);
+    } else if (rowStratId === 'cheap-time-spread') {
+      if (r.calPctOfBack != null) kvs.push(['% of Back', `${Number(r.calPctOfBack).toFixed(1)}%`]);
+      if (r.backVsBase != null) kvs.push(['Back/1Y Base', `${Number(r.backVsBase).toFixed(2)}×`]);
+      if (r.frontIvPct != null && r.backIvPct != null) kvs.push(['F / B IV', `${r.frontIvPct}% / ${r.backIvPct}%`]);
+    } else if (rowStratId === 'pre-er-straddle') {
+      if (r.carryRatio != null) kvs.push(['Carry Ratio', `${Number(r.carryRatio).toFixed(2)}×`]);
+      if (r.baseRatio != null) kvs.push(['Base/Hist', `${Number(r.baseRatio).toFixed(2)}×`]);
+      if (r.liveErMovePct != null && r.histErMovePct != null) kvs.push(['2d ER Move', `${r.liveErMovePct}% vs ${r.histErMovePct}% hist`]);
+      if (r.daysToEr != null) kvs.push(['Days to ER', `${r.daysToEr}d`]);
+    } else if (rowStratId === 'intraday-vol-iv30') {
+      if (r.trimParkPct != null) kvs.push(['TrimHV20', `${Number(r.trimParkPct).toFixed(1)}%`]);
+      if (r.parkIvRatio != null) kvs.push(['HV/IV30', `${Number(r.parkIvRatio).toFixed(2)}×`]);
+      if (r.straddlePct != null) kvs.push(['30d Strd %', `${Number(r.straddlePct).toFixed(1)}%`]);
+    } else if (rowStratId === 'neg-rate-coiled') {
+      if (r.rebateRate != null) kvs.push(['Rebate', `${Number(r.rebateRate).toFixed(1)}%`]);
+      if (r.feeRate != null) kvs.push(['Borrow Fee', `${Number(r.feeRate).toFixed(1)}%`]);
+      if (r.callSkewPts != null) kvs.push(['25dC−ATM', `${r.callSkewPts > 0 ? '+' : ''}${Number(r.callSkewPts).toFixed(1)} pts`]);
+    }
+    kvs.push(['Plan', r.recHedge || 'See Playbook']);
+    kvs.push(['Raw Strat Score', `${r.score ?? '-'}`]);
+    if (rank.qualityAdj !== 0) kvs.push(['Tier Tie-Break', `${rank.qualityAdj > 0 ? '+' : ''}${rank.qualityAdj} pts`]);
+
+    const kvHtml = kvs.map(([k, v]) => `<span class="strat-metric-kv"><span class="strat-metric-k">${escHtml(k)}:</span><span class="strat-metric-v mono">${escHtml(String(v))}</span></span>`).join('');
+    return `<tr class="strat-detail-row" data-strat-detail="${escHtml(rowStratId + ':' + r.ticker)}">
+      <td colspan="${colCount}">
+        <div class="strat-detail-panel">
+          <div class="strat-detail-head">
+            <div class="strat-detail-title">
+              <span>${escHtml(r.ticker)}</span>
+              <span class="strat-detail-sub">${escHtml(stratTitle)} · Unified Rank <strong>${rank.rankScore}/100</strong></span>
+            </div>
+            <div class="strat-row-actions">
+              <button type="button" class="strat-mini-link" data-open-playbook="${escHtml(rowStratId)}" title="Open full Strategy Playbook & Backtest">📖 Playbook</button>
+              <button type="button" class="strat-mini-link" data-jump-opt="${escHtml(r.ticker)}" data-jump-exp="${escHtml(r.expiry || r.frontExp || '')}">Options Chain</button>
+              <button type="button" class="strat-mini-link" data-jump-vc="${escHtml(r.ticker)}">Vol Chart</button>
+            </div>
+          </div>
+          <div class="strat-pillars-grid">
+            <div class="strat-pillar-card">
+              <div class="strat-pillar-top"><span>Profit Factor (40%)</span><span class="strat-pillar-pts mono">${rank.pfPts}/40</span></div>
+              <div class="strat-pillar-track"><div class="strat-pillar-fill pf" style="width:${Math.round((rank.pfPts / 40) * 100)}%"></div></div>
+              <div class="strat-pillar-note mono">${escHtml(m.pfLabel || '-')} backtested</div>
+            </div>
+            <div class="strat-pillar-card">
+              <div class="strat-pillar-top"><span>Timing &amp; Velocity (25%)</span><span class="strat-pillar-pts mono">${rank.timingPts}/25</span></div>
+              <div class="strat-pillar-track"><div class="strat-pillar-fill timing" style="width:${Math.round((rank.timingPts / 25) * 100)}%"></div></div>
+              <div class="strat-pillar-note">${escHtml(m.holdDaysLabel || '-')} · ${escHtml(m.timingLabel || '-')}</div>
+            </div>
+            <div class="strat-pillar-card">
+              <div class="strat-pillar-top"><span>Win Rate (20%)</span><span class="strat-pillar-pts mono">${rank.winPts}/20</span></div>
+              <div class="strat-pillar-track"><div class="strat-pillar-fill win" style="width:${Math.round((rank.winPts / 20) * 100)}%"></div></div>
+              <div class="strat-pillar-note mono">${m.winRatePct != null ? m.winRatePct.toFixed(1) + '% backtested Win' : '-'}</div>
+            </div>
+            <div class="strat-pillar-card">
+              <div class="strat-pillar-top"><span>Downside &amp; Exec (15%)</span><span class="strat-pillar-pts mono">${rank.downsidePts}/15</span></div>
+              <div class="strat-pillar-track"><div class="strat-pillar-fill downside" style="width:${Math.round((rank.downsidePts / 15) * 100)}%"></div></div>
+              <div class="strat-pillar-note">${escHtml(m.downsideLabel || '-')}${m.spreadPct != null ? ` · ${m.spreadPct}% sprd` : ''}</div>
+            </div>
+          </div>
+          <div class="strat-metrics-strip">${kvHtml}</div>
+        </div>
+      </td>
+    </tr>`;
+  }
+
   function renderStrategiesTable() {
     if (!els.stratThead || !els.stratTbody) return;
 
@@ -10176,8 +10380,11 @@
         if (res?.ranAt) hasRun = true;
         if (Array.isArray(res?.rows)) {
           for (const r of res.rows) {
+            const rank = computeClientUnifiedRank(def.id, r);
             rows.push({
               ...r,
+              rankScore: rank.rankScore,
+              rankBreakdown: rank,
               _strategyId: def.id,
               _strategyName: def.shortName
             });
@@ -10189,7 +10396,10 @@
       hasRun = Boolean(res?.ranAt);
       if (Array.isArray(res?.rows)) {
         const def = stratDefs.find(s => s.id === stratActiveId);
-        rows = res.rows.map(r => ({ ...r, _strategyId: stratActiveId, _strategyName: def?.shortName || stratActiveId }));
+        rows = res.rows.map(r => {
+          const rank = computeClientUnifiedRank(stratActiveId, r);
+          return { ...r, rankScore: rank.rankScore, rankBreakdown: rank, _strategyId: stratActiveId, _strategyName: def?.shortName || stratActiveId };
+        });
       }
     }
 
@@ -10216,7 +10426,7 @@
           { key: 'callSkewPts', label: 'Edge Metric', num: true },
           { key: 'nextEr', label: 'Next ER' },
           { key: 'recHedge', label: 'Hedge' },
-          { key: 'score', label: 'Score', num: true },
+          { key: 'rankScore', label: 'Rank', num: true },
           { key: 'actions', label: 'Open' }
         ]
       : isNeg
@@ -10236,7 +10446,7 @@
             { key: 'c25IV', label: '25d IV', num: true },
             { key: 'callSkewPts', label: '25dC-ATM', num: true },
             { key: 'nextEr', label: 'Next ER' },
-            { key: 'score', label: 'Score', num: true },
+            { key: 'rankScore', label: 'Rank', num: true },
             { key: 'actions', label: 'Open' }
           ]
         : isPreEr
@@ -10253,7 +10463,7 @@
               { key: 'baseRatio', label: 'Base/Hist', num: true },
               { key: 'liveErMovePct', label: 'Live/Hist ER', num: true },
               { key: 'recHedge', label: 'Hedge' },
-              { key: 'score', label: 'Score', num: true },
+              { key: 'rankScore', label: 'Rank', num: true },
               { key: 'actions', label: 'Open' }
             ]
           : isPark
@@ -10271,7 +10481,7 @@
                 { key: 'straddlePct', label: 'Strd %', num: true },
                 { key: 'nextEr', label: 'Next ER' },
                 { key: 'recHedge', label: 'Hedge' },
-                { key: 'score', label: 'Score', num: true },
+                { key: 'rankScore', label: 'Rank', num: true },
                 { key: 'actions', label: 'Open' }
               ]
             : isTs
@@ -10287,7 +10497,7 @@
                   { key: 'minOi', label: 'Min OI', num: true },
                   { key: 'nextEr', label: 'Next ER' },
                   { key: 'recHedge', label: 'Plan' },
-                  { key: 'score', label: 'Score', num: true },
+                  { key: 'rankScore', label: 'Rank', num: true },
                   { key: 'actions', label: 'Open' }
                 ]
               : isErCal
@@ -10303,7 +10513,7 @@
                     { key: 'erAfterFront', label: 'ER+M', num: true },
                     { key: 'minOi', label: 'Min OI', num: true },
                     { key: 'recHedge', label: 'Plan' },
-                    { key: 'score', label: 'Score', num: true },
+                    { key: 'rankScore', label: 'Rank', num: true },
                     { key: 'actions', label: 'Open' }
                   ]
                 : [
@@ -10322,7 +10532,7 @@
                 { key: 'callSkewPts', label: '25dC-ATM', num: true },
                 { key: 'nextEr', label: 'Next ER' },
                 { key: 'recHedge', label: 'Hedge' },
-                { key: 'score', label: 'Score', num: true },
+                { key: 'rankScore', label: 'Rank', num: true },
                 { key: 'actions', label: 'Open' }
               ];
 
@@ -10424,7 +10634,24 @@
               : (isExtreme
                 ? '<span class="strat-extreme-pill" title="Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80, ≥55d to ER)">EXTREME</span>'
                 : ''))));
-      const rowClsAttr = (isExtreme || isActiveTodayDc || isPf5FreeGamma || isPf10Park || isEliteTs || isEliteErCal) ? ' class="strat-row-extreme"' : '';
+      const rowKey = `${rowStratId}:${r.ticker}`;
+      const isExpanded = stratExpandedKeys.has(rowKey);
+      const rank = r.rankBreakdown || computeClientUnifiedRank(rowStratId, r);
+      const rankTierCls = rank.rankScore >= 80 ? 'elite' : (rank.rankScore >= 65 ? 'strong' : (rank.rankScore >= 50 ? 'mid' : 'tail'));
+      const rankTip = [
+        `Unified Rank: ${rank.rankScore}/100 (click row to ${isExpanded ? 'hide' : 'expand'} metrics)`,
+        `• PF (40%): ${rank.pfPts}/40 (${rank.metrics?.pfLabel || '-'})`,
+        `• Timing (25%): ${rank.timingPts}/25 (${rank.metrics?.holdDaysLabel || '-'} · ${rank.metrics?.timingLabel || '-'})`,
+        `• Win Rate (20%): ${rank.winPts}/20 (${rank.metrics?.winRatePct != null ? rank.metrics.winRatePct + '%' : '-'})`,
+        `• Downside/Exec (15%): ${rank.downsidePts}/15 (${rank.metrics?.downsideLabel || '-'})`,
+        rank.qualityAdj ? `• Tier Tie-Break: ${rank.qualityAdj > 0 ? '+' : ''}${rank.qualityAdj} pts` : ''
+      ].filter(Boolean).join('\n');
+      const rankPillHtml = `<button type="button" class="strat-rank-pill ${rankTierCls} mono" data-toggle-rank="${escHtml(rowKey)}" title="${escHtml(rankTip)}">${rank.rankScore}<span class="strat-rank-caret">${isExpanded ? '▴' : '▾'}</span></button>`;
+      const detailRowHtml = isExpanded ? renderStratDetailDrawerHtml(rowStratId, r, rank, cols.length) : '';
+      const rowClasses = ['strat-row-clickable'];
+      if (isExtreme || isActiveTodayDc || isPf5FreeGamma || isPf10Park || isEliteTs || isEliteErCal) rowClasses.push('strat-row-extreme');
+      if (isExpanded) rowClasses.push('strat-row-expanded');
+      const rowClsAttr = ` class="${rowClasses.join(' ')}"`;
       const termCls = isExtreme || isPf10Park ? 'strat-term-extreme' : (r.termRatio != null && Number(r.termRatio) <= 0.92 ? 'strat-skew-cheap' : '');
       const termTitle = isExtreme
         ? 'Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80)'
@@ -10558,9 +10785,9 @@
           ${metricCell}
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td><span class="${hedgeCls}">${escHtml(r.recHedge || '-20d')}</span></td>
-          <td class="num mono"><strong>${r.score}</strong></td>
+          <td class="num mono">${rankPillHtml}</td>
           <td>${actionsHtml}</td>
-        </tr>`;
+        </tr>${detailRowHtml}`;
       }
 
       const rowKeyAttr = ` data-strat-row="${escHtml(rowStratId + ':' + r.ticker)}"`;
@@ -10583,9 +10810,9 @@
           <td data-sc="iv" class="num mono">${c25IvStr}</td>
           <td class="num mono ${skewCls}">${skewStr}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
-          <td class="num mono"><strong>${r.score}</strong></td>
+          <td class="num mono">${rankPillHtml}</td>
           <td>${actionsHtml}</td>
-        </tr>`;
+        </tr>${detailRowHtml}`;
       }
 
       if (isPreEr) {
@@ -10611,9 +10838,9 @@
           <td class="num mono ${baseCls}" title="${escHtml(preErBreakdownTitle)}">${r.baseRatio != null ? r.baseRatio.toFixed(2) + '×' : '-'}</td>
           <td class="num mono" title="${escHtml(erMoveTitle)}">${erMoveStr}</td>
           <td><span class="strat-hedge-pill">${escHtml(r.recHedge || 'Daily Δ-Hedge')}</span></td>
-          <td class="num mono"><strong>${r.score}</strong></td>
+          <td class="num mono">${rankPillHtml}</td>
           <td>${actionsHtml}</td>
-        </tr>`;
+        </tr>${detailRowHtml}`;
       }
 
       if (isPark) {
@@ -10632,9 +10859,9 @@
           <td data-sc="strdPct" class="num mono">${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td><span class="strat-hedge-pill">${escHtml(r.recHedge || 'Daily Δ-Hedge')}</span></td>
-          <td class="num mono"><strong>${r.score}</strong></td>
+          <td class="num mono">${rankPillHtml}</td>
           <td>${actionsHtml}</td>
-        </tr>`;
+        </tr>${detailRowHtml}`;
       }
 
       if (isTs) {
@@ -10654,9 +10881,9 @@
           <td class="num mono" title="Minimum Open Interest across Front & Back legs">${r.minOi != null ? Number(r.minOi).toLocaleString() : '-'}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
           <td><span class="strat-hedge-pill unhedged">${escHtml(r.recHedge || 'Unhedged')}</span></td>
-          <td class="num mono"><strong>${r.score}</strong></td>
+          <td class="num mono">${rankPillHtml}</td>
           <td>${actionsHtml}</td>
-        </tr>`;
+        </tr>${detailRowHtml}`;
       }
 
       if (isErCal) {
@@ -10678,9 +10905,9 @@
           <td class="num mono" title="Days ER falls after front leg expiration (${r.nextEr || '-'})">+${r.erAfterFront ?? '-'}d</td>
           <td class="num mono" title="Minimum Open Interest across Front & Back legs">${r.minOi != null ? Number(r.minOi).toLocaleString() : '-'}</td>
           <td><span class="strat-hedge-pill unhedged">${escHtml(r.recHedge || 'Unhedged')}</span></td>
-          <td class="num mono"><strong>${r.score}</strong></td>
+          <td class="num mono">${rankPillHtml}</td>
           <td>${actionsHtml}</td>
-        </tr>`;
+        </tr>${detailRowHtml}`;
       }
 
       const dcTodaySigStr = r.todaySigmaSigned != null
@@ -10710,9 +10937,9 @@
         <td class="num mono ${skewCls}">${skewStr}</td>
         <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
         <td><span class="strat-hedge-pill">${escHtml(r.recHedge || '-20d')}</span></td>
-        <td class="num mono"><strong>${r.score}</strong></td>
+        <td class="num mono">${rankPillHtml}</td>
         <td>${actionsHtml}</td>
-      </tr>`;
+      </tr>${detailRowHtml}`;
     }).join('');
 
     stratVisibleSymbols = [...new Set(rows.map(r => r.ticker).filter(Boolean))].slice(0, 30);
@@ -11381,7 +11608,7 @@
       stratShowAll = Boolean(els.chkStratAll.checked);
       stratXrayOpen = false;
       if (stratShowAll) stratPlaybookOpen = false;
-      stratSort = { key: 'score', dir: 'desc' };
+      stratSort = { key: 'rankScore', dir: 'desc' };
       renderStrategiesView();
     });
   }
@@ -11406,7 +11633,7 @@
       if (!btn) return;
       stratShowAll = false;
       stratActiveId = btn.dataset.stratId;
-      stratSort = { key: 'score', dir: 'desc' };
+      stratSort = { key: 'rankScore', dir: 'desc' };
       renderStrategiesView();
     });
   }
@@ -11481,6 +11708,24 @@
       if (optBtn) return jumpToSymbolFromStrategy(optBtn.dataset.jumpOpt, 'options', { targetExpiry: optBtn.dataset.jumpExp || '' });
       const vcBtn = e.target.closest('[data-jump-vc]');
       if (vcBtn) return jumpToSymbolFromStrategy(vcBtn.dataset.jumpVc, 'vol-chart');
+      const pbBtn = e.target.closest('[data-open-playbook]');
+      if (pbBtn) {
+        stratShowAll = false;
+        stratXrayOpen = false;
+        stratActiveId = pbBtn.dataset.openPlaybook;
+        stratPlaybookOpen = true;
+        renderStrategiesView();
+        return;
+      }
+      if (e.target.closest('.strat-detail-row')) return;
+      const toggleBtn = e.target.closest('[data-toggle-rank]');
+      const rowEl = e.target.closest('tr[data-strat-row]');
+      const key = toggleBtn?.dataset.toggleRank || rowEl?.dataset.stratRow;
+      if (key) {
+        if (stratExpandedKeys.has(key)) stratExpandedKeys.delete(key);
+        else stratExpandedKeys.add(key);
+        renderStrategiesTable();
+      }
     });
   }
 

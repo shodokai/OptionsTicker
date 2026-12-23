@@ -20,6 +20,7 @@ import {
   scoreTimeSpread,
   classifyPreErCalendar,
   scorePreErCalendar,
+  computeUnifiedRank,
   StrategyEngine
 } from '../lib/strategies.js';
 
@@ -938,6 +939,44 @@ test('Deep Contango Today Vol Wake-Up: classifyDeepContangoVolToday PF tiers (UP
   assert.equal(actScore - baseScore, 2);
   assert.equal(hotScore - baseScore, 3);
 });
+
+test('computeUnifiedRank (0-100) ranks all 6 strategies by PF (40), Timing (25), Win% (20), Downside/Exec (15) and applies BIO/spread penalties', () => {
+  const extAct = computeUnifiedRank('deep-contango-25d', {
+    extremeContango: true, activeToday: true, todaySigma: 1.5, pfNum: 26.9, pfLabel: 'PF 26.9',
+    callSkewPts: -2.0, ivPct1y: 8, c25SpreadPct: 6.0, recHedge: '-20d/-25d'
+  });
+  const erCalM12 = computeUnifiedRank('pre-er-calendar', {
+    pairType: 'M1/M2', pfNum: 11.9, pfLabel: 'PF 11.9', erAfterFront: 6,
+    fwdVolRatio: 0.72, maxLegSpreadPct: 7.5, minOi: 1200, isBiotech: false
+  });
+  const erCalBio = computeUnifiedRank('pre-er-calendar', {
+    pairType: 'M1/M2', pfNum: 11.9, pfLabel: 'PF 11.9', erAfterFront: 6,
+    fwdVolRatio: 0.72, maxLegSpreadPct: 7.5, minOi: 1200, isBiotech: true
+  });
+  const deepAct = computeUnifiedRank('deep-contango-25d', {
+    extremeContango: false, activeToday: true, todaySigma: 1.4, pfNum: 10.3, pfLabel: 'PF 10.3',
+    callSkewPts: -1.2, c25SpreadPct: 10.0, recHedge: '-20d'
+  });
+  const preErE20 = computeUnifiedRank('pre-er-straddle', {
+    elitePf5: true, daysToEr: 18, carryRatio: 0.92, baseRatio: 0.82, c25SpreadPct: 3.0
+  });
+  const negRate = computeUnifiedRank('neg-rate-coiled', {
+    rebateRate: -18.0, callSkewPts: -1.5, termRatio: 0.86, c25SpreadPct: 12.0
+  });
+
+  // Pillar bounds
+  assert.ok(extAct.pfPts === 40 && extAct.timingPts === 22 && extAct.winPts === 20);
+  assert.ok(extAct.rankScore >= 90 && extAct.rankScore <= 100);
+  // Ordering: Ext+Active > M1/M2 ER Cal > Deep+Active > Pre-ER Straddle E20 > Neg-Rate Tail
+  assert.ok(extAct.rankScore > erCalM12.rankScore);
+  assert.ok(erCalM12.rankScore > deepAct.rankScore);
+  assert.ok(deepAct.rankScore > preErE20.rankScore);
+  assert.ok(preErE20.rankScore > negRate.rankScore);
+  // BIO penalty deducts 3 pts from Downside/Exec on unhedged calendars
+  assert.equal(erCalM12.downsidePts - erCalBio.downsidePts, 3);
+  assert.equal(erCalBio.metrics.isBioPenalty, true);
+});
+
 
 
 
