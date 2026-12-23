@@ -11910,6 +11910,54 @@
     observeManagedTable($('news-table'), () => getTableContextForView('news'));
   }
 
+  function initTopMarketClock() {
+    const el = $('top-market-clock');
+    if (!el) return;
+    let mode = 'ET';
+    try {
+      const saved = localStorage.getItem('ot_clock_tz');
+      if (saved === 'LOCAL' || saved === 'ET') mode = saved;
+    } catch {}
+
+    const renderClock = () => {
+      const now = new Date();
+      try {
+        if (mode === 'ET') {
+          const t = now.toLocaleTimeString('en-US', {
+            timeZone: 'America/New_York',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+          });
+          el.textContent = `${t} ET`;
+          el.title = 'Live US Market Clock (ET) — click to switch to Local time';
+        } else {
+          const t = now.toLocaleTimeString('en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+          });
+          const tzPart = now.toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop() || 'Local';
+          el.textContent = `${t} ${tzPart}`;
+          el.title = `Live Local Clock (${tzPart}) — click to switch to ET`;
+        }
+      } catch {
+        el.textContent = now.toTimeString().slice(0, 8);
+      }
+    };
+
+    el.addEventListener('click', () => {
+      mode = mode === 'ET' ? 'LOCAL' : 'ET';
+      try { localStorage.setItem('ot_clock_tz', mode); } catch {}
+      renderClock();
+    });
+
+    renderClock();
+    setInterval(renderClock, 1000);
+  }
+
   // Boot
   const isMobileViewport = window.innerWidth <= 768;
   setDockOpen(isMobileViewport ? false : prefs.dockOpen);
@@ -11921,6 +11969,7 @@
   renderVcStudiesModal();
   renderScanSidebar();
   renderToolbar();
+  initTopMarketClock();
   initProgramWideTableManager();
   connectStream();
   setTimeout(() => {
