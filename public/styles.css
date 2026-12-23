@@ -5197,6 +5197,41 @@ body.opt-resizing * {
   color: #fde047;
   border: 1px solid rgba(250, 204, 21, 0.55);
   vertical-align: middle;
+  white-space: nowrap;
+}
+.strat-extreme-pill.hot-active {
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.34), rgba(56, 189, 248, 0.28));
+  color: #fef08a;
+  border-color: rgba(250, 204, 21, 0.85);
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.28);
+}
+.strat-active-pill {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.strat-pf-pill {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: rgba(59, 130, 246, 0.14);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  vertical-align: middle;
+  white-space: nowrap;
 }
 .strat-term-extreme {
   color: #fde047;

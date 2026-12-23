@@ -7,16 +7,16 @@
       accent: 'blue',
       subtitle: 'Buying structurally cheap 30-DTE 25-delta calls in rallying, ex-earnings stocks with steep term-structure contango and flat/discounted upside skew.',
       kpis: [
-        { label: 'Extreme Contango PF', value: '16.99 PF', sub: 'IV30/IV90 ≤ 0.80 (gold highlight)' },
-        { label: 'Deep Contango PF', value: '6.16 PF', sub: 'IV30/IV90 0.80–0.88 + IV30% ≤ 15%' },
-        { label: 'Structure', value: '~30-DTE 25d Call', sub: '21–45 DTE (3rd-Fri monthly preferred)' },
-        { label: 'Hedge Rule', value: '−20d to −25d', sub: 'Static initial short stock hedge (no churn)' },
-        { label: 'Exit Timing', value: '20–28 Days', sub: 'Close ~5–7 DTE before expiry (never hold into ER)' }
+        { label: 'Ext + Active Today', value: '26.9–58.6 PF', sub: 'IV30/90 ≤ 0.80 + |1d| ≥ 1.25σ (84–88% Win)' },
+        { label: 'Extreme Contango', value: '18.5 PF', sub: 'IV30/IV90 ≤ 0.80 (81.5% Win, +52.4% Med)' },
+        { label: 'Deep + Active Today', value: '10.3 PF', sub: '0.80–0.88 + |1d| ≥ 1.25σ up/down (70.9% Win)' },
+        { label: 'Base Deep Contango', value: '5.0 PF', sub: '0.80–0.88 + IV30% ≤ 15% (−20d static hedge)' },
+        { label: 'Structure & Exit', value: '~30-DTE 25dC', sub: 'Hedge −20d/−25d · Exit 20–25d (ex-ER)' }
       ],
       thesis: [
         'When a stock trends steadily higher above its 50-DMA, dealers and covered-call sellers push front-month implied volatility down faster than back-month vol, creating steep term-structure contango (IV30/IV90 ≤ 0.88) and compressing the 25-delta call wing below ATM IV.',
         'Buying a 25-delta call with a light static short-stock hedge (−20d to −25d) isolates the convexity of a volatility expansion or upside breakout while capping downside drift if the stock stalls. Because front vol is already pinned at extreme discounts, vega expansion and right-tail gamma pay disproportionately more than theta decay.',
-        'True term-structure backtesting proved that ~30-DTE expirations (21–45 DTE) capture the actual depressed front-month IV far better than 50-DTE expirations, which sit further up the contango curve and pay away the edge.'
+        'Today Vol Wake-Up Multiplier: When a coiled Deep Contango stock prints a ≥ 1.25σ move today (symmetric UP or DOWN) or ≥ 1.40× intraday Parkinson vol while IV30 is still in contango, you catch the vol inflection right as it triggers — roughly doubling Profit Factor across every year (5.0 → 10.3 PF in regular Deep; 18.5 → 26.9–58.6 PF in Extreme).'
       ],
       universe: [
         { filter: 'Asset Class & Borrow', rule: 'Common Stock / ADR (ETB only — exclude ETFs and negative-rebate HTB names)' },
@@ -27,27 +27,29 @@
         { filter: 'Strike Liquidity & Expiry', rule: '25d Call OI ≥ 200, NBBO spread ≤ 30%, bid ≥ $0.15; favors 3rd-Friday monthly (10-day proximity bonus)' }
       ],
       factors: [
-        { factor: 'IV30 / IV90 Contango (Primary Gate)', rule: 'Hard gate ≤ 0.88; Extreme ≤ 0.80', weight: 'Up to +5 pts', contribution: '#1 edge driver in factor attribution: Extreme (≤ 0.80) delivered 16.99 PF; Deep (0.80–0.88) delivered 6.16 PF; > 0.88 drops sharply.' },
-        { factor: '25d Call − ATM Wing Discount', rule: 'Hard gate 25dC ≤ ATM (≤ 0 pts); bonus ≤ −2 pts', weight: 'Up to +3 pts', contribution: 'Prevents overpaying for bid-up call skew; cheap wings (≤ −2 pts) add +2.1 PF over flat/upskewed calls.' },
-        { factor: '1Y IV30 Percentile', rule: '≤ 15% for Deep; ≤ 35% allowed for Extreme', weight: 'Up to +2 pts', contribution: 'Confirms absolute vol is historically compressed, not just temporarily inverted.' },
-        { factor: 'Trend & Spot–Vol Regime', rule: 'Price > 50-DMA & negative spot–vol correlation (≤ −0.10)', weight: 'Gate + +1 pt', contribution: 'Filters out falling knives where contango is absent; rally-compression names snap back hardest on vol shocks.' },
-        { factor: 'Near 52-Week High / Tight Spread', rule: 'Within 15% of 52w high; clean NBBO', weight: '+1 pt', contribution: 'Breakout/air-pocket upside gamma booster (max total score = 12 pts).' }
+        { factor: 'IV30 / IV90 Contango (Primary Gate)', rule: 'Hard gate ≤ 0.88; Extreme ≤ 0.80', weight: 'Up to +4 pts', contribution: '#1 structural driver: Extreme (≤ 0.80) delivered 18.53 PF (81.5% Win); Deep (0.80–0.88) delivered 5.00 PF.' },
+        { factor: 'Today Vol Wake-Up (⚡ ACTIVE TODAY)', rule: '|1d Move| ≥ 1.25σ (up or down) or Intraday Vol ≥ 1.40× IV30', weight: '+2 to +3 pts', contribution: 'Doubles PF across every year (2024–2026): Big Up (≥+1.25σ) = 11.26 PF, Big Down (≤−1.25σ) = 11.13 PF, Ext+Active = 26.89–58.63 PF.' },
+        { factor: '25d Call − ATM Wing Discount', rule: 'Hard gate 25dC ≤ ATM (≤ 0 pts); bonus ≤ −1.5 / −3.0 pts', weight: 'Up to +3 pts', contribution: 'Prevents overpaying for bid-up call skew; cheap wings add +2.1 PF over flat/upskewed calls.' },
+        { factor: '1Y IV30 Percentile & HV Regime', rule: '≤ 15% for Deep; ≤ 35% allowed for Extreme', weight: 'Up to +3 pts', contribution: 'Confirms absolute vol is historically compressed, not just temporarily inverted.' },
+        { factor: 'Trend, 52W High & Flow Confirmation', rule: 'Price > 50-DMA, spot–vol corr ≤ −0.15, near 52w high', weight: 'Up to +2 pts', contribution: 'Breakout/air-pocket upside gamma booster (core 12 pts + up to +3 pts Active Today = 15 pts max).' }
       ],
       backtest: {
-        caption: '3.5-year backtest across 528 liquid US equities (Jun 2023 – Dec 2026), ~30-DTE 25d Call, −20d static hedge.',
-        columns: ['Cohort / Test', 'Trades (n)', 'Win Rate', 'Avg ROI', 'Profit Factor', 'Max DD / Notes'],
+        caption: '3-year backtest across 562 liquid US equities (Dec 2023 – Dec 2026, n=1,714 Deep Contango events), 25d Call, −20d static hedge, 20d hold.',
+        columns: ['Cohort / Test', 'Trades (n)', 'Win Rate', 'Median ROI', 'Profit Factor', 'Notes'],
         rows: [
-          ['Extreme Contango (IV30/90 ≤ 0.80)', '48', '58.3%', '+78.4%', '16.99', 'Gold EXTREME highlight — highest conviction tier'],
-          ['Deep Contango (IV30/90 0.80–0.88)', '119', '46.2%', '+34.1%', '6.16', 'Core workhorse bucket (requires IV30% ≤ 15%)'],
-          ['Combined Portfolio (−20d Hedge, 0% slip)', '167', '44.9%', '+37.9%', '2.65', '37.0% CAGR · 7.9% Max DD · 1.17 Sharpe · 4.70 Calmar'],
-          ['Combined Portfolio (−20d Hedge, 5% slip)', '167', '41.3%', '+32.9%', '2.31', 'Remains strongly positive after realistic spread slippage'],
-          ['Hold-to-Expiration (no early exit)', '167', '38.9%', '+21.4%', '1.78', 'Closing ~5–7 DTE before expiry avoids final-week theta bleed']
+          ['⚡ Extreme (≤ 0.80) + Hot Intraday (≥ 1.25×)', '16', '87.5%', '+76.8%', '58.63', 'Highest conviction tier · +55.9% avg 20d IV expansion'],
+          ['⚡ Extreme (≤ 0.80) + Big Move (≥ 1.25σ)', '25', '84.0%', '+66.1%', '26.89', 'Gold+Cyan EXT + ACTIVE highlight · −25d hedge = 22.92 PF'],
+          ['★ Extreme Contango (IV30/90 ≤ 0.80)', '254', '81.5%', '+52.4%', '18.53', 'Gold EXTREME highlight · −25d hedge = 16.14 PF'],
+          ['⚡ All Deep (≤ 0.88) + Big Move (≥ 1.25σ)', '328', '72.9%', '+32.1%', '11.24', 'Symmetric: Big Up = 11.26 PF (n=280), Big Down = 11.13 PF (n=48)'],
+          ['⚡ Regular Deep (0.80–0.88) + Big Move (≥ 1.25σ)', '278', '70.9%', '+24.6%', '10.29', 'Cyan ACTIVE TODAY highlight — doubles regular Deep PF'],
+          ['Deep Contango Baseline (0.80–0.88)', '1,460', '60.4%', '+15.5%', '5.00', 'Core workhorse bucket (requires IV30% ≤ 15%)'],
+          ['Combined Portfolio (−20d Hedge, 5% slip)', '167', '41.3%', '+32.9% avg', '2.31', '37.0% CAGR · 7.9% Max DD · 1.17 Sharpe · 4.70 Calmar (0% slip)']
         ]
       },
       execution: [
         { step: 'Select Option', detail: 'Buy the ~30-DTE (21–45 DTE) 25-delta Call, preferring the standard 3rd-Friday monthly expiration. Verify OI ≥ 200 and NBBO spread ≤ 30%.' },
-        { step: 'Initial Delta Hedge', detail: 'Sell 20 to 25 shares of stock per 1 call contract (−20d to −25d) at entry. Use −20d when trending strongly (keeps slight upside bias) or −25d for pure delta-neutral vol.' },
-        { step: 'Hedging Cadence', detail: 'Static initial hedge (no daily whipsaw rebalancing required). Only re-hedge if delta drifts past ±45d on a major move.' },
+        { step: 'Prioritize ⚡ Active Today & ★ Extreme', detail: 'Highest edge is when a coiled Deep/Extreme Contango stock wakes up TODAY (|1d move| ≥ 1.25σ up or down, or intraday range ≥ 1.40× IV30).' },
+        { step: 'Initial Delta Hedge', detail: 'Sell 20 to 25 shares of stock per 1 call contract (−20d to −25d) at entry. Static initial hedge (no daily whipsaw rebalancing required).' },
         { step: 'Exit & Risk Rules', detail: 'Exit at 20–25 calendar days held (or ~5–7 DTE before expiration) to avoid terminal gamma/theta decay. Always close before any earnings date.' }
       ]
     },

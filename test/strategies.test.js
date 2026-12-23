@@ -4,6 +4,7 @@ import {
   prefilterScreenerForStrategies,
   diffNewStrategyEntries,
   getDueScheduledSlot,
+  classifyDeepContangoVolToday,
   scoreDeepContango,
   detectPreAnnouncement,
   decomposeHistoricalEarnings,
@@ -881,6 +882,57 @@ test('Strategy #6 (Pre-ER Earnings Calendar): classifyPreErCalendar, scorePreErC
   assert.equal(classifyPreErCalendar({ pairType: 'M2/M3', calPctOfBack: 14.0, erPosition: 'erInBack', erAfterFront: 18, fwdVolRatio: 0.75, baseVolRatio: 1.08 }), null);
   assert.equal(classifyPreErCalendar({ pairType: 'M1/M2', calPctOfBack: 28.0, erPosition: 'erInFront', erAfterFront: -3, fwdVolRatio: 0.75, baseVolRatio: 1.05 }), null);
 });
+
+test('Deep Contango Today Vol Wake-Up: classifyDeepContangoVolToday PF tiers (UP & DOWN) and score boost', () => {
+  // IV30 = 31.75% => daily 1-sigma = 0.3175 / sqrt(252) = ~2.00%
+  const iv30 = 0.31749;
+
+  // 1. Quiet Deep Contango (+0.5% = 0.25σ) -> DEEP · PF 5.0
+  const quiet = classifyDeepContangoVolToday({ price: 100.5, prevClose: 100, iv30, extremeContango: false });
+  assert.equal(quiet.activeToday, false);
+  assert.equal(quiet.dcTag, 'DEEP');
+  assert.equal(quiet.pfLabel, 'PF 5.0');
+
+  // 2. Regular Deep + Big UP (+3.0% = +1.50σ) -> ACTIVE TODAY · PF 10.3
+  const activeUp = classifyDeepContangoVolToday({ price: 103.0, prevClose: 100, iv30, extremeContango: false });
+  assert.equal(activeUp.activeToday, true);
+  assert.equal(activeUp.dcTag, 'ACTIVE TODAY');
+  assert.equal(activeUp.pfLabel, 'PF 10.3');
+  assert.ok(activeUp.todaySigmaSigned >= 1.45);
+
+  // 3. Regular Deep + Big DOWN (-3.0% = -1.50σ) -> ACTIVE TODAY · PF 10.3 (symmetric!)
+  const activeDn = classifyDeepContangoVolToday({ price: 97.0, prevClose: 100, iv30, extremeContango: false });
+  assert.equal(activeDn.activeToday, true);
+  assert.equal(activeDn.dcTag, 'ACTIVE TODAY');
+  assert.equal(activeDn.pfLabel, 'PF 10.3');
+  assert.ok(activeDn.todaySigmaSigned <= -1.45);
+
+  // 4. Extreme Contango quiet -> EXTREME · PF 18.5
+  const extQuiet = classifyDeepContangoVolToday({ price: 100.4, prevClose: 100, iv30, extremeContango: true });
+  assert.equal(extQuiet.activeToday, false);
+  assert.equal(extQuiet.dcTag, 'EXTREME');
+  assert.equal(extQuiet.pfLabel, 'PF 18.5');
+
+  // 5. Extreme Contango + Big Move (>= 1.25σ) -> EXT + ACTIVE · PF 26.9
+  const extAct = classifyDeepContangoVolToday({ price: 103.2, prevClose: 100, iv30, extremeContango: true });
+  assert.equal(extAct.activeToday, true);
+  assert.equal(extAct.dcTag, 'EXT + ACTIVE');
+  assert.equal(extAct.pfLabel, 'PF 26.9');
+
+  // 6. Extreme Contango + Hot Intraday Range (>= 1.40x IV30) -> EXT + ACTIVE · PF 58.6
+  const extHot = classifyDeepContangoVolToday({ price: 101.0, prevClose: 100, iv30, dayHigh: 103.5, dayLow: 98.5, extremeContango: true });
+  assert.equal(extHot.activeToday, true);
+  assert.equal(extHot.dcTag, 'EXT + ACTIVE');
+  assert.equal(extHot.pfLabel, 'PF 58.6');
+
+  // 7. Score boost: +2 for activeToday, +3 for >= 1.75σ
+  const baseScore = scoreDeepContango({ termRatio: 0.78, callSkewPts: -3.2, cheapCallWing: true, iv30: 0.28, ivPct1y: 0.10, bottomHv: true, near52w: true, callDom: true });
+  const actScore = scoreDeepContango({ termRatio: 0.78, callSkewPts: -3.2, cheapCallWing: true, iv30: 0.28, ivPct1y: 0.10, bottomHv: true, near52w: true, callDom: true, activeToday: true, todaySigma: 1.45 });
+  const hotScore = scoreDeepContango({ termRatio: 0.78, callSkewPts: -3.2, cheapCallWing: true, iv30: 0.28, ivPct1y: 0.10, bottomHv: true, near52w: true, callDom: true, activeToday: true, todaySigma: 1.90 });
+  assert.equal(actScore - baseScore, 2);
+  assert.equal(hotScore - baseScore, 3);
+});
+
 
 
 

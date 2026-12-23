@@ -10309,6 +10309,7 @@
                 : [
                 { key: 'ticker', label: 'Ticker' },
                 { key: 'close', label: 'Price', num: true },
+                { key: 'todaySigma', label: 'Today σ', num: true },
                 { key: 'ret20Pct', label: '20d Ret', num: true },
                 { key: 'iv30Pct', label: 'IV30', num: true },
                 { key: 'ivPct1y', label: 'IV30 %', num: true },
@@ -10381,7 +10382,9 @@
       const nextErValid = r.nextEr && r.nextEr !== 'N/A' && /^\d{4}-\d{2}-\d{2}/.test(String(r.nextEr));
       const nextErDays = nextErValid ? Math.round((Date.parse(r.nextEr) - nowMsForEr) / 86400000) : null;
       const cleanErForExtreme = nextErDays == null || nextErDays >= 55 || nextErDays < 0;
+      const isRowDeep = rowStratId === 'deep-contango-25d';
       const isExtreme = !isRowStrd && !isRowCal && cleanErForExtreme && (Boolean(r.extremeContango) || (r.termRatio != null && Number(r.termRatio) <= 0.80));
+      const isActiveTodayDc = isRowDeep && Boolean(r.activeToday);
       const isPf5FreeGamma = isRowPreEr && Boolean(r.elitePf5);
       const isPf10Park = isRowPark && Boolean(r.elitePf10);
       const isEliteTs = isRowTs && Boolean(r.elite);
@@ -10390,16 +10393,38 @@
       const tsTagHtml = isRowCal && calLabelText
         ? `<span class="strat-ts-pill${(isEliteTs || isEliteErCal) ? ' elite' : ''}" title="${escHtml(calLabelText)} · Backtested Unhedged ${escHtml(r.pfLabel || '')}">${escHtml(calLabelText)}${r.pfLabel ? ' · ' + escHtml(r.pfLabel) : ''}</span>`
         : '';
+      const dcTodayDetail = isRowDeep
+        ? [
+            r.todaySigmaSigned != null ? `Today Move: ${r.todaySigmaSigned >= 0 ? '+' : ''}${Number(r.todaySigmaSigned).toFixed(2)}σ (${r.ret1dPct != null ? (r.ret1dPct >= 0 ? '+' : '') + r.ret1dPct + '%' : '-'})` : '',
+            r.todayParkRatio != null ? `Intraday Vol: ${Number(r.todayParkRatio).toFixed(2)}× IV30` : '',
+            r.termRatio != null ? `IV30/IV90: ${Number(r.termRatio).toFixed(2)}` : ''
+          ].filter(Boolean).join(' · ')
+        : '';
+      let dcBadgeHtml = '';
+      if (isRowDeep) {
+        const pfTxt = r.pfLabel || (isExtreme && isActiveTodayDc ? 'PF 26.9' : (isExtreme ? 'PF 18.5' : (isActiveTodayDc ? 'PF 10.3' : 'PF 5.0')));
+        if (isExtreme && isActiveTodayDc) {
+          dcBadgeHtml = `<span class="strat-extreme-pill hot-active" title="Extreme Contango + Active Today Vol Wake-Up (${escHtml(pfTxt)} backtested, 84–88% Win) · ${escHtml(dcTodayDetail)}">⚡ EXT+ACT · ${escHtml(pfTxt)}</span>`;
+        } else if (isExtreme) {
+          dcBadgeHtml = `<span class="strat-extreme-pill" title="Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80, ${escHtml(pfTxt)} backtested, 81.5% Win) · ${escHtml(dcTodayDetail)}">★ EXTREME · ${escHtml(pfTxt)}</span>`;
+        } else if (isActiveTodayDc) {
+          dcBadgeHtml = `<span class="strat-active-pill" title="Deep Contango + Active Today Vol Wake-Up (|1d| ≥ 1.25σ or Intraday ≥ 1.40×, ${escHtml(pfTxt)} backtested, 70.9% Win) · ${escHtml(dcTodayDetail)}">⚡ ACTIVE · ${escHtml(pfTxt)}</span>`;
+        } else {
+          dcBadgeHtml = `<span class="strat-pf-pill" title="Deep Contango Baseline (IV30/IV90 0.80–0.88, ${escHtml(pfTxt)} backtested, 60.4% Win) · ${escHtml(dcTodayDetail)}">${escHtml(pfTxt)}</span>`;
+        }
+      }
       const highlightBadge = isRowCal
         ? (stratShowAll ? tsTagHtml : '')
-        : (isPf10Park
-          ? '<span class="strat-extreme-pill" title="PF 6+ Intraday Vol Dislocation (~30-DTE, true term-structure backtest)">PF 6+</span>'
-          : (isPf5FreeGamma
-            ? '<span class="strat-extreme-pill" title="PF 5+ Free-Gamma Tier (ex-pre-announce backtest)">PF 5+</span>'
-            : (isExtreme
-              ? '<span class="strat-extreme-pill" title="Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80, ≥55d to ER)">EXTREME</span>'
-              : '')));
-      const rowClsAttr = (isExtreme || isPf5FreeGamma || isPf10Park || isEliteTs || isEliteErCal) ? ' class="strat-row-extreme"' : '';
+        : (isRowDeep
+          ? dcBadgeHtml
+          : (isPf10Park
+            ? '<span class="strat-extreme-pill" title="PF 6+ Intraday Vol Dislocation (~30-DTE, true term-structure backtest)">PF 6+</span>'
+            : (isPf5FreeGamma
+              ? '<span class="strat-extreme-pill" title="PF 5+ Free-Gamma Tier (ex-pre-announce backtest)">PF 5+</span>'
+              : (isExtreme
+                ? '<span class="strat-extreme-pill" title="Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80, ≥55d to ER)">EXTREME</span>'
+                : ''))));
+      const rowClsAttr = (isExtreme || isActiveTodayDc || isPf5FreeGamma || isPf10Park || isEliteTs || isEliteErCal) ? ' class="strat-row-extreme"' : '';
       const termCls = isExtreme || isPf10Park ? 'strat-term-extreme' : (r.termRatio != null && Number(r.termRatio) <= 0.92 ? 'strat-skew-cheap' : '');
       const termTitle = isExtreme
         ? 'Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80)'
@@ -10658,9 +10683,21 @@
         </tr>`;
       }
 
+      const dcTodaySigStr = r.todaySigmaSigned != null
+        ? `${r.todaySigmaSigned >= 0 ? '+' : ''}${Number(r.todaySigmaSigned).toFixed(2)}σ`
+        : '-';
+      const dcTodaySigCls = isActiveTodayDc
+        ? 'strat-term-extreme'
+        : (r.todaySigmaSigned != null ? (r.todaySigmaSigned >= 0 ? 'pos' : 'neg') : 'muted');
+      const dcTodaySigTip = [
+        dcTodayDetail || 'Today move in daily implied sigma units (|1d| / (IV30 / √252))',
+        isActiveTodayDc ? '⚡ Active Today (≥ 1.25σ or ≥ 1.40× intraday vol) — doubles Deep Contango PF' : 'Quiet today (< 1.25σ)'
+      ].filter(Boolean).join('\n');
+
       return `<tr${rowClsAttr}${rowKeyAttr}>
         <td class="mono">${tickerBtnHtml}${highlightBadge}${newBadge}</td>
         <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
+        <td data-sc="todaySigma" class="num mono ${dcTodaySigCls}" title="${escHtml(dcTodaySigTip)}">${dcTodaySigStr}</td>
         <td class="num mono ${r.ret20Pct >= 0 ? 'pos' : 'neg'}">${r.ret20Pct >= 0 ? '+' : ''}${r.ret20Pct}%</td>
         <td class="num mono">${r.iv30Pct}%</td>
         <td class="num mono ${ivPctCls}" title="1-Year IV30 Percentile">${ivPctStr}</td>
@@ -10757,6 +10794,24 @@
             if (td) {
               td.textContent = `$${r.close.toFixed(2)}`;
               flashOptCell(td, r.close - prevPx);
+            }
+          }
+          // Recompute Deep Contango Today σ live on spot ticks
+          if (sid === 'deep-contango-25d' && Number.isFinite(r.prevClose) && r.prevClose > 0 && Number.isFinite(r.iv30Pct) && r.iv30Pct > 0) {
+            const dailySig = (r.iv30Pct / 100) / Math.sqrt(252);
+            const ret1d = r.close / r.prevClose - 1;
+            const prevSig = r.todaySigmaSigned ?? 0;
+            r.ret1dPct = Number((ret1d * 100).toFixed(2));
+            r.todaySigmaSigned = Number((ret1d / dailySig).toFixed(2));
+            r.todaySigma = Math.abs(r.todaySigmaSigned);
+            r.activeToday = (r.todaySigma >= 1.25) || (Number.isFinite(r.todayParkRatio) && r.todayParkRatio >= 1.40);
+            if (tr) {
+              const tdSig = tr.querySelector('td[data-sc="todaySigma"]');
+              if (tdSig) {
+                tdSig.textContent = `${r.todaySigmaSigned >= 0 ? '+' : ''}${r.todaySigmaSigned.toFixed(2)}σ`;
+                tdSig.classList.toggle('strat-term-extreme', r.activeToday);
+                flashOptCell(tdSig, r.todaySigmaSigned - prevSig);
+              }
             }
           }
           // Recompute straddle % of spot if applicable
