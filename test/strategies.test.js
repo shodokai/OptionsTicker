@@ -71,24 +71,27 @@ test('diffNewStrategyEntries suppresses baseline spam, alerts new entries, and e
   assert.deepEqual(run4.newAlerts.map(r => r.ticker), ['GEO']);
 });
 
-test('getDueScheduledSlot fires on 10:00, 12:30, 15:00 ET weekdays and skips weekends or already-ran slots', () => {
+test('getDueScheduledSlot fires on 09:45, 12:00, 14:30 ET weekdays and skips weekends or already-ran slots', () => {
   const ran = new Set();
-  // Mon Dec 21, 2026 10:03 ET = 15:03 UTC (EST = UTC-5)
-  const mon1003 = Date.parse('2026-12-21T15:03:00Z');
-  const slot1 = getDueScheduledSlot(mon1003, ran);
-  assert.equal(slot1, '2026-12-21@10:00');
+  // Mon Dec 21, 2026 09:48 ET = 14:48 UTC (EST = UTC-5)
+  const mon0948 = Date.parse('2026-12-21T14:48:00Z');
+  const slot1 = getDueScheduledSlot(mon0948, ran);
+  assert.equal(slot1, '2026-12-21@09:45');
   ran.add(slot1);
   // Second check in same window returns null
-  assert.equal(getDueScheduledSlot(mon1003 + 60000, ran), null);
+  assert.equal(getDueScheduledSlot(mon0948 + 60000, ran), null);
 
   // Mon Dec 21, 2026 11:00 ET = 16:00 UTC -> not due
   assert.equal(getDueScheduledSlot(Date.parse('2026-12-21T16:00:00Z'), ran), null);
 
-  // Mon Dec 21, 2026 15:02 ET = 20:02 UTC -> 15:00 slot due
-  assert.equal(getDueScheduledSlot(Date.parse('2026-12-21T20:02:00Z'), ran), '2026-12-21@15:00');
+  // Mon Dec 21, 2026 12:02 ET = 17:02 UTC -> 12:00 slot due
+  assert.equal(getDueScheduledSlot(Date.parse('2026-12-21T17:02:00Z'), ran), '2026-12-21@12:00');
 
-  // Sun Dec 20, 2026 10:03 ET -> weekend, returns null
-  assert.equal(getDueScheduledSlot(Date.parse('2026-12-20T15:03:00Z'), new Set()), null);
+  // Mon Dec 21, 2026 14:32 ET = 19:32 UTC -> 14:30 slot due
+  assert.equal(getDueScheduledSlot(Date.parse('2026-12-21T19:32:00Z'), ran), '2026-12-21@14:30');
+
+  // Sun Dec 20, 2026 09:48 ET -> weekend, returns null
+  assert.equal(getDueScheduledSlot(Date.parse('2026-12-20T14:48:00Z'), new Set()), null);
 });
 
 test('StrategyEngine runs shared waterfall, caches daily history, and skips borrow/greeks calls for filtered-out tickers', async () => {

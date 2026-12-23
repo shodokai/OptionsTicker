@@ -9789,7 +9789,7 @@
 
   // ==================== SCHEDULED VOLATILITY STRATEGIES TAB ====================
   let stratDefs = [];
-  let stratScheduleEt = ['10:00', '12:30', '15:00'];
+  let stratScheduleEt = ['09:45', '12:00', '14:30'];
   let stratResults = {};
   let stratAlertsEnabled = { 'deep-contango-25d': true, 'neg-rate-coiled': true, 'pre-er-straddle': true, 'intraday-vol-iv30': true, 'cheap-time-spread': true, 'pre-er-calendar': true };
   let stratRecentAlerts = [];
@@ -10046,7 +10046,7 @@
     if (newCountEl) newCountEl.textContent = String(stratRecentAlerts.length);
     if (els.stratAlertsFeed) {
       if (!stratRecentAlerts.length) {
-        els.stratAlertsFeed.innerHTML = '<div class="strat-empty-note">No new strategy entries yet. Fresh tickers from scheduled (10:00, 12:30, 15:00 ET) or manual runs will appear here.</div>';
+        els.stratAlertsFeed.innerHTML = '<div class="strat-empty-note">No new strategy entries yet. Fresh tickers from scheduled (09:45, 12:00, 14:30 ET) or manual runs will appear here.</div>';
       } else {
         els.stratAlertsFeed.innerHTML = stratRecentAlerts.slice(0, 30).map(a => {
           const isNegAlert = a.strategyId === 'neg-rate-coiled';
@@ -10338,7 +10338,7 @@
       if (els.stratEmptyMsg) {
         els.stratEmptyMsg.innerHTML = hasRun
           ? 'No stocks currently pass every filter. Scheduled runs will alert you automatically when a new name enters.'
-          : 'Click <strong>↻ RUN ALL</strong> to execute the live market-wide waterfall scan, or wait for the next scheduled run (10:00, 12:30, 15:00 ET).';
+          : 'Click <strong>↻ RUN ALL</strong> to execute the live market-wide waterfall scan, or wait for the next scheduled run (09:45, 12:00, 14:30 ET).';
       }
       return;
     }
