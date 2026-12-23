@@ -10408,7 +10408,7 @@
         } else if (isExtreme) {
           dcBadgeHtml = `<span class="strat-extreme-pill" title="Clean Ex-ER Extreme Contango (IV30/IV90 ≤ 0.80, ${escHtml(pfTxt)} backtested, 81.5% Win) · ${escHtml(dcTodayDetail)}">★ EXTREME · ${escHtml(pfTxt)}</span>`;
         } else if (isActiveTodayDc) {
-          dcBadgeHtml = `<span class="strat-active-pill" title="Deep Contango + Active Today Vol Wake-Up (|1d| ≥ 1.25σ or Intraday ≥ 1.40×, ${escHtml(pfTxt)} backtested, 70.9% Win) · ${escHtml(dcTodayDetail)}">⚡ ACTIVE · ${escHtml(pfTxt)}</span>`;
+          dcBadgeHtml = `<span class="strat-active-pill" title="Deep Contango + Active Today Vol Wake-Up (|1d| ≥ 1.10σ or Intraday ≥ 1.40×, ${escHtml(pfTxt)} backtested, 70.9% Win) · ${escHtml(dcTodayDetail)}">⚡ ACTIVE · ${escHtml(pfTxt)}</span>`;
         } else {
           dcBadgeHtml = `<span class="strat-pf-pill" title="Deep Contango Baseline (IV30/IV90 0.80–0.88, ${escHtml(pfTxt)} backtested, 60.4% Win) · ${escHtml(dcTodayDetail)}">${escHtml(pfTxt)}</span>`;
         }
@@ -10691,7 +10691,7 @@
         : (r.todaySigmaSigned != null ? (r.todaySigmaSigned >= 0 ? 'pos' : 'neg') : 'muted');
       const dcTodaySigTip = [
         dcTodayDetail || 'Today move in daily implied sigma units (|1d| / (IV30 / √252))',
-        isActiveTodayDc ? '⚡ Active Today (≥ 1.25σ or ≥ 1.40× intraday vol) — doubles Deep Contango PF' : 'Quiet today (< 1.25σ)'
+        isActiveTodayDc ? '⚡ Active Today (≥ 1.10σ or ≥ 1.40× intraday vol) — doubles Deep Contango PF' : 'Quiet today (< 1.10σ)'
       ].filter(Boolean).join('\n');
 
       return `<tr${rowClsAttr}${rowKeyAttr}>
@@ -10804,7 +10804,7 @@
             r.ret1dPct = Number((ret1d * 100).toFixed(2));
             r.todaySigmaSigned = Number((ret1d / dailySig).toFixed(2));
             r.todaySigma = Math.abs(r.todaySigmaSigned);
-            r.activeToday = (r.todaySigma >= 1.25) || (Number.isFinite(r.todayParkRatio) && r.todayParkRatio >= 1.40);
+            r.activeToday = (r.todaySigma >= 1.10) || (Number.isFinite(r.todayParkRatio) && r.todayParkRatio >= 1.40);
             if (tr) {
               const tdSig = tr.querySelector('td[data-sc="todaySigma"]');
               if (tdSig) {

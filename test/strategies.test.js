@@ -893,6 +893,12 @@ test('Deep Contango Today Vol Wake-Up: classifyDeepContangoVolToday PF tiers (UP
   assert.equal(quiet.dcTag, 'DEEP');
   assert.equal(quiet.pfLabel, 'PF 5.0');
 
+  // 1b. Regular Deep + Moderate Wake-Up (+2.3% = +1.15σ) -> ACTIVE TODAY · PF 9.0
+  const active115 = classifyDeepContangoVolToday({ price: 102.3, prevClose: 100, iv30, extremeContango: false });
+  assert.equal(active115.activeToday, true);
+  assert.equal(active115.dcTag, 'ACTIVE TODAY');
+  assert.equal(active115.pfLabel, 'PF 9.0');
+
   // 2. Regular Deep + Big UP (+3.0% = +1.50σ) -> ACTIVE TODAY · PF 10.3
   const activeUp = classifyDeepContangoVolToday({ price: 103.0, prevClose: 100, iv30, extremeContango: false });
   assert.equal(activeUp.activeToday, true);

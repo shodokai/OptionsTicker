@@ -7,16 +7,16 @@
       accent: 'blue',
       subtitle: 'Buying structurally cheap 30-DTE 25-delta calls in rallying, ex-earnings stocks with steep term-structure contango and flat/discounted upside skew.',
       kpis: [
-        { label: 'Ext + Active Today', value: '26.9–58.6 PF', sub: 'IV30/90 ≤ 0.80 + |1d| ≥ 1.25σ (84–88% Win)' },
+        { label: 'Ext + Active Today', value: '18.0–58.6 PF', sub: 'IV30/90 ≤ 0.80 + |1d| ≥ 1.10σ (84–88% Win)' },
         { label: 'Extreme Contango', value: '18.5 PF', sub: 'IV30/IV90 ≤ 0.80 (81.5% Win, +52.4% Med)' },
-        { label: 'Deep + Active Today', value: '10.3 PF', sub: '0.80–0.88 + |1d| ≥ 1.25σ up/down (70.9% Win)' },
+        { label: 'Deep + Active Today', value: '9.0–10.3 PF', sub: '0.80–0.88 + |1d| ≥ 1.10σ up/down (68–71% Win)' },
         { label: 'Base Deep Contango', value: '5.0 PF', sub: '0.80–0.88 + IV30% ≤ 15% (−20d static hedge)' },
         { label: 'Structure & Exit', value: '~30-DTE 25dC', sub: 'Hedge −20d/−25d · Exit 20–25d (ex-ER)' }
       ],
       thesis: [
         'When a stock trends steadily higher above its 50-DMA, dealers and covered-call sellers push front-month implied volatility down faster than back-month vol, creating steep term-structure contango (IV30/IV90 ≤ 0.88) and compressing the 25-delta call wing below ATM IV.',
         'Buying a 25-delta call with a light static short-stock hedge (−20d to −25d) isolates the convexity of a volatility expansion or upside breakout while capping downside drift if the stock stalls. Because front vol is already pinned at extreme discounts, vega expansion and right-tail gamma pay disproportionately more than theta decay.',
-        'Today Vol Wake-Up Multiplier: When a coiled Deep Contango stock prints a ≥ 1.25σ move today (symmetric UP or DOWN) or ≥ 1.40× intraday Parkinson vol while IV30 is still in contango, you catch the vol inflection right as it triggers — roughly doubling Profit Factor across every year (5.0 → 10.3 PF in regular Deep; 18.5 → 26.9–58.6 PF in Extreme).'
+        'Today Vol Wake-Up Multiplier: When a coiled Deep Contango stock prints a ≥ 1.10σ move today (symmetric UP or DOWN) or ≥ 1.40× intraday Parkinson vol while IV30 is still in contango, you catch the vol inflection right as it triggers — lifting regular Deep PF from 5.0 to 9.0 PF (≥ 1.10σ) and 10.3 PF (≥ 1.25σ), and Extreme up to 26.9–58.6 PF.'
       ],
       universe: [
         { filter: 'Asset Class & Borrow', rule: 'Common Stock / ADR (ETB only — exclude ETFs and negative-rebate HTB names)' },
@@ -28,7 +28,7 @@
       ],
       factors: [
         { factor: 'IV30 / IV90 Contango (Primary Gate)', rule: 'Hard gate ≤ 0.88; Extreme ≤ 0.80', weight: 'Up to +4 pts', contribution: '#1 structural driver: Extreme (≤ 0.80) delivered 18.53 PF (81.5% Win); Deep (0.80–0.88) delivered 5.00 PF.' },
-        { factor: 'Today Vol Wake-Up (⚡ ACTIVE TODAY)', rule: '|1d Move| ≥ 1.25σ (up or down) or Intraday Vol ≥ 1.40× IV30', weight: '+2 to +3 pts', contribution: 'Doubles PF across every year (2024–2026): Big Up (≥+1.25σ) = 11.26 PF, Big Down (≤−1.25σ) = 11.13 PF, Ext+Active = 26.89–58.63 PF.' },
+        { factor: 'Today Vol Wake-Up (⚡ ACTIVE TODAY)', rule: '|1d Move| ≥ 1.10σ (up or down) or Intraday Vol ≥ 1.40× IV30', weight: '+2 to +3 pts', contribution: 'Combined ≥ 1.10σ = 9.68 PF (n=428); ≥ 1.25σ = 11.24 PF (Big Up 11.26 PF, Big Down 11.13 PF); Ext+Active = 18.0–58.6 PF.' },
         { factor: '25d Call − ATM Wing Discount', rule: 'Hard gate 25dC ≤ ATM (≤ 0 pts); bonus ≤ −1.5 / −3.0 pts', weight: 'Up to +3 pts', contribution: 'Prevents overpaying for bid-up call skew; cheap wings add +2.1 PF over flat/upskewed calls.' },
         { factor: '1Y IV30 Percentile & HV Regime', rule: '≤ 15% for Deep; ≤ 35% allowed for Extreme', weight: 'Up to +3 pts', contribution: 'Confirms absolute vol is historically compressed, not just temporarily inverted.' },
         { factor: 'Trend, 52W High & Flow Confirmation', rule: 'Price > 50-DMA, spot–vol corr ≤ −0.15, near 52w high', weight: 'Up to +2 pts', contribution: 'Breakout/air-pocket upside gamma booster (core 12 pts + up to +3 pts Active Today = 15 pts max).' }
@@ -41,7 +41,7 @@
           ['⚡ Extreme (≤ 0.80) + Big Move (≥ 1.25σ)', '25', '84.0%', '+66.1%', '26.89', 'Gold+Cyan EXT + ACTIVE highlight · −25d hedge = 22.92 PF'],
           ['★ Extreme Contango (IV30/90 ≤ 0.80)', '254', '81.5%', '+52.4%', '18.53', 'Gold EXTREME highlight · −25d hedge = 16.14 PF'],
           ['⚡ All Deep (≤ 0.88) + Big Move (≥ 1.25σ)', '328', '72.9%', '+32.1%', '11.24', 'Symmetric: Big Up = 11.26 PF (n=280), Big Down = 11.13 PF (n=48)'],
-          ['⚡ Regular Deep (0.80–0.88) + Big Move (≥ 1.25σ)', '278', '70.9%', '+24.6%', '10.29', 'Cyan ACTIVE TODAY highlight — doubles regular Deep PF'],
+          ['⚡ All Deep (≤ 0.88) + Active (≥ 1.10σ)', '428', '70.6%', '+27.3%', '9.68', 'Regular Deep 0.80–0.88 at ≥ 1.10σ = 8.98 PF (n=361, 68.1% Win)'],
           ['Deep Contango Baseline (0.80–0.88)', '1,460', '60.4%', '+15.5%', '5.00', 'Core workhorse bucket (requires IV30% ≤ 15%)'],
           ['Combined Portfolio (−20d Hedge, 5% slip)', '167', '41.3%', '+32.9% avg', '2.31', '37.0% CAGR · 7.9% Max DD · 1.17 Sharpe · 4.70 Calmar (0% slip)']
         ]
