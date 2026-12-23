@@ -10351,6 +10351,9 @@
       if (r.callSkewPts != null) kvs.push(['25dC−ATM', `${r.callSkewPts > 0 ? '+' : ''}${Number(r.callSkewPts).toFixed(1)} pts`]);
     }
     kvs.push(['Plan', r.recHedge || 'See Playbook']);
+    if (r.holidayDaysLost30 != null && Number(r.holidayDaysLost30) >= 0.5) {
+      kvs.push(['Holiday-Adj', `+${r.holidayAdj30Pct ?? 0}% IV30 (${r.holidayDaysLost30}d closed/half in 30d)`]);
+    }
     kvs.push(['Raw Strat Score', `${r.score ?? '-'}`]);
     if (rank.qualityAdj !== 0) kvs.push(['Tier Tie-Break', `${rank.qualityAdj > 0 ? '+' : ''}${rank.qualityAdj} pts`]);
 

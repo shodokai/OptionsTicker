@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getHolidayVolMultiplier } from '../lib/normalizer.js';
 import {
   prefilterScreenerForStrategies,
   diffNewStrategyEntries,
@@ -35,8 +36,8 @@ test('prefilterScreenerForStrategies filters by price, opt vol, IV cap, and ex-e
     { ticker: 'HSAI', issue_type: 'ADR', close: 17.3, avg_30_day_call_volume: 800, avg_30_day_put_volume: 425, iv30d: 0.58, volatility_90: 0.65, iv_percentile_1y: 11, next_earnings_date: '2027-02-20' },
     // Excluded: ETF
     { ticker: 'SPY', issue_type: 'ETF', close: 250, avg_30_day_call_volume: 500000, avg_30_day_put_volume: 500000, iv30d: 0.18, volatility_90: 0.22, iv_percentile_1y: 5, next_earnings_date: null },
-    // Excluded: IV > 70% for Deep Contango, but <= 85% for Neg-Rate
-    { ticker: 'HIGHV', issue_type: 'Common Stock', close: 45, avg_30_day_call_volume: 1000, avg_30_day_put_volume: 500, iv30d: 0.78, volatility_90: 0.85, iv_percentile_1y: 25, next_earnings_date: '2027-03-01' },
+    // Excluded: IV > 70% for Deep Contango, but <= 85% for Neg-Rate (even after holiday adjustment)
+    { ticker: 'HIGHV', issue_type: 'Common Stock', close: 45, avg_30_day_call_volume: 1000, avg_30_day_put_volume: 500, iv30d: 0.74, volatility_90: 0.85, iv_percentile_1y: 25, next_earnings_date: '2027-03-01' },
     // Excluded: imminent earnings (in 10 days)
     { ticker: 'SOONER', issue_type: 'Common Stock', close: 80, avg_30_day_call_volume: 2000, avg_30_day_put_volume: 1000, iv30d: 0.40, volatility_90: 0.48, iv_percentile_1y: 10, next_earnings_date: '2026-12-31' },
     // Excluded: low option volume (<500)
@@ -303,8 +304,8 @@ test('StrategyEngine.refreshSingleTicker enforces hard contango gate (<=0.88) an
     out90.push({ date: d, implied_volatility: iv / 0.82 });
   }
 
-  let liveIv30 = 0.36;
-  let liveIv90 = 0.46; // 0.783 -> Extreme Contango!
+  let liveIv30 = 0.34;
+  let liveIv90 = 0.48; // ~0.708 raw (~0.75 holiday-adj) -> Extreme Contango year-round!
 
   const mockUw = {
     async fetchUwJsonSafe(ep, params = {}) {
@@ -443,7 +444,8 @@ test('decomposeHistoricalEarnings strips 2-day earnings variance and getLiveErSt
   assert.equal(strd.ask, 10.3);
   assert.equal(strd.mid, 10.1);
   assert.equal(strd.vol, 800);
-  assert.equal(strd.liveBaseVol, 0.27);
+  const expectedAdjBase = 0.27 * getHolidayVolMultiplier('2026-12-21', 24).mult;
+  assert.ok(Math.abs(strd.liveBaseVol - expectedAdjBase) < 1e-4);
 });
 
 test('Intraday Vol / IV30 Dislocation: trimmed Parkinson 20d, prefilter, PF>=8 gate, PF 10+ highlight, and scoring', () => {
@@ -983,6 +985,32 @@ test('computeUnifiedRank (0-100) ranks all 6 strategies by PF (40), Timing (25),
   assert.equal(erCalM12.downsidePts - erCalBio.downsidePts, 3);
   assert.equal(erCalBio.metrics.isBioPenalty, true);
 });
+
+test('getHolidayVolMultiplier restores true trading-day IV on US holiday windows and filters fake holiday contango', () => {
+  // 1. Normal non-holiday 30d window (Aug 3 -> Sep 2, 2026: no holidays) => mult = 1.0000 exactly
+  const normal = getHolidayVolMultiplier('2026-08-03', 30);
+  assert.equal(normal.holidayDaysLost, 0);
+  assert.equal(normal.mult, 1);
+
+  // 2. Christmas / New Year / MLK window (Dec 23, 2026 -> Jan 22, 2027):
+  //    loses Dec 24 (0.5), Dec 25 (1.0), Jan 1 (1.0), Jan 18 (1.0) = 3.5 days
+  const xmas30 = getHolidayVolMultiplier('2026-12-23', 30);
+  assert.equal(xmas30.holidayDaysLost, 3.5);
+  assert.ok(xmas30.mult > 1.08 && xmas30.mult < 1.10);
+
+  // 3. Fake holiday contango (raw IV30=0.35, raw IV90=0.40 => raw 0.875) passes on normal day
+  //    but is properly rejected on Dec 23 because true trading-day ratio is ~0.928 (> 0.90)
+  const fakeRow = {
+    ticker: 'FAKE', issue_type: 'Common Stock', has_options: true,
+    close: 100, avg_30_day_call_volume: 1000, avg_30_day_put_volume: 1000,
+    iv30d: 0.35, volatility_90: 0.40, iv_percentile_1y: 30, next_earnings_date: '2027-04-25'
+  };
+  const augRes = prefilterScreenerForStrategies([fakeRow], Date.parse('2026-08-03T15:00:00Z'));
+  const xmasRes = prefilterScreenerForStrategies([fakeRow], Date.parse('2026-12-23T15:00:00Z'));
+  assert.deepEqual(augRes.deepContangoPre.map(r => r.ticker), ['FAKE']);
+  assert.deepEqual(xmasRes.deepContangoPre.map(r => r.ticker), []);
+});
+
 
 
 
