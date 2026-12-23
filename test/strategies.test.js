@@ -485,19 +485,21 @@ test('Intraday Vol / IV30 Dislocation: trimmed Parkinson 20d, prefilter, PF>=8 g
   ], nowMs);
   assert.deepEqual(intradayVolPre.map(r => r.ticker), ['GOOD', 'LOWIV']);
 
-  // Qualifying gates (TrimPark20/IV30 >= 0.95 AND (contango <= 0.92 OR 1Y IV30% <= 25%))
-  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.96, termRatio: 0.91, ivPct1y: 0.45 }), true);
-  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.96, termRatio: 0.98, ivPct1y: 0.22 }), true);
-  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.96, termRatio: 0.95, ivPct1y: 0.40 }), false);
-  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.92, termRatio: 0.85, ivPct1y: 0.10 }), false);
+  // Qualifying gates v2: sweet-spot TrimPark20/IV30 in [0.85, 1.15) AND 1Y IV30% <= 20% AND (term <= 0.85 OR (term <= 0.88 && iv30 <= 0.50))
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.96, termRatio: 0.84, ivPct1y: 0.15, iv30: 0.60 }), true);
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.88, termRatio: 0.87, ivPct1y: 0.18, iv30: 0.42 }), true);
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.96, termRatio: 0.87, ivPct1y: 0.18, iv30: 0.65 }), false); // term > 0.85 needs iv30 <= 0.50
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.96, termRatio: 0.84, ivPct1y: 0.35, iv30: 0.40 }), false); // fails AND ivPct1y <= 0.20
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 1.22, termRatio: 0.82, ivPct1y: 0.10, iv30: 0.40 }), false); // post-blowoff >= 1.15x trap
+  assert.equal(isIntradayVolQualifying({ parkIvRatio: 0.80, termRatio: 0.82, ivPct1y: 0.10, iv30: 0.40 }), false); // below 0.85x
 
-  // Elite PF 10+ highlight tier
-  assert.equal(isIntradayVolElitePf10({ parkIvRatio: 1.02, termRatio: 0.91 }), true);
-  assert.equal(isIntradayVolElitePf10({ parkIvRatio: 0.96, termRatio: 0.87 }), true);
-  assert.equal(isIntradayVolElitePf10({ parkIvRatio: 0.98, termRatio: 0.91 }), false);
+  // Elite PF 11.8 / Pullback PF 60+ highlight tier
+  assert.equal(isIntradayVolElitePf10({ parkIvRatio: 0.95, termRatio: 0.84, ivPct1y: 0.15, above50: true }), true);
+  assert.equal(isIntradayVolElitePf10({ parkIvRatio: 0.87, termRatio: 0.87, ivPct1y: 0.15, above50: false }), true); // pullback below 50-DMA
+  assert.equal(isIntradayVolElitePf10({ parkIvRatio: 0.87, termRatio: 0.87, ivPct1y: 0.15, above50: true }), false);
 
   // Max score = 12
-  assert.equal(scoreIntradayVol({ parkIvRatio: 1.08, termRatio: 0.86, ivPct1y: 0.12, above50: true, spreadPct: 2.8 }), 12);
+  assert.equal(scoreIntradayVol({ parkIvRatio: 0.98, termRatio: 0.82, ivPct1y: 0.10, above50: false, iv30: 0.40, spreadPct: 2.8 }), 12);
 });
 
 test('StrategyEngine.getLiveAtmStraddle50 prefers ~30-DTE (21–45 DTE) pre-ER ATM straddle over 50+ DTE', async () => {
@@ -649,38 +651,60 @@ test('getLive25dSkew and getLiveAtmStraddle50 favor 3rd-Friday monthly over clos
   assert.equal(skewWeekly.expiry, '2027-01-22');
 });
 
-test('classifyTimeSpread and scoreTimeSpread classify all 4 winning buckets with exact tags/PFs and reject traps', () => {
-  // 1. M2/M3 Ex-ER LowBase (<= 1.00x Base Vol) -> PF 12.0 (elite)
-  const m23Low = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 11.2, erPosition: 'exEr', backVsBase: 0.94 });
-  assert.equal(m23Low.tsTag, 'M2/M3 Ex-ER LowBase');
-  assert.equal(m23Low.pfLabel, 'PF 12.0');
-  assert.equal(m23Low.elite, true);
-  assert.equal(scoreTimeSpread({ pairType: 'M2/M3', calPctOfBack: 11.2, pfNum: m23Low.pfNum, backVsBase: 0.94, maxLegSpreadPct: 8.5 }), 12);
+test('classifyTimeSpread and scoreTimeSpread classify all v2 winning buckets with exact tags/PFs and reject traps', () => {
+  // 1. M2/M3 Ex-ER Ultra-Cheap (< 13.5%) -> PF 45+ (elite)
+  const m23Ultra = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 11.2, erPosition: 'exEr', backVsBase: 0.94 });
+  assert.equal(m23Ultra.tsTag, 'M2/M3 Ex-ER <13.5%');
+  assert.equal(m23Ultra.pfLabel, 'PF 45.0+');
+  assert.equal(m23Ultra.elite, true);
+  assert.equal(scoreTimeSpread({ pairType: 'M2/M3', calPctOfBack: 11.2, pfNum: m23Ultra.pfNum, backVsBase: 0.94, maxLegSpreadPct: 8.5 }), 12);
 
-  // 2. M2/M3 Ex-ER (1.00-1.15x Base Vol) -> PF 10.9 (elite)
+  // 2. M2/M3 Ex-ER Quiet (HV/IV <= 0.85, 13.5-16%) -> PF 20.7 (elite)
+  const m23Quiet = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 14.5, erPosition: 'exEr', backVsBase: 1.05, hvIvRatio: 0.78 });
+  assert.equal(m23Quiet.tsTag, 'M2/M3 Ex-ER Quiet');
+  assert.equal(m23Quiet.pfLabel, 'PF 20.7');
+  assert.equal(m23Quiet.elite, true);
+
+  // 3. M2/M3 Ex-ER LowBase (13.5-16%, Back <= 1.00x Base, not quiet) -> PF 11.7
+  const m23Low = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 14.5, erPosition: 'exEr', backVsBase: 0.96, hvIvRatio: 0.95 });
+  assert.equal(m23Low.tsTag, 'M2/M3 Ex-ER LowBase');
+  assert.equal(m23Low.pfLabel, 'PF 11.7');
+
+  // 4. M2/M3 Ex-ER Core (13.5-16%, 1.00-1.15x Base, not quiet) -> PF 11.1
   const m23Base = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 14.5, erPosition: 'exEr', backVsBase: 1.08 });
   assert.equal(m23Base.tsTag, 'M2/M3 Ex-ER');
-  assert.equal(m23Base.pfLabel, 'PF 10.9');
+  assert.equal(m23Base.pfLabel, 'PF 11.1');
 
-  // 3. M2/M3 ER-Back (< 16%) -> PF 10.3 (elite)
-  const m23Er = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 13.0, erPosition: 'erInBack', backVsBase: 1.30 });
-  assert.equal(m23Er.tsTag, 'M2/M3 ER-Back');
-  assert.equal(m23Er.pfLabel, 'PF 10.3');
-  assert.equal(m23Er.elite, true);
+  // 5. M2/M3 ER-Back Ultra-Cheap (< 13.5%) -> PF 41.9; Core (13.5-16%) -> PF 11.8
+  const m23ErUltra = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 13.0, erPosition: 'erInBack', backVsBase: 1.30 });
+  assert.equal(m23ErUltra.tsTag, 'M2/M3 ER-Back <13.5%');
+  assert.equal(m23ErUltra.pfLabel, 'PF 41.9');
+  assert.equal(m23ErUltra.elite, true);
+  const m23ErCore = classifyTimeSpread({ pairType: 'M2/M3', calPctOfBack: 14.8, erPosition: 'erInBack', backVsBase: 1.30 });
+  assert.equal(m23ErCore.tsTag, 'M2/M3 ER-Back');
+  assert.equal(m23ErCore.pfLabel, 'PF 11.8');
 
-  // 4. M1/M2 ER-Back (< 33%) -> PF 4.9 (elite)
-  const m12Er = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 27.5, erPosition: 'erInBack', backVsBase: 1.25 });
-  assert.equal(m12Er.tsTag, 'M1/M2 ER-Back');
-  assert.equal(m12Er.pfLabel, 'PF 4.9');
-  assert.equal(m12Er.elite, true);
+  // 6. M1/M2 ER-Back tiers: <28% Quiet (PF 16.4), <28% (PF 8.4), Calm (PF 6.0), Core (PF 4.9)
+  const m12ErQuiet = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 26.5, erPosition: 'erInBack', hvIvRatio: 0.80 });
+  assert.equal(m12ErQuiet.tsTag, 'M1/M2 ER-Back <28% Quiet');
+  assert.equal(m12ErQuiet.pfLabel, 'PF 16.4');
+  const m12ErUltra = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 27.5, erPosition: 'erInBack', backVsBase: 1.25 });
+  assert.equal(m12ErUltra.tsTag, 'M1/M2 ER-Back <28%');
+  assert.equal(m12ErUltra.pfLabel, 'PF 8.4');
+  const m12ErCalm = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 30.5, erPosition: 'erInBack', iv30: 0.38, absRet20: 0.05 });
+  assert.equal(m12ErCalm.tsTag, 'M1/M2 ER-Back Calm');
+  assert.equal(m12ErCalm.pfLabel, 'PF 6.0');
+  const m12ErCore = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 30.5, erPosition: 'erInBack', iv30: 0.65, absRet20: 0.14 });
+  assert.equal(m12ErCore.tsTag, 'M1/M2 ER-Back');
+  assert.equal(m12ErCore.pfLabel, 'PF 4.9');
 
-  // 5. M1/M2 Ex-ER LowBase (<= 1.00x) -> PF 2.5; Base (1.00-1.15x) -> PF 3.4
-  const m12Low = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 29.5, erPosition: 'exEr', backVsBase: 0.96 });
-  assert.equal(m12Low.tsTag, 'M1/M2 Ex-ER LowBase');
-  assert.equal(m12Low.pfLabel, 'PF 2.5');
+  // 7. M1/M2 Ex-ER tiers: <28% (PF 10.9) and Core (PF 3.9)
+  const m12ExUltra = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 26.0, erPosition: 'exEr', backVsBase: 1.02 });
+  assert.equal(m12ExUltra.tsTag, 'M1/M2 Ex-ER <28%');
+  assert.equal(m12ExUltra.pfLabel, 'PF 10.9');
   const m12Base = classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 29.5, erPosition: 'exEr', backVsBase: 1.08 });
   assert.equal(m12Base.tsTag, 'M1/M2 Ex-ER');
-  assert.equal(m12Base.pfLabel, 'PF 3.4');
+  assert.equal(m12Base.pfLabel, 'PF 3.9');
 
   // Rejections: ER in Front trap, Ex-ER with elevated back vol (> 1.15x base), and expensive calendars
   assert.equal(classifyTimeSpread({ pairType: 'M1/M2', calPctOfBack: 22.0, erPosition: 'erInFront', backVsBase: 0.90 }), null);
@@ -749,8 +773,8 @@ test('StrategyEngine.getLiveTimeSpreads enforces zero-dividend exclusion, 3rd-Fr
   assert.ok(resClean);
   assert.equal(resClean.pairType, 'M2/M3');
   assert.equal(resClean.cp, 'C');
-  assert.equal(resClean.tsTag, 'M2/M3 Ex-ER LowBase');
-  assert.equal(resClean.pfLabel, 'PF 12.0');
+  assert.equal(resClean.tsTag, 'M2/M3 Ex-ER <13.5%');
+  assert.equal(resClean.pfLabel, 'PF 45.0+');
   assert.equal(resClean.frontExp, '2027-02-19');
   assert.equal(resClean.backExp, '2027-03-19');
 

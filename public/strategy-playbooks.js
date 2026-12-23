@@ -155,70 +155,70 @@
     },
 
     'intraday-vol-iv30': {
-      title: 'Intraday Vol / IV30 Dislocation',
+      title: 'Intraday Vol / IV30 Dislocation (v2)',
       badge: 'Gamma Dislocation',
       accent: 'amber',
-      subtitle: 'Buying ~30-DTE ATM straddles when persistent 20-day intraday High–Low realized volatility (trimmed of the 2 biggest outlier days) exceeds cheap front-month IV30.',
+      subtitle: 'Buying ~30-DTE ATM straddles in the v2 sweet spot (0.85–1.15× TrimPark20/IV30) where front vol is BOTH deeply depressed (1Y IV% ≤ 20%) AND in deep contango (IV30/90 ≤ 0.85, or ≤ 0.88 w/ IV30 ≤ 50%), with daily EOD Δ-hedging and a +25% take-profit.',
       kpis: [
-        { label: 'PF 6+ Highlight Tier', value: '6.0–10+ PF', sub: 'TrimHV/IV30 ≥ 1.00× or IV30/90 ≤ 0.88' },
-        { label: 'Core Gate', value: 'TrimHV/IV30 ≥ 0.95×', sub: 'Plus live expiry ATM IV check ≥ 0.92×' },
-        { label: 'Structure', value: '~30-DTE ATM Straddle', sub: '21–45 DTE (3rd-Fri monthly preferred)' },
-        { label: 'Hedge Rule', value: 'Daily EOD Δ-Hedge', sub: 'Monetize persistent intraday/daily swings' },
-        { label: 'Exit Timing', value: '12–15 Days', sub: 'Close after ~2–3 weeks (before final-week theta)' }
+        { label: 'Core v2 (AND Gate)', value: '10.84 PF', sub: '80.0% win · +22.8% med · −1.0% Max DD (n=50)' },
+        { label: 'Elite (≥0.90× + ≤0.85)', value: '11.82 PF', sub: '79.4% win · +23.5% med · −0.6% Max DD (n=34)' },
+        { label: 'Pullback (Below 50-DMA)', value: '60.82 PF', sub: '87.5% win · +30.9% med · −0.2% Max DD (n=16)' },
+        { label: 'Hedge Rule', value: 'Daily EOD Δ-Hedge', sub: 'Monetize gamma + vega snap-back' },
+        { label: 'Exit Timing', value: '≤15d (+25% TP)', sub: 'Take profit at +25% ROI or exit at 15 trading days' }
       ],
       thesis: [
-        'Close-to-close historical volatility often understates how violently a stock is actually whipping around intraday. The Parkinson High–Low estimator captures true intraday range volatility—and dropping the 2 largest outlier days out of the rolling 20-day window guarantees the signal is persistent regime volatility, not a single news spike.',
-        'When this trimmed 20-day Parkinson vol runs ≥ 0.95× IV30 (and ≥ 0.92× the actual live ~30-DTE straddle IV) while front vol is cheap (IV30/IV90 ≤ 0.92 or 1Y IV30% ≤ 25%), options are materially underpricing ongoing realized movement.',
-        'True term-structure backtesting showed ~30-DTE straddles (21–45 DTE) outperform 50-DTE straddles in steep contango because you buy the genuinely cheap front-month vol directly instead of paying up the curve.'
+        'v2 factor research uncovered two decisive edge drivers: (1) ratios ≥ 1.15× are a post-blowoff trap (0.77 PF) where realized range has already peaked and mean-reverts down, whereas the 0.85–1.15× sweet spot catches steady ongoing movement against cheap vol; and (2) replacing the old OR gate with a strict AND gate (1Y IV% ≤ 20% AND Deep Contango ≤ 0.85, or ≤ 0.88 when IV30 ≤ 50%) jumped PF from ~2.0 to 10.84 (H1: 5.13, H2: 39.70) and win rate to 80.0%.',
+        'Stocks trading Below their 50-DMA in this cheap-vol regime (quiet pullbacks where IV hasn’t woken up yet) delivered 87.5% win rate, +30.9% median ROI, 60.82 PF, and just −0.2% Max DD.',
+        'Adding a disciplined +25% take-profit (or 15-day time stop) locks in gamma/vega pops before late-cycle theta drag erodes gains, cutting Max DD to −0.6% to −1.0%.'
       ],
       universe: [
         { filter: 'Universe Scope', rule: 'Top ~500 busiest optionable stocks (≥ $20, ≥ 2,000 avg daily option volume)' },
-        { filter: 'Implied Volatility Range', rule: 'IV30 between 12% and 120%' },
+        { filter: 'Implied Volatility Range', rule: 'IV30 between 12% and 120% (IV30 ≤ 50% unlocks 0.88 contango tier)' },
         { filter: 'Clean Ex-Earnings', rule: 'Next ER ≥ 55 calendar days away (no ER contamination in 30-DTE expiry or IV90)' },
         { filter: 'OHLC Data Integrity', rule: 'Excludes today’s incomplete intraday bar; uses last 20 completed daily High–Low bars (cached daily)' },
         { filter: 'Straddle Liquidity', rule: 'Combined ATM Call+Put OI ≥ 200, combined NBBO spread ≤ 8%; favors 3rd-Friday monthly' }
       ],
       factors: [
-        { factor: 'Trimmed Parkinson 20d / IV30', rule: 'Hard gate ≥ 0.95× (≥ 1.00× for Elite tier)', weight: 'Up to +4 pts', contribution: 'Primary dislocation measure: confirms persistent intraday movement exceeds implied vol.' },
-        { factor: 'Live Expiry ATM IV Verification', rule: 'TrimPark20 / Live Straddle IV ≥ 0.92×', weight: 'Hard Gate', contribution: 'Prevents buying a 30-DTE expiry whose live IV is already bid well above headline IV30.' },
-        { factor: 'Cheap Front-Vol Gate', rule: 'IV30/IV90 ≤ 0.92 OR 1Y IV30% ≤ 25%', weight: 'Up to +4 pts', contribution: 'Combining intraday vol dislocation with contango (≤ 0.88) pushes Profit Factor into the 6–10+ zone.' },
-        { factor: 'Trend Stability (> 50-DMA)', rule: 'Price > 50-DMA bonus', weight: '+2 pts', contribution: 'Avoids post-crash dead-cat volatility where realized range quickly collapses.' },
-        { factor: 'Tight Straddle NBBO Spread', rule: 'Combined spread ≤ 4% (+2), ≤ 6% (+1)', weight: 'Up to +2 pts', contribution: 'Preserves gamma edge on short 12–15 day holding periods (max score = 12 pts).' }
+        { factor: 'Trimmed Parkinson 20d / IV30 Sweet Spot', rule: 'Hard gate 0.85× to < 1.15× (strictly excludes ≥ 1.15× blowoff trap)', weight: 'Up to +3 pts', contribution: 'Avoids post-blowoff vol collapses (0.77 PF) while capturing steady intraday movement.' },
+        { factor: 'Double-Cheap Front Vol (AND Gate)', rule: '1Y IV30% ≤ 20% AND (IV30/90 ≤ 0.85, or ≤ 0.88 w/ IV30 ≤ 50%)', weight: 'Up to +5 pts', contribution: 'The v2 breakthrough: requiring BOTH depressed 1Y IV rank and deep contango lifted PF from 2.08 to 10.84.' },
+        { factor: 'Live Expiry ATM IV Verification', rule: 'TrimPark20 / Live Straddle IV in [0.82×, 1.20×)', weight: 'Hard Gate', contribution: 'Confirms the actual tradable ~30-DTE expiry is genuinely cheap and not post-blowoff.' },
+        { factor: 'Pullback / Calm Vol Bonus', rule: 'Below 50-DMA (+2) or IV30 ≤ 50% (+1)', weight: 'Up to +2 pts', contribution: 'Pullbacks with unpriced vol (Below 50-DMA) posted 87.5% win rate and 60.82 PF.' },
+        { factor: 'Tight Straddle NBBO Spread', rule: 'Combined spread ≤ 4% (+2), ≤ 6% (+1)', weight: 'Up to +2 pts', contribution: 'Preserves gamma edge on ≤15-day holds (max score = 12 pts).' }
       ],
       backtest: {
-        caption: 'Top-500 optionable stocks, 20d Trimmed Parkinson (drop 2 max days), daily EOD Δ-hedged ~30-DTE ATM Straddle, 15-day hold.',
-        columns: ['Cohort / Test', 'Ratio / Gate', 'Win Rate', 'Med ROI', 'Profit Factor', 'Notes'],
+        caption: 'Top-500 optionable stocks, 20d Trimmed Parkinson (drop 2 max days), daily EOD Δ-hedged ~30-DTE ATM Straddle, 15d hold + +25% TP, net −3% slippage, holiday-adjusted IV.',
+        columns: ['Cohort / Test', 'Ratio / Gate', 'Win Rate', 'Med ROI', 'Profit Factor', 'Max DD / Notes'],
         rows: [
-          ['Base Dislocation (TrimHV/IV30 ≥ 0.95×)', 'No cheap-vol gate', '58.1%', '+3.4%', '2.95', 'Solid baseline, but exposed to elevated vol peaks'],
-          ['Qualifying (≥ 0.95× + Contango ≤ 0.92 or IV% ≤ 25%)', 'Live Strategy Gate', '67.4%', '+7.2%', '5.40+', 'Core live scanner gate — strong consistency'],
-          ['Elite Tier (≥ 1.00× & Contango ≤ 0.92, or ≤ 0.88)', 'Gold PF 6+ Highlight', '72.0%+', '+10.8%', '6.5–10.2', 'Highest conviction gamma + vega inflection'],
-          ['~30-DTE vs 50-DTE in Steep Contango', 'Term-Structure Test', '+4.1% win', '+3.2% med', '+1.8 PF', 'Buying ~30-DTE captures depressed front IV directly']
+          ['Pullback Elite (Below 50-DMA)', '0.85–1.15× + IV%≤20% + Contango', '87.5%', '+30.9%', '60.82', '−0.2% Max DD (n=16) · Slow-flashing Gold'],
+          ['Elite Dislocation (≥0.90× + ≤0.85)', 'Strict Deep Contango Tier', '79.4%', '+23.5%', '11.82', '−0.6% Max DD (n=34) · H1 9.23 / H2 13.69'],
+          ['Core v2 (AND Gate)', '0.85–1.15× + IV%≤20% + ≤0.85/0.88', '80.0%', '+22.8%', '10.84', '−1.0% Max DD (n=50) · H1 5.13 / H2 39.70'],
+          ['Old v1 OR-Gate (REPLACED)', '≥ 0.95× + (≤ 0.92 OR IV%≤25%)', '53.0%', '+2.9%', '2.08', '−14.2% Max DD · Diluted by ≥1.15× traps']
         ]
       },
       execution: [
-        { step: 'Select Option', detail: 'Buy the ~30-DTE (21–45 DTE) ATM Straddle (3rd-Friday monthly preferred). Verify live straddle IV still leaves TrimPark20 / Straddle IV ≥ 0.92×.' },
-        { step: 'Daily EOD Delta-Hedge', detail: 'Delta-hedge to neutral at each market close (and optionally intraday on ≥ 1.5σ whipsaw reversals if actively managing).' },
-        { step: 'Exit Timing', detail: 'Hold 12–15 trading days (or exit earlier if IV30 snaps up +15%–20% and closes the dislocation). Do not hold into the final 7 DTE of expiration.' },
+        { step: 'Select Option', detail: 'Buy the ~30-DTE (21–45 DTE) ATM Straddle (3rd-Friday monthly preferred). Verify live straddle IV leaves TrimPark20 / Straddle IV inside [0.82×, 1.20×).' },
+        { step: 'Daily EOD Delta-Hedge', detail: 'Delta-hedge to neutral at each market close to monetize realized swings and keep drawdowns near −0.6% to −1.0%.' },
+        { step: 'Take-Profit & Time Stop', detail: 'Take profit automatically at +25% ROI on the hedged position, or exit at 15 trading days—never hold into the final 7 DTE of expiration.' },
         { step: 'Liquidity Discipline', detail: 'Work limit orders near the midpoint; skip any straddle with combined spread > 8% or combined OI < 200.' }
       ]
     },
 
     'cheap-time-spread': {
-      title: 'Cheap Time Spreads (M1/M2 & M2/M3)',
+      title: 'Cheap Time Spreads (M1/M2 & M2/M3 · v2)',
       badge: 'Calendar Edge',
       accent: 'teal',
-      subtitle: 'Buying ultra-cheap primary-monthly ATM calendar spreads (selling front month, buying back month) across 4 backtested PF buckets—strictly excluding ER-in-Front traps and dividend distortions.',
+      subtitle: 'Buying ultra-cheap primary-monthly ATM calendar spreads across v2 Ultra-Cheap (<13.5% / <28%), Quiet (HV/IV ≤ 0.85), and Calm-Stock (IV30 ≤ 45% & |20d Ret| ≤ 8%) tiers—with +35% TP on M1/M2 and zero dividend/ER-in-Front traps.',
       kpis: [
-        { label: 'M2/M3 Ex-ER LowBase', value: '12.0 PF', sub: 'Back IV ≤ 1.00× Base · < 16% of back' },
-        { label: 'M2/M3 ER-Back', value: '10.3 PF', sub: 'ER in M3 · < 16% of back · 84.4% win' },
-        { label: 'M1/M2 ER-Back', value: '4.9 PF', sub: 'ER in M2 · < 33% of back · 78.2% win' },
-        { label: 'Hedge Rule', value: 'UNHEDGED', sub: 'Long calendar = short gamma (do NOT delta-hedge)' },
-        { label: 'Exit Timing', value: '5–7d / 15d', sub: 'M1/M2: 5–7 DTE before M1 · M2/M3: ~15 days' }
+        { label: 'M2/M3 Ex-ER <13.5%', value: '45.0+ PF', sub: '97.8% win · +71.7% med · −0.1% DD (n=45)' },
+        { label: 'M2/M3 ER-Back <13.5%', value: '41.9 PF', sub: '91.7% win · +69.3% med · −1.9% DD (n=72)' },
+        { label: 'M2/M3 Ex-ER Quiet', value: '20.7 PF', sub: 'HV/IV ≤ 0.85 · 91.3% win · −1.1% DD (n=80)' },
+        { label: 'M1/M2 <28% Quiet', value: '16.4 PF', sub: 'ER-Back <28% + Quiet · 87.0% win · −0.9% DD' },
+        { label: 'M1/M2 ER-Back Calm', value: '6.0 PF', sub: 'IV30 ≤ 45% + |Ret20| ≤ 8% · −2.5% DD (+35% TP)' }
       ],
       thesis: [
-        'When the price of an ATM calendar spread (Back Leg − Front Leg) drops below 33% of the back leg on M1/M2 or below 16% of the back leg on M2/M3, the front leg is decaying far faster than the back leg relative to your capital at risk.',
-        'Backtesting 495 stocks over 3 years revealed a critical split: calendars with Earnings in the Front leg are a trap (0.79–0.82 PF) because the front leg stays elevated and then crushes after ER. Conversely, Earnings in the Back leg (ER-Back) or clean Ex-ER calendars where Back IV is at or below 1Y Base Vol (≤ 1.15×) produce 3.4 to 12.0 Profit Factors.',
-        'Because a long calendar spread is structurally short gamma (positive theta, positive vega), daily delta-hedging locks in losses on whipsaws. Trading UNHEDGED and exiting on schedule dominates hedged execution across every bucket.'
+        'v2 factor research across 495 stocks over 3 years revealed massive tier separation inside Cheap Time Spreads: tightening the calendar debit threshold to Ultra-Cheap (< 13.5% on M2/M3; < 28% on M1/M2) lifts M2/M3 Ex-ER to 97.8% win rate / +71.7% median ROI / −0.1% Max DD and M2/M3 ER-Back to 41.9 PF / −1.9% Max DD.',
+        'Adding two realized-behavior overlays unlocks elite risk-adjusted setups: Quiet Realized Vol (20d HV / IV30 ≤ 0.85) prevents the stock from blowing through the calendar strike (20.7 PF on M2/M3 Ex-ER; 16.4 PF on M1/M2 ER-Back <28%), and Calm Stock (IV30 ≤ 45% + |20d Ret| ≤ 8%) slashes M1/M2 ER-Back Max DD from −24% down to −2.5% (6.0 PF with +35% TP).',
+        'Because a long calendar spread is structurally short gamma (positive theta, positive vega), daily delta-hedging locks in losses on whipsaws. Trading UNHEDGED with a +35% take-profit on M1/M2 (or 5–7 DTE before M1) and ~15d exit on M2/M3 dominates hedged execution across every bucket.'
       ],
       universe: [
         { filter: 'Stock Price', rule: '$20 – $300' },
@@ -229,27 +229,29 @@
         { filter: 'Zero-Dividend Gate', rule: 'Strictly excludes all dividend-paying stocks (screener dividend_yield / ttm_dividend / next_dividend_date, /info has_dividend, plus live Call vs Put parity guard)' }
       ],
       factors: [
-        { factor: 'Calendar % of Back Leg', rule: 'M1/M2 < 33% of back; M2/M3 < 16% of back', weight: 'Up to +4 pts', contribution: 'Primary cheapness gate: lower debit-to-back ratio creates explosive ROI when front theta accelerates.' },
-        { factor: 'Setup Bucket & Backtested PF', rule: 'M2/M3 Ex-ER LowBase (12.0), M2/M3 Ex-ER (10.9), M2/M3 ER-Back (10.3), M1/M2 ER-Back (4.9), M1/M2 Ex-ER (3.4/2.5)', weight: 'Up to +3 pts', contribution: 'M2/M3 buckets have less front-leg gamma pin risk and delivered 10.3–12.0 PF.' },
-        { factor: 'Back Leg IV vs 1Y Base Vol', rule: 'Required ≤ 1.15× for Ex-ER (≤ 1.00× = LowBase star)', weight: 'Up to +3 pts', contribution: 'Ex-ER spreads with Back IV > 1.15× Base drop to 1.59 PF (0.75 PF hedged); ≤ 1.00× Base jumps M2/M3 to 12.0 PF.' },
+        { factor: 'Ultra-Cheap Calendar % of Back', rule: 'M2/M3 < 13.5% (core < 16%); M1/M2 < 28% (core < 33%)', weight: 'Up to +4 pts', contribution: 'Primary v2 edge: ultra-cheap debits (<13.5% / <28%) jump PF to 10.9–45.0+ and cut Max DD under −1.9%.' },
+        { factor: 'Quiet Realized Vol & Calm Stock', rule: 'Quiet: HV20/IV30 ≤ 0.85 · Calm: IV30 ≤ 45% & |20d Ret| ≤ 8%', weight: 'Tier Upgrade', contribution: 'Keeps underlying pinned near the ATM strike where calendar theta peaks; cuts M1/M2 Max DD from −24% to −2.5%.' },
+        { factor: 'Back Leg IV vs 1Y Base Vol', rule: 'Required ≤ 1.15× for Ex-ER (≤ 1.00× = LowBase)', weight: 'Up to +3 pts', contribution: 'Ex-ER spreads with Back IV > 1.15× Base drop to 1.59 PF; ≤ 1.00× Base confirms back vol is not inflated.' },
         { factor: 'Tight Leg NBBO Spreads', rule: 'Max leg spread ≤ 10% (+2), ≤ 18% (+1)', weight: 'Up to +2 pts', contribution: 'Calendar spreads cross 2 legs; tight spreads protect entry/exit edge (max score = 12 pts).' }
       ],
       backtest: {
-        caption: '3-year backtest across 495 liquid $20–$300 stocks, primary monthlies, UNHEDGED, net of 5% round-trip slippage.',
-        columns: ['Tagged Setup Bucket', 'Trades (n)', 'Win Rate', 'Med ROI', 'Profit Factor', 'Rule / Highlight'],
+        caption: '3-year v2 backtest across 495 liquid $20–$300 stocks, primary monthlies, UNHEDGED, net of −5% round-trip slippage, holiday-adjusted IV.',
+        columns: ['Tagged Setup Bucket (v2)', 'Trades (n)', 'Win Rate', 'Med ROI', 'Profit Factor', 'Max DD / Exit Rule'],
         rows: [
-          ['M2/M3 Ex-ER LowBase (Back ≤ 1.00× Base)', '108', '87.0%', '+26.4%', '12.04', 'Gold highlight — rare post-ER sweet spot (highest PF)'],
-          ['M2/M3 Ex-ER (Back 1.00–1.15× Base)', '139', '84.9%', '+23.1%', '10.87', 'Gold highlight — clean non-event M2/M3 carry'],
-          ['M2/M3 ER-Back (ER falls in M3)', '429', '84.4%', '+29.0%', '10.28', 'Gold highlight — M3 vega holds firm as M2 decays'],
-          ['M1/M2 ER-Back (ER falls in M2)', '1,341', '78.2%', '+38.0%', '4.94', 'Gold highlight — highest trade frequency + strong ROI'],
-          ['M1/M2 Ex-ER (Back ≤ 1.15× Base)', '612', '73.5%', '+28.2%', '3.40', 'Standard tag (2.45 PF at ≤ 1.00× Base; >1.15× excluded)'],
-          ['ER-in-Front Trap (EXCLUDED)', '540', '44.1%', '−11.8%', '0.80', 'Hard-excluded by scanner — front leg does not decay']
+          ['M2/M3 Ex-ER <13.5% (Ultra-Cheap)', '45', '97.8%', '+71.7%', '45.0+', '−0.1% DD · Exit ~15d (Gold flash)'],
+          ['M2/M3 ER-Back <13.5% (Ultra-Cheap)', '72', '91.7%', '+69.3%', '41.86', '−1.9% DD · Exit ~15d pre-ER (Gold flash)'],
+          ['M2/M3 Ex-ER Quiet (HV/IV ≤ 0.85)', '80', '91.3%', '+37.5%', '20.74', '−1.1% DD · Exit ~15d (Gold flash)'],
+          ['M1/M2 ER-Back <28% Quiet (HV/IV ≤ 0.85)', '23', '87.0%', '+52.0%', '16.38', '−0.9% DD · +35% TP or 5–7d pre-M1'],
+          ['M2/M3 ER-Back / Ex-ER Core (<16%)', '451 / 254', '84–86%', '+28–31%', '11.1–11.8', '−1.7% to −3.2% DD · Exit ~15d'],
+          ['M1/M2 Ex-ER <28% (Ultra-Cheap)', '16', '87.5%', '+62.6%', '10.86', '−1.2% DD · +35% TP or 5–7d pre-M1'],
+          ['M1/M2 ER-Back Calm (IV≤45%, |Ret20|≤8%)', '326', '78.8%', '+39.3%', '6.04', '−2.5% DD · +35% TP (down from −24% DD)'],
+          ['ER-in-Front Trap (EXCLUDED)', '540', '44.1%', '−11.8%', '0.80', 'Hard-excluded by scanner']
         ]
       },
       execution: [
-        { step: 'Enter as Single Calendar Spread', detail: 'Buy the back monthly ATM call and sell the front monthly ATM call at the same strike as a single net-debit spread order. All dividend payers are pre-excluded so there is no ex-dividend assignment distortion.' },
+        { step: 'Enter as Single Calendar Spread', detail: 'Buy the back monthly ATM call and sell the front monthly ATM call at the same strike as a single net-debit spread order. All dividend payers are pre-excluded.' },
         { step: 'Trade Unhedged', detail: 'Do NOT daily delta-hedge. Long calendars are short gamma—delta-hedging buys high and sells low. Your risk is strictly defined to the net debit paid.' },
-        { step: 'M1/M2 Exit Rule', detail: 'Close the spread 5–7 DTE before the M1 front leg expires (or earlier on +35%–50% quick gains). Avoid final-week pin/assignment risk.' },
+        { step: 'M1/M2 Exit Rule (+35% TP)', detail: 'Take profit at +35% ROI or close 5–7 DTE before the M1 front leg expires—whichever comes first. Taking +35% TP boosts PF and avoids final-week pin risk.' },
         { step: 'M2/M3 Exit Rule', detail: 'Hold ~15 trading days (rolling out well before M2 approaches expiration or earnings). Close immediately if the stock gaps > 10% away from the strike.' }
       ]
     },
