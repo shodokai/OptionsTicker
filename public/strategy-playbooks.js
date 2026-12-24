@@ -20,7 +20,7 @@
       ],
       universe: [
         { filter: 'Asset Class & Borrow', rule: 'Common Stock / ADR (ETB only — exclude ETFs and negative-rebate HTB names)' },
-        { filter: 'Stock Price', rule: '$20 – $300' },
+        { filter: 'Stock Price', rule: '$7 – $300 (penny-quoted $0.01 chain required if < $20)' },
         { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 500 contracts/day' },
         { filter: 'Implied Volatility Cap', rule: 'IV30 between 12% and 70%' },
         { filter: 'Earnings-Kink Guard', rule: 'Next ER ≥ 55 calendar days away (ensures contango is genuine, not an ER spike in IV90)' },
@@ -73,7 +73,7 @@
       ],
       universe: [
         { filter: 'Asset Class & Borrow', rule: 'Common Stock / ADR with Negative Borrow Rebate (< 0%)' },
-        { filter: 'Stock Price', rule: '$20 – $300' },
+        { filter: 'Stock Price', rule: '$7 – $300 (penny-quoted $0.01 chain required if < $20)' },
         { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 500 contracts/day' },
         { filter: 'Implied Volatility Cap', rule: 'IV30 between 15% and 85% (excludes already-blown-out 100%+ IV memes)' },
         { filter: 'Earnings Guard', rule: 'Next ER ≥ 20 calendar days away (avoids imminent binary gap risk)' },
@@ -122,8 +122,8 @@
         'Every qualifying Strategy #3 v2 tier now clears >71% win rate, ≥10.9 PF (rock-solid across both H1 and H2), and ≤−1.6% Max DD—triggering the slow-flashing Gold alert automatically.'
       ],
       universe: [
-        { filter: 'Stock Price', rule: '$20 – $500 (clean strikes, low percentage bid/ask drag)' },
-        { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 2,000 contracts/day' },
+        { filter: 'Stock Price', rule: '$7 – $500 (penny-quoted $0.01 chain required if < $20)' },
+        { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 1,000 contracts/day' },
         { filter: 'Days to Earnings Window', rule: '14 to 55 calendar days before next ER (E40: 30–55d; E20: 14–29d)' },
         { filter: 'v2 Calm / Pullback Cap', rule: 'Pullback (Carry ≤ 1.05 + Below 50-DMA) OR BaseVol ≤ 50% + (Carry ≤ 1.05 | Below 50-DMA | 1Y IV% ≤ 30%)' },
         { filter: 'Pre-Announcement & Liquidity', rule: 'Excludes unscheduled pre-announcements; combined OI ≥ 200, NBBO spread ≤ 8%, ≥ 3 clean ER cycles' }
@@ -172,7 +172,7 @@
         'Adding a disciplined +25% take-profit (or 15-day time stop) locks in gamma/vega pops before late-cycle theta drag erodes gains, cutting Max DD to −0.6% to −1.0%.'
       ],
       universe: [
-        { filter: 'Universe Scope', rule: 'Top ~500 busiest optionable stocks (≥ $20, ≥ 2,000 avg daily option volume)' },
+        { filter: 'Universe Scope', rule: 'Liquid Ex-Bio/MedTech optionable stocks (≥ $7, penny-quoted $0.01 if < $20, ≥ 1,000 avg daily option volume)' },
         { filter: 'Implied Volatility Range', rule: 'IV30 between 12% and 120% (IV30 ≤ 50% unlocks 0.88 contango tier)' },
         { filter: 'Clean Ex-Earnings', rule: 'Next ER ≥ 55 calendar days away (no ER contamination in 30-DTE expiry or IV90)' },
         { filter: 'OHLC Data Integrity', rule: 'Excludes today’s incomplete intraday bar; uses last 20 completed daily High–Low bars (cached daily)' },
@@ -221,8 +221,8 @@
         'Because a long calendar spread is structurally short gamma (positive theta, positive vega), daily delta-hedging locks in losses on whipsaws. Trading UNHEDGED with a +35% take-profit on M1/M2 (or 5–7 DTE before M1) and ~15d exit on M2/M3 dominates hedged execution across every bucket.'
       ],
       universe: [
-        { filter: 'Stock Price', rule: '$20 – $300' },
-        { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 2,000 contracts/day' },
+        { filter: 'Stock Price', rule: '$7 – $300 (penny-quoted $0.01 chain required if < $20)' },
+        { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 1,000 contracts/day' },
         { filter: 'Primary Monthlies Only', rule: 'Strictly standard 3rd-Friday monthly expirations (M1, M2, M3; 14–115 DTE)' },
         { filter: 'Leg Liquidity & Min Debit', rule: 'Each leg OI ≥ 200, each leg NBBO spread ≤ 25%, calendar mid ≥ $0.15' },
         { filter: 'ER-in-Front Exclusion', rule: 'Strictly excludes any pair where Next ER ≤ Front Expiration' },
@@ -274,8 +274,8 @@
         'On M2/M3, combining a cheap debit (< 16% of back) with Double Cheap vol (FwdVol < 0.90× AND Front Base ≤ 1.00× history) nearly doubles median ROI from +29.0% to +53.2% (9.88 PF, −1.88% Max DD, and 7.93 PF even at −10% slippage).'
       ],
       universe: [
-        { filter: 'Stock Price & Zero Dividends', rule: '$20 – $300, strictly ZERO dividend-paying stocks (screener + /info + live Call/Put parity guard)' },
-        { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 2,000 contracts/day; leg OI ≥ 200; leg NBBO spread ≤ 25%; cal mid ≥ $0.15' },
+        { filter: 'Stock Price & Zero Dividends', rule: '$7 – $300 (penny-quoted $0.01 chain required if < $20), strictly ZERO dividend-paying stocks (screener + /info + live Call/Put parity guard)' },
+        { filter: 'Option Liquidity', rule: 'Avg 30d total option volume ≥ 1,000 contracts/day; leg OI ≥ 200; leg NBBO spread ≤ 25%; cal mid ≥ $0.15' },
         { filter: 'Primary Monthlies Only', rule: 'Standard 3rd-Friday monthly expirations (M1/M2 and M2/M3; 14–115 DTE)' },
         { filter: 'ER History & Pre-Announce Filter', rule: '≥ 3 clean historical earnings cycles (automatically excludes pre-announcement gaps/crushes)' },
         { filter: 'Strict ER Timing Gate', rule: 'M1/M2 requires ER 1–10 calendar days after M1 expiration (excludes >10d dead zone); M2/M3 requires ER in M3' }
@@ -315,7 +315,7 @@
       ],
       universe: [
         { filter: 'Ex-Biotech / Pharma / MedTech', rule: 'All FDA binary-event stocks (Biotech, Drug Manufacturers, MedTech/Devices) are permanently excluded' },
-        { filter: 'Price, Liquidity & Zero Dividends', rule: '$20 – $300, zero dividends, avg opt vol ≥ 2,000/day, leg OI ≥ 200, leg NBBO spread ≤ 25%, cal mid ≥ $0.15' },
+        { filter: 'Price, Liquidity & Zero Dividends', rule: '$7 – $300 (penny-quoted $0.01 if < $20), zero dividends, avg opt vol ≥ 1,000/day, leg OI ≥ 200, leg NBBO spread ≤ 25%, cal mid ≥ $0.15' },
         { filter: 'Non-Earnings Acute Vol Spike', rule: '3-day ΔIV30 ≥ +8 vol pts, IV30 ≥ 1.30× 1Y median, Backwardation IV30/IV90 ≥ 1.20, >25d to ER and >5d post-ER' }
       ],
       factors: [
@@ -350,7 +350,7 @@
       ],
       universe: [
         { filter: 'Hard Macro Gate (SPY IV30 ≥ 18%)', rule: 'Automatically dormant in calm markets (0 wasted API calls); arms ONLY when SPY IV30 ≥ 18%' },
-        { filter: 'Ex-Biotech / Pharma / MedTech', rule: 'All FDA binary-event stocks permanently excluded; $20 – $300, avg opt vol ≥ 2,000/day, >25d to ER' },
+        { filter: 'Ex-Biotech / Pharma / MedTech', rule: 'All FDA binary-event stocks permanently excluded; $7 – $300 (penny-quoted $0.01 if < $20), avg opt vol ≥ 1,000/day, >25d to ER' },
         { filter: 'Washout & Option Liquidity', rule: '10d return ≤ −10%, 1Y IV% ≥ 75%, Backwardation ≥ 1.05; 21-DTE 30Δ/15Δ puts with OI ≥ 200 & spread ≤ 25%' }
       ],
       factors: [

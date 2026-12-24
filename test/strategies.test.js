@@ -8,6 +8,7 @@ import {
 } from '../lib/normalizer.js';
 import {
   isBiotechIndustry,
+  isPennyIncrementChain,
   prefilterScreenerForStrategies,
   diffNewStrategyEntries,
   getDueScheduledSlot,
@@ -40,8 +41,8 @@ test('prefilterScreenerForStrategies filters by price, opt vol, IV cap, and ex-e
     { ticker: 'PLTR', issue_type: 'Common Stock', close: 204, avg_30_day_call_volume: 100000, avg_30_day_put_volume: 80000, iv30d: 0.44, volatility_90: 0.53, iv_percentile_1y: 6, next_earnings_date: '2027-03-01' },
     // Excluded from Deep Contango (42d to ER < 55d earnings-kink window), still allowed in Neg-Rate (>20d)
     { ticker: 'ERKINK', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.45, iv_percentile_1y: 12, next_earnings_date: '2027-02-01' },
-    // Excluded from all strategies (<$20 uniform minimum price floor)
-    { ticker: 'HSAI', issue_type: 'ADR', close: 17.3, avg_30_day_call_volume: 800, avg_30_day_put_volume: 425, iv30d: 0.58, volatility_90: 0.65, iv_percentile_1y: 11, next_earnings_date: '2027-02-20' },
+    // Excluded from all strategies (<$7 uniform minimum price floor)
+    { ticker: 'HSAI', issue_type: 'ADR', close: 5.8, avg_30_day_call_volume: 800, avg_30_day_put_volume: 425, iv30d: 0.58, volatility_90: 0.65, iv_percentile_1y: 11, next_earnings_date: '2027-02-20' },
     // Excluded: ETF
     { ticker: 'SPY', issue_type: 'ETF', close: 250, avg_30_day_call_volume: 500000, avg_30_day_put_volume: 500000, iv30d: 0.18, volatility_90: 0.22, iv_percentile_1y: 5, next_earnings_date: null },
     // Excluded: IV > 70% for Deep Contango, but <= 85% for Neg-Rate (even after holiday adjustment)
@@ -357,10 +358,10 @@ test('Pre-ER Free-Gamma Straddle: prefilter, pre-announcement detector, PF>=4 ga
     { ticker: 'GOOD', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
     // Valid: $35 (>= $20 lowered price cut)
     { ticker: 'MIDPX', issue_type: 'Common Stock', close: 35, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
-    // Excluded: price < $20
-    { ticker: 'CHEAP', issue_type: 'Common Stock', close: 15, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
-    // Excluded: opt vol <= 2,000
-    { ticker: 'THIN', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 800, avg_30_day_put_volume: 700, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
+    // Excluded: price < $7
+    { ticker: 'CHEAP', issue_type: 'Common Stock', close: 5, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
+    // Excluded: opt vol < 1,000
+    { ticker: 'THIN', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 300, avg_30_day_put_volume: 300, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-01-30' },
     // Excluded: ER too far (>55d)
     { ticker: 'FARER', issue_type: 'Common Stock', close: 120, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 2000, iv30d: 0.35, volatility_90: 0.40, next_earnings_date: '2027-03-05' }
   ], nowMs);
@@ -489,8 +490,8 @@ test('Intraday Vol / IV30 Dislocation: trimmed Parkinson 20d, prefilter, PF>=8 g
     { ticker: 'LOWIV', issue_type: 'Common Stock', close: 150, avg_30_day_call_volume: 2000, avg_30_day_put_volume: 1000, iv30d: 0.30, volatility_90: 0.306, iv_percentile_1y: 20, next_earnings_date: '2027-03-01' },
     // Excluded: ER too close (40d < 55d)
     { ticker: 'SOONER', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 3000, avg_30_day_put_volume: 2000, iv30d: 0.40, volatility_90: 0.45, iv_percentile_1y: 15, next_earnings_date: '2027-01-30' },
-    // Excluded: low opt vol (<2000)
-    { ticker: 'THIN', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 800, avg_30_day_put_volume: 800, iv30d: 0.40, volatility_90: 0.45, iv_percentile_1y: 15, next_earnings_date: '2027-03-01' },
+    // Excluded: low opt vol (<1000)
+    { ticker: 'THIN', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 300, avg_30_day_put_volume: 300, iv30d: 0.40, volatility_90: 0.45, iv_percentile_1y: 15, next_earnings_date: '2027-03-01' },
     // Excluded: neither contango <= 0.94 nor IV30% <= 30%
     { ticker: 'EXPENSIVE', issue_type: 'Common Stock', close: 95, avg_30_day_call_volume: 3000, avg_30_day_put_volume: 2000, iv30d: 0.45, volatility_90: 0.46, iv_percentile_1y: 60, next_earnings_date: '2027-03-01' }
   ], nowMs);
@@ -1159,6 +1160,65 @@ test('Ex-Biotech/Pharma/MedTech filter strips FDA binary names across all strate
   assert.ok(r7.rankScore > r8.rankScore, `Expected #7 (${r7.rankScore}) > #8 (${r8.rankScore})`);
   assert.match(r8.metrics.sizingLabel, /0\.5% \/ \$10k/);
   assert.match(r7.metrics.sizingLabel, /2% \/ \$25k/);
+});
+
+test('isPennyIncrementChain gates <$20 chains to $0.01 ticks and prefilter enforces $7 floor & 1,000 opt vol', () => {
+  // Nickel-only quotes under $3.00 -> rejected (false)
+  assert.equal(isPennyIncrementChain([
+    { nbbo_bid: 0.40, nbbo_ask: 0.45 },
+    { nbbo_bid: 0.85, nbbo_ask: 0.95 },
+    { nbbo_bid: 1.25, nbbo_ask: 1.35 },
+    { nbbo_bid: 2.10, nbbo_ask: 2.25 }
+  ]), false);
+
+  // Single stray non-nickel quote is not enough (requires >= 2 penny ticks)
+  assert.equal(isPennyIncrementChain([
+    { nbbo_bid: 0.42, nbbo_ask: 0.45 },
+    { nbbo_bid: 0.85, nbbo_ask: 0.90 }
+  ]), false);
+
+  // Penny-pilot quotes ($0.01 increments under $3.00) -> accepted (true)
+  assert.equal(isPennyIncrementChain([
+    { nbbo_bid: 0.42, nbbo_ask: 0.44 },
+    { nbbo_bid: 0.73, nbbo_ask: 0.76 },
+    { nbbo_bid: 1.18, nbbo_ask: 1.21 }
+  ]), true);
+
+  // Quotes >= $3.00 are ignored (even penny-pilot names trade in nickels above $3)
+  assert.equal(isPennyIncrementChain([
+    { nbbo_bid: 3.12, nbbo_ask: 3.17 },
+    { nbbo_bid: 4.23, nbbo_ask: 4.28 }
+  ]), false);
+
+  const nowMs = Date.parse('2026-08-03T15:00:00Z');
+  const farEr = '2026-10-15';
+  const rows = [
+    // $8.50 stock with 1,200 avg opt vol -> passes $7 floor & 1,000 opt vol gate
+    {
+      ticker: 'SOFI', issue_type: 'Common Stock', has_options: true,
+      sector: 'Financial Services', industry_type: 'Credit Services',
+      close: 8.50, avg_30_day_call_volume: 700, avg_30_day_put_volume: 500,
+      iv30d: 0.62, volatility_90: 0.48, iv_percentile_1y: 85, next_earnings_date: farEr
+    },
+    // $6.50 stock -> rejected (< $7)
+    {
+      ticker: 'SUB7', issue_type: 'Common Stock', has_options: true,
+      sector: 'Technology', industry_type: 'Software',
+      close: 6.50, avg_30_day_call_volume: 3000, avg_30_day_put_volume: 2000,
+      iv30d: 0.62, volatility_90: 0.48, iv_percentile_1y: 85, next_earnings_date: farEr
+    },
+    // $12.00 stock with 850 avg opt vol -> rejected (< 1,000 for #3-#8)
+    {
+      ticker: 'LOWV', issue_type: 'Common Stock', has_options: true,
+      sector: 'Technology', industry_type: 'Software',
+      close: 12.00, avg_30_day_call_volume: 500, avg_30_day_put_volume: 350,
+      iv30d: 0.62, volatility_90: 0.48, iv_percentile_1y: 85, next_earnings_date: farEr
+    }
+  ];
+  const res = prefilterScreenerForStrategies(rows, nowMs);
+  assert.deepEqual(res.volSpikeCalPre.map(r => r.ticker), ['SOFI']);
+  assert.deepEqual(res.macroPanicPutPre.map(r => r.ticker), ['SOFI']);
+  assert.deepEqual(res.timeSpreadPre.map(r => r.ticker), ['SOFI']);
 });
 
 
