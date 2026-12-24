@@ -1344,7 +1344,7 @@
                     <tbody>
                       <tr><td><strong>PF (Profit Factor)</strong></td><td>Total gross winning dollars ÷ total gross losing dollars. <code>1.0</code> = break-even, <code>5.0</code> = $5 made per $1 lost, <code>10+</code> = elite edge.</td></tr>
                       <tr><td><strong>Win % / Med ROI</strong></td><td><strong>Win %</strong> = % of trades finishing profitable (net of hedging &amp; slippage). <strong>Med ROI</strong> = typical middle-of-the-pack return on premium/debit.</td></tr>
-                      <tr><td><strong>Max DD</strong></td><td>Worst <em>peak-to-trough portfolio equity drop</em> over the 3Y backtest (~2% risk/trade, ~1% on ½-size) — <strong>not</strong> single-option max loss.</td></tr>
+                      <tr><td><strong>Streak DD &amp; Avg Loser</strong></td><td>Shown side-by-side in two sizing-independent units: <strong>Streak DD (<code>−X.X× Trade</code>)</strong> is the worst cumulative 3Y losing streak in multiples of <em>one trade's initial premium</em> (equals Portfolio Max DD ÷ 2% sizing — e.g. <code>−5.0% Port @ 2%</code> = <code>−2.5× Trade</code>, from multiple losers clustering together, not one trade). <strong>Avg Loser (<code>−XX%</code>)</strong> is the typical loss on a losing trade as a % of initial premium paid.</td></tr>
                       <tr><td><strong>H1 / H2 PF</strong></td><td><strong>First-Half vs Second-Half Profit Factor</strong> (splitting the 3-year backtest into two separate halves). Proves an edge works in <em>both</em> time periods and isn't a one-year fluke.</td></tr>
                       <tr><td><strong>Park20 / TrimPark20</strong></td><td><strong>20-Day Trimmed Parkinson Intraday Vol</strong>: annualized High–Low range vol over the last 20 completed days, dropping the 2 biggest outlier days so one news bar can't fake a signal.</td></tr>
                       <tr><td><strong>Park5 &amp; Park10 / 20</strong></td><td><strong>5-Day &amp; 10-Day Parkinson Vol</strong> ÷ <strong>TrimPark20</strong>. When <code>Park5/20 ≥ 1.05×</code> (80.0% Win, 7.81 PF) or <code>Park10/20 ≥ 1.00×</code> (81.1% Win, 7.71 PF), intraday range is actively <em>accelerating</em> while front IV is still cheap.</td></tr>
@@ -1907,6 +1907,6 @@
   </div>
 
   <script src="/strategy-playbooks.js?v=10"></script>
-  <script src="/app.js?v=91"></script>
+  <script src="/app.js?v=92"></script>
 </body>
 </html>

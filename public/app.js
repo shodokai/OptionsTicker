@@ -10594,11 +10594,25 @@
     const downsidePts = clamp(downsideBase + spreadPts, 0, 15);
     qualityAdj = clamp(qualityAdj, -4, 4);
     const rankScore = clamp(pfPts + timingPts + winPts + downsidePts + qualityAdj, 0, 100);
+    const ddPctMatch = String(maxDdLabel || '').match(/([\d.]+)\s*%/);
+    const ddPctVal = ddPctMatch ? Number(ddPctMatch[1]) : NaN;
+    const streakDdLabel = Number.isFinite(ddPctVal)
+      ? `−${Math.max(0.1, Math.round((ddPctVal / 2) * 10) / 10).toFixed(1)}× Trade`
+      : 'Defined Risk';
+    const avgLossByStrat = {
+      'deep-contango-25d': pf >= 18 ? '−38% Avg Loser' : '−41% Avg Loser',
+      'pre-er-calendar': '−30% Avg Loser',
+      'cheap-time-spread': row.pairType === 'M1/M2' ? '−30% Avg Loser' : '−23% Avg Loser',
+      'pre-er-straddle': pf >= 25 ? '−19% Avg Loser' : '−12% Avg Loser',
+      'intraday-vol-iv30': pf >= 50 ? '−5% Avg Loser' : '−12% Avg Loser',
+      'neg-rate-coiled': '−75% Avg Loser'
+    };
+    const avgLossLabel = row.avgLossLabel || avgLossByStrat[strategyId] || '−30% Avg Loser';
     return {
       rankScore, pfPts, timingPts, winPts, downsidePts, qualityAdj,
       metrics: {
         pf: Number(pf.toFixed(1)), pfLabel, winRatePct: Number(winRatePct.toFixed(1)),
-        medRoiLabel, sampleN, maxDdLabel,
+        medRoiLabel, sampleN, maxDdLabel, streakDdLabel, avgLossLabel,
         holdDaysLabel, exitRule, timingLabel, downsideLabel, sizingLabel,
         spreadPct: Number.isFinite(spreadPct) ? Number(spreadPct.toFixed(1)) : null,
         isBioPenalty
@@ -10661,8 +10675,13 @@
     const timingSub = m.timingLabel || m.exitRule || '-';
     const winHeadline = m.winRatePct != null ? `${Number(m.winRatePct).toFixed(1)}% Win` : '-';
     const winSub = m.medRoiLabel ? `${m.medRoiLabel} typical outcome` : 'Backtested win rate';
-    const ddHeadline = m.maxDdLabel || 'Defined Risk';
-    const ddSub = `${m.downsideLabel || '-'}${m.spreadPct != null ? ` · ${m.spreadPct}% sprd` : ''}`;
+    const streakDd = m.streakDdLabel || (() => {
+      const dm = String(m.maxDdLabel || '').match(/([\d.]+)\s*%/);
+      return dm ? `−${Math.max(0.1, Math.round((Number(dm[1]) / 2) * 10) / 10).toFixed(1)}× Trade` : '';
+    })();
+    const ddHeadline = [streakDd, m.avgLossLabel].filter(Boolean).join(' · ') || m.maxDdLabel || 'Defined Risk';
+    const portDdNote = m.maxDdLabel ? `(${m.maxDdLabel.replace(/\s*DD\b/, '')} Port @ 2%)` : '';
+    const ddSub = [portDdNote, m.downsideLabel || '-', m.spreadPct != null ? `${m.spreadPct}% sprd` : ''].filter(Boolean).join(' · ');
 
     const kvHtml = kvs.map(([k, v]) => `<span class="strat-metric-kv"><span class="strat-metric-k">${escHtml(k)}:</span><span class="strat-metric-v mono">${escHtml(String(v))}</span></span>`).join('');
     return `<tr class="strat-detail-row" data-strat-detail="${escHtml(rowStratId + ':' + r.ticker)}">
