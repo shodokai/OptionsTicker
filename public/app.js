@@ -10478,7 +10478,7 @@
       } else {
         winRatePct = 60.4; medRoiLabel = '+15.5% Med'; sampleN = 1460; maxDdLabel = '−7.9% DD';
       }
-      holdPts = 12; holdDaysLabel = '20–25d'; exitRule = 'Close ~5–7 DTE pre-exp (ex-ER)'; sizingLabel = 'Full size';
+      holdPts = 12; holdDaysLabel = '~25 trading days'; exitRule = 'Static −20d · No TP/SL · Close ~5–7 DTE (ex-ER)'; sizingLabel = 'Full size';
       triggerPts = act ? (strong ? 10 : 7) : 3;
       timingLabel = act ? (strong ? '⚡ Active Today (≥1.25σ)' : '⚡ Active Today (≥1.10σ)') : 'Coiled (quiet today)';
       downsideBase = 8; downsideLabel = `Static ${row.recHedge || '-20d'} hedge`;
@@ -10543,10 +10543,10 @@
       }
       const dEr = num(row.daysToEr);
       const isE20 = Number.isFinite(dEr) && dEr <= 25;
-      holdPts = isE20 ? 14 : 9; holdDaysLabel = Number.isFinite(dEr) ? `≤${Math.max(1, Math.round(dEr - 1))}d (+25% TP)` : '≤25d (+25% TP)';
-      exitRule = 'EOD Δ-Hedge · +25% TP or T−1 ER';
+      holdPts = isE20 ? 14 : 9; holdDaysLabel = Number.isFinite(dEr) ? `≤${Math.max(1, Math.round(dEr - 1))}d (+40–50% TP)` : '≤25d (+40–50% TP)';
+      exitRule = 'EOD Δ-Hedge (|Δ|≥0.15) · +40–50% TP or T−1 ER';
       triggerPts = isPullback ? 9 : (isE20 ? 8 : 6); timingLabel = isPullback ? 'Pullback Pre-ER Window' : (isE20 ? 'E20 Pre-ER Window' : 'E40 Pre-ER Carry');
-      downsideBase = 9; downsideLabel = 'Daily EOD Δ-Hedge'; sizingLabel = 'Full size'; spreadType = 'straddle';
+      downsideBase = 9; downsideLabel = 'EOD Δ-Hedge (|Δ|≥0.15)'; sizingLabel = 'Full size'; spreadType = 'straddle';
       if (Number.isFinite(carry) && carry <= 0.95) qualityAdj += 2;
       if (Number.isFinite(num(row.baseRatio)) && num(row.baseRatio) <= 0.85) qualityAdj += 2;
     } else if (strategyId === 'intraday-vol-iv30') {
@@ -10998,7 +10998,7 @@
               : '<span class="strat-pf-pill" title="Core v2 Intraday Vol Dislocation · Backtested 10.8 PF, 80.0% Win, −1.0% DD">PF 10.8</span>')}${volAccelBadge}`
         : '';
       const preErBadgeHtml = isRowPreEr
-        ? `<span class="${isPf5FreeGamma ? 'strat-extreme-pill' : 'strat-pf-pill'}" title="${escHtml(r.profile || 'Pre-ER Free-Gamma v2')} · EOD Δ-Hedge +25% TP or T−1 ER">${escHtml(r.pfLabel || (isPf5FreeGamma ? 'PF 13.9+' : 'PF 10.9'))}</span>`
+        ? `<span class="${isPf5FreeGamma ? 'strat-extreme-pill' : 'strat-pf-pill'}" title="${escHtml(r.profile || 'Pre-ER Free-Gamma v2')} · EOD Δ-Hedge (|Δ|≥0.15) · +40–50% TP or T−1 ER">${escHtml(r.pfLabel || (isPf5FreeGamma ? 'PF 13.9+' : 'PF 10.9'))}</span>`
         : '';
       const highlightBadge = isRowCal
         ? (stratShowAll ? tsTagHtml : '')

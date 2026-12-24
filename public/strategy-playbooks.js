@@ -11,7 +11,7 @@
         { label: 'Extreme Contango', value: '18.5 PF', sub: 'IV30/IV90 ≤ 0.80 (81.5% Win, +52.4% Med)' },
         { label: 'Deep + Active Today', value: '9.0–10.3 PF', sub: '0.80–0.88 + |1d| ≥ 1.10σ up/down (68–71% Win)' },
         { label: 'Base Deep Contango', value: '5.0 PF', sub: '0.80–0.88 + IV30% ≤ 15% (−20d static hedge)' },
-        { label: 'Structure & Exit', value: '~30-DTE 25dC', sub: 'Hedge −20d/−25d · Exit 20–25d (ex-ER)' }
+        { label: 'Structure & Exit', value: '~30-DTE 25dC', sub: 'Static −20d · No TP/SL · Hold ~25d (~5–7 DTE, ex-ER)' }
       ],
       thesis: [
         'When a stock trends steadily higher above its 50-DMA, dealers and covered-call sellers push front-month implied volatility down faster than back-month vol, creating steep term-structure contango (IV30/IV90 ≤ 0.88) and compressing the 25-delta call wing below ATM IV.',
@@ -49,8 +49,8 @@
       execution: [
         { step: 'Select Option', detail: 'Buy the ~30-DTE (21–45 DTE) 25-delta Call, preferring the standard 3rd-Friday monthly expiration. Verify OI ≥ 200 and NBBO spread ≤ 30%.' },
         { step: 'Prioritize ⚡ Active Today & ★ Extreme', detail: 'Highest edge is when a coiled Deep/Extreme Contango stock wakes up TODAY (|1d move| ≥ 1.25σ up or down, or intraday range ≥ 1.40× IV30).' },
-        { step: 'Initial Delta Hedge', detail: 'Sell 20 to 25 shares of stock per 1 call contract (−20d to −25d) at entry. Static initial hedge (no daily whipsaw rebalancing required).' },
-        { step: 'Exit & Risk Rules', detail: 'Exit at 20–25 calendar days held (or ~5–7 DTE before expiration) to avoid terminal gamma/theta decay. Always close before any earnings date.' }
+        { step: 'Initial Delta Hedge', detail: 'Sell 20 shares of stock per 1 call contract (−20d) at entry. Keep as a static initial hedge—unhedged quadruples Streak DD, while daily re-hedging whipsaws gamma.' },
+        { step: 'Exit & Risk Rules (No TP / No SL)', detail: 'Hold ~25 trading days (exit ~5–7 DTE before expiration, always ex-ER). Do NOT use early take-profits or stop-losses—both cut off the fat-tail convexity that drives PF (Extreme ≤ 0.80 + steep negative 25d skew = 1.94 PF under 2%/5% friction even before live skew edge).' }
       ]
     },
 
@@ -108,17 +108,17 @@
       title: 'Pre-ER Free-Gamma Straddle (v2)',
       badge: 'Free Gamma',
       accent: 'gold',
-      subtitle: 'Buying post-earnings ATM straddles 14–55 days before earnings on calm-vol (BaseVol ≤ 50%) or pullback (Below 50-DMA) stocks priced at or below historical pre-ER carry—with daily EOD Δ-hedging and a +25% take-profit.',
+      subtitle: 'Buying post-earnings ATM straddles 14–55 days before earnings on calm-vol (BaseVol ≤ 50%) or pullback (Below 50-DMA) stocks priced at or below historical pre-ER carry—with EOD Δ-hedging (|Δ| ≥ 0.15 band) and a +40–50% take-profit.',
       kpis: [
         { label: 'Pullback Free-Gamma', value: '31.2 PF', sub: 'Carry ≤ 1.00 + <50-DMA · 87.8% win · −0.6% DD (n=41)' },
         { label: 'Calm Free-Gamma', value: '18.0 PF', sub: 'Carry ≤ 1.00 + Base ≤ 45% · 77.9% win · −0.6% DD (n=68)' },
         { label: 'Pullback / Calm ≤1.05', value: '13.9–16.3 PF', sub: '73.4–79.4% win · −0.8% to −1.0% Max DD (n=68–109)' },
         { label: 'Core v2 Gate', value: '10.9 PF', sub: 'Base ≤ 50% + (<50-DMA | IV%≤30% | ≤1.05) · 71.5% win' },
-        { label: 'Hedge & Exit', value: 'EOD Δ · +25% TP', sub: 'Bank +25% TP early or close T−1 day before ER' }
+        { label: 'Hedge & Exit', value: 'EOD Δ (≥0.15) · +40–50% TP', sub: 'Re-hedge only when |Δ| ≥ 0.15 · Bank +40–50% TP or close T−1 ER' }
       ],
       thesis: [
         'We decompose every stock’s historical earnings cycles by assigning 2 days of event variance to the release (t and t+1) and stripping out the remaining days as ex-event Base Vol, establishing what the ATM straddle historically trades for on T−1 before earnings.',
-        'v2 factor research uncovered three decisive upgrades: (1) adding a +25% take-profit (instead of blindly holding to T−1) doubles PF by banking early gamma + IV-ramp spikes before late-window theta/mean-reversion eats them back; (2) capping BaseVol ≤ 50% (≤ 45% for Calm Elite) removes high-vol theta-burners (BaseVol > 60% posted just 2.03 PF / H1 0.36 PF); and (3) Pullbacks Below 50-DMA delivered 87.8% win rate, 31.16 PF, and −0.6% Max DD at Carry ≤ 1.00.',
+        'v2 factor research uncovered three decisive upgrades: (1) raising the take-profit to +40–50% TP (up from +25% TP, instead of blindly holding to T−1) lets winners clear realistic 2% entry / 5% exit option slippage—lifting realistic-friction PF from 3.66 to 4.75–5.05 (H1 4.03–4.20 / H2 5.17–5.57) while keeping Avg Loser at −13% to −14%; (2) adding a |Δ| ≥ 0.15 EOD hedge band cuts stock churn by ~50% with near-identical downside control; and (3) capping BaseVol ≤ 50% (≤ 45% for Calm Elite) removes high-vol theta-burners while Pullbacks Below 50-DMA delivered 87.8% win rate, 31.16 PF, and −0.6% Max DD at Carry ≤ 1.00.',
         'Every qualifying Strategy #3 v2 tier now clears >71% win rate, ≥10.9 PF (rock-solid across both H1 and H2), and ≤−1.6% Max DD—triggering the slow-flashing Gold alert automatically.'
       ],
       universe: [
@@ -135,7 +135,7 @@
         { factor: 'Tight Straddle Spread', rule: 'Combined NBBO spread ≤ 3.5% (+1; max 8%)', weight: '+1 pt', contribution: 'Preserves hedged gamma edge across entry/exit (max score = 12 pts).' }
       ],
       backtest: {
-        caption: '3-year v2 backtest across 500+ liquid $20–$500 stocks, holiday-adjusted IV, ex pre-announcements, daily EOD Δ-hedged, +25% TP or T−1 exit, net −3% slippage.',
+        caption: '3-year v2 backtest across 500+ liquid $20–$500 stocks, holiday-adjusted IV, ex pre-announcements, EOD Δ-hedged (|Δ| ≥ 0.15 band), +40–50% TP (baseline tiers shown at +25% TP / −3% slip; realistic 2%/5% + $0.04/sh sweep lifted PF from 3.66 → 4.75–5.05).',
         columns: ['Tagged Setup Bucket (v2)', 'Trades (n)', 'Win Rate', 'Med ROI', 'Profit Factor', 'Max DD / H1–H2 PF'],
         rows: [
           ['Pullback Free-Gamma (Carry ≤ 1.00 + <50-DMA)', '41', '87.8%', '+29.4%', '31.16', '−0.6% DD · H1 121.0 / H2 28.0'],
@@ -148,9 +148,9 @@
       },
       execution: [
         { step: 'Select Option', detail: 'Buy the ATM Straddle (same strike Call + Put) in the first expiration AFTER the earnings date. Verify combined NBBO spread ≤ 8% (ideally ≤ 4%) and combined OI ≥ 200.' },
-        { step: 'Daily EOD Delta-Hedge', detail: 'At each market close, hedge net option delta back to 0 using shares. Monetizes realized gamma and keeps Max DD at −0.6% to −1.6%.' },
-        { step: 'Take-Profit (+25% TP)', detail: 'Take profit automatically whenever the hedged straddle hits +25% ROI—capturing early gamma/vega pops before late-window mean-reversion.' },
-        { step: 'Mandatory Pre-ER Exit', detail: 'If +25% TP has not triggered, ALWAYS close the entire straddle + stock hedge 1 trading day BEFORE earnings (or morning of AMC print). Never hold through the release.' }
+        { step: 'Banded EOD Delta-Hedge (|Δ| ≥ 0.15)', detail: 'At market close, only re-hedge net option delta back to 0 when |net Δ| ≥ 0.15 per straddle. Cuts stock turnover by ~50% while keeping Avg Loser at −13% to −14%.' },
+        { step: 'Take-Profit (+40–50% TP)', detail: 'Let winners run to +40–50% ROI before banking profit—clearing realistic 2% entry / 5% exit option slippage and lifting friction-adjusted PF from 3.66 → 4.75–5.05.' },
+        { step: 'Mandatory Pre-ER Exit', detail: 'If +40–50% TP has not triggered, ALWAYS close the entire straddle + stock hedge 1 trading day BEFORE earnings (or morning of AMC print). Never hold through the release.' }
       ]
     },
 
