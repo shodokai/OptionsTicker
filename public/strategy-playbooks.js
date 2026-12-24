@@ -135,7 +135,7 @@
         { factor: 'Tight Straddle Spread', rule: 'Combined NBBO spread ≤ 3.5% (+1; max 8%)', weight: '+1 pt', contribution: 'Preserves hedged gamma edge across entry/exit (max score = 12 pts).' }
       ],
       backtest: {
-        caption: '3-year v2 backtest across 500+ liquid $20–$500 stocks, holiday-adjusted IV, ex pre-announcements, EOD Δ-hedged (|Δ| ≥ 0.15 band), +40–50% TP (baseline tiers shown at +25% TP / −3% slip; realistic 2%/5% + $0.04/sh sweep lifted PF from 3.66 → 4.75–5.05).',
+        caption: '3-year v2 backtest across 500+ liquid $20–$500 stocks, holiday-adjusted IV, ex pre-announcements, MOC EOD Δ-hedged (daily or |Δ| ≥ 0.15 band), +40–50% TP (baseline tiers shown at +25% TP / −3% slip; realistic 2%/5% opt + $0.005 MOC sweep delivered 5.40–5.52 PF, H1 4.71–4.86 / H2 5.80–5.89, −13% Avg Loser).',
         columns: ['Tagged Setup Bucket (v2)', 'Trades (n)', 'Win Rate', 'Med ROI', 'Profit Factor', 'Max DD / H1–H2 PF'],
         rows: [
           ['Pullback Free-Gamma (Carry ≤ 1.00 + <50-DMA)', '41', '87.8%', '+29.4%', '31.16', '−0.6% DD · H1 121.0 / H2 28.0'],
@@ -148,8 +148,8 @@
       },
       execution: [
         { step: 'Select Option', detail: 'Buy the ATM Straddle (same strike Call + Put) in the first expiration AFTER the earnings date. Verify combined NBBO spread ≤ 8% (ideally ≤ 4%) and combined OI ≥ 200.' },
-        { step: 'Banded EOD Delta-Hedge (|Δ| ≥ 0.15)', detail: 'At market close, only re-hedge net option delta back to 0 when |net Δ| ≥ 0.15 per straddle. Cuts stock turnover by ~50% while keeping Avg Loser at −13% to −14%.' },
-        { step: 'Take-Profit (+40–50% TP)', detail: 'Let winners run to +40–50% ROI before banking profit—clearing realistic 2% entry / 5% exit option slippage and lifting friction-adjusted PF from 3.66 → 4.75–5.05.' },
+        { step: 'MOC Primary-Exchange EOD Δ-Hedge', detail: 'Route EOD delta-hedges as MOC orders to the primary exchange (NYSE <3:50 PM / NASDAQ <3:55 PM ET) for official 4:00 PM close fills (~$0.00–$0.005/sh, zero spread slip). Re-hedge daily (5.52 PF) or use a |Δ| ≥ 0.15 band (5.40 PF) for fewer orders; keeps Avg Loser at −13%.' },
+        { step: 'Take-Profit (+40–50% TP)', detail: 'Let winners run to +40–50% ROI before banking profit—clearing realistic 2% entry / 5% exit option slippage and lifting friction-adjusted PF from 3.66 → 5.40–5.52 with MOC hedging.' },
         { step: 'Mandatory Pre-ER Exit', detail: 'If +40–50% TP has not triggered, ALWAYS close the entire straddle + stock hedge 1 trading day BEFORE earnings (or morning of AMC print). Never hold through the release.' }
       ]
     },
