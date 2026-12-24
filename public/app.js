@@ -4124,6 +4124,9 @@
   }
 
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      ensureStreamAlive('visibility');
+    }
     syncOptionsWatch();
     syncStrategiesWatch();
   });
@@ -4971,15 +4974,18 @@
     els.testPreview.innerHTML = `<strong class="mono">${escHtml(sym)}</strong> · Active threshold: <strong class="mono">≥ ${r.threshold}</strong> (${r.isOverride ? 'override' : 'default'}) → <strong style="color:${pass ? 'var(--green-tape)' : 'var(--red-tape)'};">${pass ? 'PASSES' : 'FILTERED'}</strong>`;
   }
 
-  // Live Feed Stream Connection (WebSocket with automatic HTTP Delta Fallback)
+  // Live Feed Stream Connection (WebSocket with Heartbeat, Watchdog & HTTP Delta Fallback)
   let lastLiveMsgTs = Date.now();
   let isPollingDelta = false;
   let wsConnected = false;
   let wsInitReceived = false;
+  let wsReconnectTimer = null;
+  let wsReconnectAttempt = 0;
+  let wsPingProbeTimer = null;
 
-  async function pollDelta() {
+  async function pollDelta(force = false) {
     if (isPollingDelta || serverConfig.feedPaused) return;
-    if (wsConnected && (Date.now() - lastLiveMsgTs < 25000)) return;
+    if (!force && wsConnected && (Date.now() - lastLiveMsgTs < 25000)) return;
     isPollingDelta = true;
     try {
       const newestTs = rawPrints[0]?.timestamp || 0;
@@ -5004,24 +5010,128 @@
   }
 
   // Fallback delta poller: polls delta every 30 seconds only if WebSocket is disconnected or quiet
-  setInterval(pollDelta, 30000);
+  setInterval(() => pollDelta(false), 30000);
 
-  function connectStream() {
+  function scheduleStreamReconnect(immediate = false) {
+    if (wsReconnectTimer) {
+      if (!immediate) return;
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+    }
+    const delayMs = immediate
+      ? 50
+      : Math.min(15000, 1000 * Math.pow(2, Math.min(wsReconnectAttempt, 4)));
+    if (!immediate) wsReconnectAttempt++;
+    wsReconnectTimer = setTimeout(() => {
+      wsReconnectTimer = null;
+      connectStream(true);
+    }, delayMs);
+  }
+
+  function forceReconnectStream(reason) {
+    clearTimeout(wsPingProbeTimer);
+    wsPingProbeTimer = null;
+    const prev = liveWs;
+    liveWs = null;
+    wsConnected = false;
+    if (prev) {
+      try { prev.onopen = prev.onmessage = prev.onerror = prev.onclose = null; } catch {}
+      try { prev.close(); } catch {}
+    }
+    wsReconnectAttempt = 0;
+    pollDelta(true);
+    scheduleStreamReconnect(true);
+  }
+
+  function ensureStreamAlive(reason = 'watchdog') {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (!liveWs || liveWs.readyState === WebSocket.CLOSED || liveWs.readyState === WebSocket.CLOSING) {
+      forceReconnectStream(reason);
+      return;
+    }
+    if (liveWs.readyState === WebSocket.CONNECTING) {
+      // Stuck connecting for >12s
+      if (Date.now() - lastLiveMsgTs > 12000) {
+        forceReconnectStream(`${reason}-stuck-connecting`);
+      }
+      return;
+    }
+    const silenceMs = Date.now() - lastLiveMsgTs;
+    // Server broadcasts status every 2s; >20s silence on a visible tab means half-open socket
+    if (silenceMs > 20000) {
+      forceReconnectStream(`${reason}-stale`);
+      return;
+    }
+    // On tab wake or network restore, probe liveness if quiet >6s
+    if ((reason === 'visibility' || reason === 'online') && silenceMs > 6000) {
+      const sentAt = lastLiveMsgTs;
+      try {
+        liveWs.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+      } catch {
+        forceReconnectStream(`${reason}-send-failed`);
+        return;
+      }
+      clearTimeout(wsPingProbeTimer);
+      wsPingProbeTimer = setTimeout(() => {
+        wsPingProbeTimer = null;
+        if (lastLiveMsgTs === sentAt) {
+          forceReconnectStream(`${reason}-pong-timeout`);
+        }
+      }, 3000);
+    }
+  }
+
+  // Watchdog: every 5s while tab is visible, detect silent/half-open WS drops and auto-reconnect
+  setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      ensureStreamAlive('watchdog');
+    }
+  }, 5000);
+
+  window.addEventListener('online', () => {
+    ensureStreamAlive('online');
+  });
+
+  function connectStream(force = false) {
+    if (wsReconnectTimer) {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+    }
+    if (!force && liveWs && (liveWs.readyState === WebSocket.OPEN || liveWs.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    if (liveWs) {
+      const old = liveWs;
+      liveWs = null;
+      try { old.onopen = old.onmessage = old.onerror = old.onclose = null; } catch {}
+      try { old.close(); } catch {}
+    }
+
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const sock = new WebSocket(`${proto}//${location.host}/stream`);
     liveWs = sock;
+    lastLiveMsgTs = Date.now();
 
     sock.onopen = () => {
+      if (liveWs !== sock) {
+        try { sock.close(); } catch {}
+        return;
+      }
       wsConnected = true;
+      wsReconnectAttempt = 0;
       lastLiveMsgTs = Date.now();
+      clearTimeout(wsPingProbeTimer);
+      wsPingProbeTimer = null;
       syncOptionsWatch(true);
       syncStrategiesWatch(true);
     };
 
     sock.onmessage = (ev) => {
+      if (liveWs !== sock) return;
       lastLiveMsgTs = Date.now();
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'pong') return;
 
       try {
         if (msg.type === 'init') {
@@ -5127,16 +5237,18 @@
     };
 
     sock.onerror = () => {
-      pollDelta();
+      if (liveWs !== sock) return;
+      pollDelta(true);
     };
 
     sock.onclose = () => {
+      if (liveWs && liveWs !== sock) return;
       if (liveWs === sock) liveWs = null;
       wsConnected = false;
       lastOptWatchSig = '';
       updateOptLiveBadge(false);
-      pollDelta();
-      setTimeout(connectStream, 2000);
+      pollDelta(true);
+      scheduleStreamReconnect(false);
     };
   }
 

@@ -3022,7 +3022,24 @@ setInterval(() => {
   }
 }, 2000);
 
+// Heartbeat: ping every 20s; terminate sockets that missed the previous pong
+// (half-open connections from sleeping laptops / proxy idle drops) so they
+// stop holding upstream subscriptions and the browser reconnects cleanly.
+const WS_HEARTBEAT_MS = 20000;
+setInterval(() => {
+  for (const client of wss.clients) {
+    if (client.isAlive === false) {
+      try { client.terminate(); } catch {}
+      continue;
+    }
+    client.isAlive = false;
+    try { client.ping(); } catch {}
+  }
+}, WS_HEARTBEAT_MS);
+
 wss.on('connection', async (ws, req, user) => {
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
   ws.userId = String(user?.id || 'default');
   ws.optionsWatch = null;
   ws.strategiesWatch = null;
@@ -3035,6 +3052,12 @@ wss.on('connection', async (ws, req, user) => {
     try {
       const msg = JSON.parse(raw.toString());
       if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'ping') {
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+        }
+        return;
+      }
       if (msg.type === 'options-watch') {
         const sym = msg.symbol ? sanitizeSymbol(msg.symbol) : '';
         const expiries = Array.isArray(msg.expiries)
