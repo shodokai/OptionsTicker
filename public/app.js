@@ -11083,16 +11083,18 @@
       const nbboStr = (r.c25Bid != null && r.c25Ask != null)
         ? `${r.c25Bid.toFixed(2)}×${r.c25Ask.toFixed(2)}`
         : '-';
-      const rawExecMid = isRowCal
-        ? (r.calMid ?? r.c25Mid)
-        : (isRowStrd ? (r.straddleMid ?? r.c25Mid) : r.c25Mid);
+      const rawExecMid = r._scanExecMid != null
+        ? r._scanExecMid
+        : (isRowCal
+          ? (r.calMid ?? r.c25Mid)
+          : (isRowStrd ? (r.straddleMid ?? r.c25Mid) : r.c25Mid));
       const execMidNum = (rawExecMid != null && Number.isFinite(Number(rawExecMid)))
         ? Number(rawExecMid)
         : ((r.c25Bid != null && r.c25Ask != null) ? (Number(r.c25Bid) + Number(r.c25Ask)) / 2 : null);
       const execMidStr = Number.isFinite(execMidNum) ? `$${execMidNum.toFixed(2)}` : '-';
       const execMidTitle = Number.isFinite(execMidNum)
-        ? `Assumed Execution Midpoint: $${execMidNum.toFixed(2)} · Max Limit (+2% desk entry slip): $${(execMidNum * 1.02).toFixed(2)}${r.c25SpreadPct != null ? ` · NBBO Spread ${r.c25SpreadPct}%` : ''}`
-        : 'Click ↻ to load live execution midpoint';
+        ? `Scan Reference Midpoint (frozen at strategy calculation): $${execMidNum.toFixed(2)} · Max Entry (+2% desk slip): $${(execMidNum * 1.02).toFixed(2)} · Compare against live NBBO (updates only on new scan or ↻)`
+        : 'Click ↻ to load execution midpoint';
       const nbboTitle = (r.c25Mid != null)
         ? `Mid $${r.c25Mid.toFixed(2)}${r.c25SpreadPct != null ? ` · Spread ${r.c25SpreadPct}%` : ''}`
         : 'Click ↻ to load live NBBO';
@@ -11289,7 +11291,7 @@
           <td title="${escHtml(tsBreakdownTitle)}">${tsTagHtml}</td>
           <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(tsSpreadLabel)}</strong></td>
-          <td data-sc="calMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</strong></td>
+          <td data-sc="calMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>${execMidStr}</strong></td>
           <td data-sc="calPct" class="num mono ${isEliteTs ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(tsBreakdownTitle)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
           <td data-sc="fbIv" class="num mono" title="${escHtml(fbIvTip)}">${fbIvStr}</td>
           <td class="num mono ${baseCls}" title="Back Leg IV ÷ 1Y Median Base Vol (${r.baseVolPct ?? '-'}%)">${r.backVsBase != null ? r.backVsBase.toFixed(2) + '×' : '-'}</td>
@@ -11313,7 +11315,7 @@
           <td title="${escHtml(erCalTip)}">${tsTagHtml}</td>
           <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="mono" title="${escHtml(erCalTip)}"><strong>${escHtml(tsSpreadLabel)}</strong></td>
-          <td data-sc="calMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</strong></td>
+          <td data-sc="calMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>${execMidStr}</strong></td>
           <td data-sc="calPct" class="num mono ${isEliteErCal ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(erCalTip)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
           <td class="num mono ${r.fwdVolRatio != null && r.fwdVolRatio <= 0.80 ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="Forward Vol ÷ Historical Expected Forward Vol">${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'}</td>
           <td class="num mono" title="Front Leg IV ÷ Historical Post-ER Base Vol (${r.histBaseVolPct ?? '-'}%)">${r.baseVolRatio != null ? r.baseVolRatio.toFixed(2) + '×' : '-'}</td>
@@ -11479,6 +11481,7 @@
           if (!leg) continue;
           if (Number.isFinite(leg.bid) && Number.isFinite(leg.ask) && leg.ask > 0) {
             const prevMid = Number(r.c25Mid) || ((leg.bid + leg.ask) / 2);
+            if (r._scanExecMid == null && Number.isFinite(Number(r.c25Mid))) r._scanExecMid = Number(r.c25Mid);
             r.c25Bid = Number(leg.bid.toFixed(2));
             r.c25Ask = Number(leg.ask.toFixed(2));
             r.c25Mid = Number(((leg.bid + leg.ask) / 2).toFixed(2));
@@ -11487,12 +11490,6 @@
               if (td) {
                 td.textContent = `${r.c25Bid.toFixed(2)}×${r.c25Ask.toFixed(2)}`;
                 flashOptCell(td, r.c25Mid - prevMid);
-              }
-              const tdExec = tr.querySelector('td[data-sc="execMid"]');
-              if (tdExec) {
-                tdExec.innerHTML = `<strong>$${r.c25Mid.toFixed(2)}</strong>`;
-                tdExec.title = `Assumed Execution Midpoint: $${r.c25Mid.toFixed(2)} · Max Limit (+2% desk entry slip): $${(r.c25Mid * 1.02).toFixed(2)}`;
-                flashOptCell(tdExec, r.c25Mid - prevMid);
               }
             }
           }
@@ -11522,6 +11519,7 @@
           const pLeg = stratLegCache.get(`${r.ticker}:${r.expiry}:${Number(r.straddleK)}:PUT`);
           if (cLeg && pLeg && Number.isFinite(cLeg.bid) && Number.isFinite(cLeg.ask) && Number.isFinite(pLeg.bid) && Number.isFinite(pLeg.ask)) {
             const prevMid = Number(r.straddleMid) || 0;
+            if (r._scanExecMid == null && Number.isFinite(Number(r.straddleMid ?? r.c25Mid))) r._scanExecMid = Number(r.straddleMid ?? r.c25Mid);
             const bid = Number((cLeg.bid + pLeg.bid).toFixed(2));
             const ask = Number((cLeg.ask + pLeg.ask).toFixed(2));
             const mid = Number(((bid + ask) / 2).toFixed(2));
@@ -11534,12 +11532,6 @@
               if (tdNbbo) {
                 tdNbbo.textContent = `${bid.toFixed(2)}×${ask.toFixed(2)}`;
                 flashOptCell(tdNbbo, mid - prevMid);
-              }
-              const tdExec = tr.querySelector('td[data-sc="execMid"]');
-              if (tdExec) {
-                tdExec.innerHTML = `<strong>$${mid.toFixed(2)}</strong>`;
-                tdExec.title = `Assumed Execution Midpoint: $${mid.toFixed(2)} · Max Limit (+2% desk entry slip): $${(mid * 1.02).toFixed(2)}`;
-                flashOptCell(tdExec, mid - prevMid);
               }
               const tdPct = tr.querySelector('td[data-sc="strdPct"]');
               if (tdPct && r.straddlePct != null) {
@@ -11563,6 +11555,7 @@
           const bLeg = stratLegCache.get(`${r.ticker}:${r.backExp}:${Number(r.strike)}:${cpType}`);
           if (fLeg && bLeg && Number.isFinite(fLeg.mid) && Number.isFinite(bLeg.mid) && bLeg.mid > 0) {
             const prevCalMid = Number(r.calMid) || 0;
+            if (r._scanExecMid == null && Number.isFinite(Number(r.calMid ?? r.c25Mid))) r._scanExecMid = Number(r.calMid ?? r.c25Mid);
             const calMid = Number((bLeg.mid - fLeg.mid).toFixed(2));
             const calPct = Number(((calMid / bLeg.mid) * 100).toFixed(1));
             if (Number.isFinite(bLeg.bid) && Number.isFinite(fLeg.ask)) r.calBid = r.c25Bid = Number(Math.max(0, bLeg.bid - fLeg.ask).toFixed(2));
@@ -11570,18 +11563,6 @@
             r.calMid = r.c25Mid = calMid;
             r.calPctOfBack = calPct;
             if (tr) {
-              const tdMid = tr.querySelector('td[data-sc="calMid"]');
-              if (tdMid) {
-                tdMid.innerHTML = `<strong>$${calMid.toFixed(2)}</strong>`;
-                tdMid.title = `Assumed Execution Midpoint: $${calMid.toFixed(2)} · Max Limit (+2% desk entry slip): $${(calMid * 1.02).toFixed(2)}`;
-                flashOptCell(tdMid, calMid - prevCalMid);
-              }
-              const tdExec = tr.querySelector('td[data-sc="execMid"]');
-              if (tdExec) {
-                tdExec.innerHTML = `<strong>$${calMid.toFixed(2)}</strong>`;
-                tdExec.title = `Assumed Execution Midpoint: $${calMid.toFixed(2)} · Max Limit (+2% desk entry slip): $${(calMid * 1.02).toFixed(2)}`;
-                flashOptCell(tdExec, calMid - prevCalMid);
-              }
               const tdNbbo = tr.querySelector('td[data-sc="nbbo"]');
               if (tdNbbo && r.calBid != null && r.calAsk != null) {
                 tdNbbo.textContent = `${r.calBid.toFixed(2)}×${r.calAsk.toFixed(2)}`;
