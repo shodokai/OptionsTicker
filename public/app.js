@@ -10781,7 +10781,8 @@
           { key: 'termRatio', label: 'IV30/90', num: true },
           { key: 'rebateRate', label: 'Rebate', num: true },
           { key: 'expiry', label: 'Contract' },
-          { key: 'c25Mid', label: 'NBBO', num: true },
+          { key: 'c25Bid', label: 'NBBO', num: true },
+          { key: 'c25Mid', label: 'Exec Mid', num: true },
           { key: 'c25Vol', label: 'Vol', num: true },
           { key: 'c25IV', label: optTdIvEnabled ? 'Opt TD IV' : 'Opt IV', num: true },
           { key: 'callSkewPts', label: 'Edge Metric', num: true },
@@ -10802,7 +10803,8 @@
             { key: 'ivPct1y', label: 'IV30 %', num: true },
             { key: 'termRatio', label: 'IV30/90', num: true },
             { key: 'expiry', label: '25d Call' },
-            { key: 'c25Mid', label: 'NBBO', num: true },
+            { key: 'c25Bid', label: 'NBBO', num: true },
+            { key: 'c25Mid', label: 'Exec Mid', num: true },
             { key: 'c25Vol', label: 'Vol', num: true },
             { key: 'c25IV', label: optTdIvEnabled ? '25d TD IV' : '25d IV', num: true },
             { key: 'callSkewPts', label: '25dC-ATM', num: true },
@@ -10816,7 +10818,8 @@
               { key: 'close', label: 'Price', num: true },
               { key: 'daysToEr', label: 'Next ER', num: true },
               { key: 'expiry', label: 'Straddle' },
-              { key: 'straddleMid', label: 'NBBO', num: true },
+              { key: 'straddleBid', label: 'NBBO', num: true },
+              { key: 'straddleMid', label: 'Exec Mid', num: true },
               { key: 'straddleVol', label: 'Vol', num: true },
               { key: 'straddlePct', label: 'Strd %', num: true },
               { key: 'estPreErPct', label: 'Est Pre-ER', num: true },
@@ -10837,7 +10840,8 @@
                 { key: 'ivPct1y', label: 'IV30 %', num: true },
                 { key: 'termRatio', label: 'IV30/90', num: true },
                 { key: 'expiry', label: '30d Strd' },
-                { key: 'straddleMid', label: 'NBBO', num: true },
+                { key: 'straddleBid', label: 'NBBO', num: true },
+                { key: 'straddleMid', label: 'Exec Mid', num: true },
                 { key: 'straddleVol', label: 'Vol', num: true },
                 { key: 'straddlePct', label: 'Strd %', num: true },
                 { key: 'nextEr', label: 'Next ER' },
@@ -10851,7 +10855,7 @@
                   { key: 'pfNum', label: 'Setup & PF' },
                   { key: 'close', label: 'Price', num: true },
                   { key: 'frontExp', label: 'Spread' },
-                  { key: 'calMid', label: 'Cal $', num: true },
+                  { key: 'calMid', label: 'Exec Mid', num: true },
                   { key: 'calPctOfBack', label: '% Back', num: true },
                   { key: 'frontIvPct', label: optTdIvEnabled ? 'F/B TD IV' : 'F / B IV', num: true },
                   { key: 'backVsBase', label: 'Back/Base', num: true },
@@ -10867,7 +10871,7 @@
                     { key: 'pfNum', label: 'Setup & PF' },
                     { key: 'close', label: 'Price', num: true },
                     { key: 'frontExp', label: 'Spread' },
-                    { key: 'calMid', label: 'Cal $', num: true },
+                    { key: 'calMid', label: 'Exec Mid', num: true },
                     { key: 'calPctOfBack', label: '% Back', num: true },
                     { key: 'fwdVolRatio', label: 'FwdVol', num: true },
                     { key: 'baseVolRatio', label: 'BaseVol', num: true },
@@ -10887,7 +10891,8 @@
                 { key: 'ivInHvPct', label: '1Y HV%', num: true },
                 { key: 'termRatio', label: 'IV30/90', num: true },
                 { key: 'expiry', label: '25d Call' },
-                { key: 'c25Mid', label: 'NBBO', num: true },
+                { key: 'c25Bid', label: 'NBBO', num: true },
+                { key: 'c25Mid', label: 'Exec Mid', num: true },
                 { key: 'c25Vol', label: 'Vol', num: true },
                 { key: 'c25IV', label: optTdIvEnabled ? '25d TD IV' : '25d IV', num: true },
                 { key: 'callSkewPts', label: '25dC-ATM', num: true },
@@ -11078,6 +11083,16 @@
       const nbboStr = (r.c25Bid != null && r.c25Ask != null)
         ? `${r.c25Bid.toFixed(2)}×${r.c25Ask.toFixed(2)}`
         : '-';
+      const rawExecMid = isRowCal
+        ? (r.calMid ?? r.c25Mid)
+        : (isRowStrd ? (r.straddleMid ?? r.c25Mid) : r.c25Mid);
+      const execMidNum = (rawExecMid != null && Number.isFinite(Number(rawExecMid)))
+        ? Number(rawExecMid)
+        : ((r.c25Bid != null && r.c25Ask != null) ? (Number(r.c25Bid) + Number(r.c25Ask)) / 2 : null);
+      const execMidStr = Number.isFinite(execMidNum) ? `$${execMidNum.toFixed(2)}` : '-';
+      const execMidTitle = Number.isFinite(execMidNum)
+        ? `Assumed Execution Midpoint: $${execMidNum.toFixed(2)} · Max Limit (+2% desk entry slip): $${(execMidNum * 1.02).toFixed(2)}${r.c25SpreadPct != null ? ` · NBBO Spread ${r.c25SpreadPct}%` : ''}`
+        : 'Click ↻ to load live execution midpoint';
       const nbboTitle = (r.c25Mid != null)
         ? `Mid $${r.c25Mid.toFixed(2)}${r.c25SpreadPct != null ? ` · Spread ${r.c25SpreadPct}%` : ''}`
         : 'Click ↻ to load live NBBO';
@@ -11167,6 +11182,7 @@
           ${rebateCell}
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td data-sc="execMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>${execMidStr}</strong></td>
           <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
           <td data-sc="iv" class="num mono"${c25IvTitleAttr}>${c25IvStr}</td>
           ${metricCell}
@@ -11193,6 +11209,7 @@
           <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td data-sc="execMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>${execMidStr}</strong></td>
           <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
           <td data-sc="iv" class="num mono"${c25IvTitleAttr}>${c25IvStr}</td>
           <td class="num mono ${skewCls}">${skewStr}</td>
@@ -11218,6 +11235,7 @@
           <td class="num mono" title="${escHtml(nextErTitle)}">${escHtml(erCellStr)}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td data-sc="execMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>${execMidStr}</strong></td>
           <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
           <td data-sc="strdPct" class="num mono" title="${escHtml(preErBreakdownTitle)}">${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}</td>
           <td class="num mono" title="${escHtml(preErBreakdownTitle)}">${r.estPreErPct != null ? r.estPreErPct.toFixed(1) + '%' : '-'}</td>
@@ -11242,6 +11260,7 @@
           <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
           <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+          <td data-sc="execMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>${execMidStr}</strong></td>
           <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
           <td data-sc="strdPct" class="num mono">${r.straddlePct != null ? r.straddlePct.toFixed(1) + '%' : '-'}</td>
           <td class="mono muted" title="${escHtml(nextErTitle)}">${escHtml(nextErStr)}</td>
@@ -11270,7 +11289,7 @@
           <td title="${escHtml(tsBreakdownTitle)}">${tsTagHtml}</td>
           <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(tsSpreadLabel)}</strong></td>
-          <td data-sc="calMid" class="num mono" title="${escHtml(tsBreakdownTitle)}">$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</td>
+          <td data-sc="calMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</strong></td>
           <td data-sc="calPct" class="num mono ${isEliteTs ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(tsBreakdownTitle)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
           <td data-sc="fbIv" class="num mono" title="${escHtml(fbIvTip)}">${fbIvStr}</td>
           <td class="num mono ${baseCls}" title="Back Leg IV ÷ 1Y Median Base Vol (${r.baseVolPct ?? '-'}%)">${r.backVsBase != null ? r.backVsBase.toFixed(2) + '×' : '-'}</td>
@@ -11294,7 +11313,7 @@
           <td title="${escHtml(erCalTip)}">${tsTagHtml}</td>
           <td data-sc="close" class="num mono">$${Number(r.close).toFixed(2)}</td>
           <td class="mono" title="${escHtml(erCalTip)}"><strong>${escHtml(tsSpreadLabel)}</strong></td>
-          <td data-sc="calMid" class="num mono" title="${escHtml(erCalTip)}">$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</td>
+          <td data-sc="calMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>$${r.calMid != null ? r.calMid.toFixed(2) : '-'}</strong></td>
           <td data-sc="calPct" class="num mono ${isEliteErCal ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="${escHtml(erCalTip)}">${r.calPctOfBack != null ? r.calPctOfBack.toFixed(1) + '%' : '-'}</td>
           <td class="num mono ${r.fwdVolRatio != null && r.fwdVolRatio <= 0.80 ? 'strat-term-extreme' : 'strat-skew-cheap'}" title="Forward Vol ÷ Historical Expected Forward Vol">${r.fwdVolRatio != null ? r.fwdVolRatio.toFixed(2) + '×' : '-'}</td>
           <td class="num mono" title="Front Leg IV ÷ Historical Post-ER Base Vol (${r.histBaseVolPct ?? '-'}%)">${r.baseVolRatio != null ? r.baseVolRatio.toFixed(2) + '×' : '-'}</td>
@@ -11328,6 +11347,7 @@
         <td class="num mono ${termCls}" title="${escHtml(termTitle)}">${r.termRatio != null ? r.termRatio.toFixed(2) : '-'}</td>
         <td class="mono" title="${escHtml(contractTitle)}"><strong>${escHtml(contractLabel)}</strong></td>
         <td data-sc="nbbo" class="num mono" title="${escHtml(nbboTitle)}">${nbboStr}</td>
+        <td data-sc="execMid" class="num mono" title="${escHtml(execMidTitle)}"><strong>${execMidStr}</strong></td>
         <td data-sc="vol" class="num mono" title="${escHtml(c25VolTitle)}">${c25VolStr}</td>
         <td data-sc="iv" class="num mono"${c25IvTitleAttr}>${c25IvStr}</td>
         <td class="num mono ${skewCls}">${skewStr}</td>
@@ -11468,6 +11488,12 @@
                 td.textContent = `${r.c25Bid.toFixed(2)}×${r.c25Ask.toFixed(2)}`;
                 flashOptCell(td, r.c25Mid - prevMid);
               }
+              const tdExec = tr.querySelector('td[data-sc="execMid"]');
+              if (tdExec) {
+                tdExec.innerHTML = `<strong>$${r.c25Mid.toFixed(2)}</strong>`;
+                tdExec.title = `Assumed Execution Midpoint: $${r.c25Mid.toFixed(2)} · Max Limit (+2% desk entry slip): $${(r.c25Mid * 1.02).toFixed(2)}`;
+                flashOptCell(tdExec, r.c25Mid - prevMid);
+              }
             }
           }
           if (Number.isFinite(leg.iv) && leg.iv > 0) {
@@ -11509,6 +11535,12 @@
                 tdNbbo.textContent = `${bid.toFixed(2)}×${ask.toFixed(2)}`;
                 flashOptCell(tdNbbo, mid - prevMid);
               }
+              const tdExec = tr.querySelector('td[data-sc="execMid"]');
+              if (tdExec) {
+                tdExec.innerHTML = `<strong>$${mid.toFixed(2)}</strong>`;
+                tdExec.title = `Assumed Execution Midpoint: $${mid.toFixed(2)} · Max Limit (+2% desk entry slip): $${(mid * 1.02).toFixed(2)}`;
+                flashOptCell(tdExec, mid - prevMid);
+              }
               const tdPct = tr.querySelector('td[data-sc="strdPct"]');
               if (tdPct && r.straddlePct != null) {
                 tdPct.textContent = `${r.straddlePct.toFixed(1)}%`;
@@ -11540,8 +11572,15 @@
             if (tr) {
               const tdMid = tr.querySelector('td[data-sc="calMid"]');
               if (tdMid) {
-                tdMid.textContent = `$${calMid.toFixed(2)}`;
+                tdMid.innerHTML = `<strong>$${calMid.toFixed(2)}</strong>`;
+                tdMid.title = `Assumed Execution Midpoint: $${calMid.toFixed(2)} · Max Limit (+2% desk entry slip): $${(calMid * 1.02).toFixed(2)}`;
                 flashOptCell(tdMid, calMid - prevCalMid);
+              }
+              const tdExec = tr.querySelector('td[data-sc="execMid"]');
+              if (tdExec) {
+                tdExec.innerHTML = `<strong>$${calMid.toFixed(2)}</strong>`;
+                tdExec.title = `Assumed Execution Midpoint: $${calMid.toFixed(2)} · Max Limit (+2% desk entry slip): $${(calMid * 1.02).toFixed(2)}`;
+                flashOptCell(tdExec, calMid - prevCalMid);
               }
               const tdNbbo = tr.querySelector('td[data-sc="nbbo"]');
               if (tdNbbo && r.calBid != null && r.calAsk != null) {
