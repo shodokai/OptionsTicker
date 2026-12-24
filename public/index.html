@@ -1347,7 +1347,7 @@
                       <tr><td><strong>Max DD</strong></td><td>Worst <em>peak-to-trough portfolio equity drop</em> over the 3Y backtest (~2% risk/trade, ~1% on ½-size) — <strong>not</strong> single-option max loss.</td></tr>
                       <tr><td><strong>H1 / H2 PF</strong></td><td><strong>First-Half vs Second-Half Profit Factor</strong> (splitting the 3-year backtest into two separate halves). Proves an edge works in <em>both</em> time periods and isn't a one-year fluke.</td></tr>
                       <tr><td><strong>Park20 / TrimPark20</strong></td><td><strong>20-Day Trimmed Parkinson Intraday Vol</strong>: annualized High–Low range vol over the last 20 completed days, dropping the 2 biggest outlier days so one news bar can't fake a signal.</td></tr>
-                      <tr><td><strong>Park10 &amp; Park10/20</strong></td><td><strong>10-Day Parkinson Vol</strong> divided by <strong>TrimPark20</strong>. When <code>≥ 1.00×</code>, intraday movement is actively <em>accelerating</em> over the last 2 weeks while front IV is still cheap.</td></tr>
+                      <tr><td><strong>Park5 &amp; Park10 / 20</strong></td><td><strong>5-Day &amp; 10-Day Parkinson Vol</strong> ÷ <strong>TrimPark20</strong>. When <code>Park5/20 ≥ 1.05×</code> (80.0% Win, 7.81 PF) or <code>Park10/20 ≥ 1.00×</code> (81.1% Win, 7.71 PF), intraday range is actively <em>accelerating</em> while front IV is still cheap.</td></tr>
                       <tr><td><strong>IV30 / IV90 / Term</strong></td><td>30-day &amp; 90-day Implied Vol. <strong>Term Ratio (IV30/IV90) ≤ 0.88</strong> means steep contango (front options are heavily discounted vs back options).</td></tr>
                       <tr><td><strong>TD IV</strong></td><td><strong>True Trading-Day IV</strong>: strips out dead weekend/holiday calendar drag and intraday theta burn using our dual Index vs Single-Stock empirical curves.</td></tr>
                       <tr><td><strong>Carry Ratio</strong></td><td><em>(Strategy #3)</em> Current ATM straddle price ÷ expected day-before-earnings straddle price. <code>≤ 1.00×</code> = "Free Gamma" (pre-ER IV ramp offsets theta decay).</td></tr>
@@ -1361,7 +1361,7 @@
                     <tbody>
                       <tr><td><strong>Slow-Flashing Gold</strong></td><td>Row's backtested tier clears <strong>PF ≥ 9.0</strong>, <strong>Win % &gt; 70%</strong>, or <strong>Max DD &lt; 3.0%</strong> — your highest-conviction trades at a glance.</td></tr>
                       <tr><td><strong>NEW</strong></td><td>Stock freshly entered this strategy on the <strong>most recent scan run only</strong> (automatically clears on the next scheduled run).</td></tr>
-                      <tr><td><strong>⚡ VOL ACCEL</strong></td><td><em>(Strategy #4)</em> <code>Park10 / Park20 ≥ 1.00×</code> — intraday range is accelerating over the last 10 days while IV is still pinned at the floor (lifts Win % from 63.6% to <strong>81.1%</strong>).</td></tr>
+                      <tr><td><strong>⚡ VOL ACCEL (5d/10d)</strong></td><td><em>(Strategy #4)</em> <code>Park5/20 ≥ 1.05×</code> and/or <code>Park10/20 ≥ 1.00×</code> — intraday range is accelerating while IV is pinned at the floor (80–81% Win; +1 single / +2 both score boost).</td></tr>
                       <tr><td><strong>⚡ EXT+ACT / ⚡ ACTIVE</strong></td><td><em>(Strategy #1)</em> Coiled Deep/Extreme Contango stock waking up <strong>today</strong> (<code>|1d move| ≥ 1.10σ</code> up or down, or intraday range <code>≥ 1.40× IV30</code>) — catches the vol inflection live.</td></tr>
                       <tr><td><strong>★ EXTREME</strong></td><td><em>(Strategy #1)</em> Steepest ex-ER contango (<code>IV30/IV90 ≤ 0.80</code>) with 18.5+ PF even when quiet today.</td></tr>
                       <tr><td><strong>Pullback (&lt;50-DMA)</strong></td><td><em>(Strategies #3 &amp; #4)</em> Stock is trading below its 50-day moving average with cheap vol — highest-PF long-gamma regime (<code>31.2 PF</code> on Strat #3, <code>60.8 PF</code> on Strat #4).</td></tr>
@@ -1906,7 +1906,7 @@
     <button id="toast-close" type="button" class="row-icon-btn" aria-label="Dismiss">✕</button>
   </div>
 
-  <script src="/strategy-playbooks.js?v=9"></script>
-  <script src="/app.js?v=90"></script>
+  <script src="/strategy-playbooks.js?v=10"></script>
+  <script src="/app.js?v=91"></script>
 </body>
 </html>

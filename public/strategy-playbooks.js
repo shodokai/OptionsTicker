@@ -182,7 +182,7 @@
         { factor: 'Trimmed Parkinson 20d / IV30 Sweet Spot', rule: 'Hard gate 0.85× to < 1.15× (strictly excludes ≥ 1.15× blowoff trap)', weight: 'Up to +3 pts', contribution: 'Avoids post-blowoff vol collapses (0.77 PF) while capturing steady intraday movement.' },
         { factor: 'Double-Cheap Front Vol (AND Gate)', rule: '1Y IV30% ≤ 20% AND (IV30/90 ≤ 0.85, or ≤ 0.88 w/ IV30 ≤ 50%)', weight: 'Up to +5 pts', contribution: 'The v2 breakthrough: requiring BOTH depressed 1Y IV rank and deep contango lifted PF from 2.08 to 10.84.' },
         { factor: 'Live Expiry ATM IV Verification', rule: 'TrimPark20 / Live Straddle IV in [0.82×, 1.20×)', weight: 'Hard Gate', contribution: 'Confirms the actual tradable ~30-DTE expiry is genuinely cheap and not post-blowoff.' },
-        { factor: 'Pullback / Calm Vol & ⚡ VOL ACCEL', rule: 'Below 50-DMA (+2) · IV30 ≤ 50% (+1) · Park10/Park20 ≥ 1.00 (+1 ⚡)', weight: 'Up to +3 pts', contribution: 'Pullbacks posted 60.82 PF; rising 10d vs 20d intraday vol (⚡ VOL ACCEL) lifts Win % from 63.6% to 81.1%.' },
+        { factor: 'Pullback / Calm Vol & ⚡ VOL ACCEL', rule: 'Below 50-DMA (+2) · Park5/20 ≥ 1.05× (+1) · Park10/20 ≥ 1.00× (+1 ⚡)', weight: 'Up to +4 pts', contribution: 'Pullbacks posted 60.82 PF; accelerating 5d (80.0% Win, 7.81 PF) & 10d (81.1% Win, 7.71 PF) intraday vol lifts win rate +17 pts.' },
         { factor: 'Tight Straddle NBBO Spread', rule: 'Combined spread ≤ 4% (+2), ≤ 6% (+1)', weight: 'Up to +2 pts', contribution: 'Preserves gamma edge on ≤15-day holds (max score = 12 pts).' }
       ],
       backtest: {

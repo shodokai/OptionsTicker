@@ -10640,7 +10640,8 @@
     } else if (rowStratId === 'intraday-vol-iv30') {
       if (r.trimParkPct != null) kvs.push(['TrimPark20', `${Number(r.trimParkPct).toFixed(1)}%`]);
       if (r.parkIvRatio != null) kvs.push(['Park20/IV30', `${Number(r.parkIvRatio).toFixed(2)}×`]);
-      if (r.park10Ratio != null) kvs.push(['Park10/20', `${Number(r.park10Ratio).toFixed(2)}×${r.volAccel ? ' ⚡ ACCEL' : ''}`]);
+      if (r.park5Ratio != null) kvs.push(['Park5/20', `${Number(r.park5Ratio).toFixed(2)}×${r.volAccel5 ? ' ⚡' : ''}`]);
+      if (r.park10Ratio != null) kvs.push(['Park10/20', `${Number(r.park10Ratio).toFixed(2)}×${r.volAccel10 ? ' ⚡' : ''}`]);
       if (r.straddlePct != null) kvs.push(['30d Strd %', `${Number(r.straddlePct).toFixed(1)}%`]);
     } else if (rowStratId === 'neg-rate-coiled') {
       if (r.rebateRate != null) kvs.push(['Rebate', `${Number(r.rebateRate).toFixed(1)}%`]);
@@ -10964,8 +10965,11 @@
           dcBadgeHtml = `<span class="strat-pf-pill" title="Deep Contango Baseline (IV30/IV90 0.80–0.88, ${escHtml(pfTxt)} backtested, 60.4% Win) · ${escHtml(dcTodayDetail)}">${escHtml(pfTxt)}</span>`;
         }
       }
-      const volAccelBadge = (isRowPark && Boolean(r.volAccel))
-        ? `<span class="strat-active-pill" title="Accelerating Intraday Vol: last 10d Parkinson (${r.park10Pct ?? '-'}%) ≥ 20d Trimmed Parkinson (${r.trimParkPct ?? '-'}%, ${r.park10Ratio ?? '1.00'}×) — lifts v2 Win % to 81.1%">⚡ VOL ACCEL</span>`
+      const hasAcc5 = Boolean(r.volAccel5) || (r.park5Ratio != null && Number(r.park5Ratio) >= 1.05);
+      const hasAcc10 = Boolean(r.volAccel10) || (r.park10Ratio != null && Number(r.park10Ratio) >= 1.00);
+      const volAccelLbl = (hasAcc5 && hasAcc10) ? '⚡ VOL ACCEL 5d+10d' : (hasAcc5 ? '⚡ VOL ACCEL 5d' : '⚡ VOL ACCEL 10d');
+      const volAccelBadge = (isRowPark && (Boolean(r.volAccel) || hasAcc5 || hasAcc10))
+        ? `<span class="strat-active-pill" title="Accelerating Intraday Vol: Park5/20 ${r.park5Ratio ?? '-'}× (gate ≥1.05×) · Park10/20 ${r.park10Ratio ?? '-'}× (gate ≥1.00×) — 80–81% Win, 7.7–7.8+ PF">${volAccelLbl}</span>`
         : '';
       const parkBadgeHtml = isRowPark
         ? `${r.above50 === false
