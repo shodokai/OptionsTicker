@@ -10176,7 +10176,7 @@
   let stratDefs = [];
   let stratScheduleEt = ['09:45', '12:00', '14:30'];
   let stratResults = {};
-  let stratAlertsEnabled = { 'deep-contango-25d': true, 'neg-rate-coiled': true, 'pre-er-straddle': true, 'intraday-vol-iv30': true, 'cheap-time-spread': true, 'pre-er-calendar': true };
+  let stratAlertsEnabled = { 'deep-contango-25d': true, 'neg-rate-coiled': true, 'pre-er-straddle': true, 'intraday-vol-iv30': true, 'cheap-time-spread': true, 'pre-er-calendar': true, 'vol-spike-calendar': true, 'macro-panic-put-credit': true };
   let stratRecentAlerts = [];
   let stratActiveId = 'deep-contango-25d';
   let stratShowAll = true;
@@ -10634,6 +10634,39 @@
       spreadType = 'cal';
       if (Number.isFinite(num(row.backVsBase)) && num(row.backVsBase) <= 0.88) qualityAdj += 2;
       if (Number.isFinite(num(row.minOi)) && num(row.minOi) >= 1000) qualityAdj += 1;
+    } else if (strategyId === 'vol-spike-calendar') {
+      const cheapCal = Number.isFinite(num(row.calPctOfBack)) && num(row.calPctOfBack) < 28;
+      pf = Number.isFinite(num(row.pfNum)) ? num(row.pfNum) : (cheapCal ? 26.8 : 6.1);
+      pfLabel = row.pfLabel || (cheapCal ? 'PF 26.8 (Elite Spike)' : 'PF 6.1 (Hi-Vol Spike)');
+      winRatePct = Number.isFinite(num(row.winRatePct)) ? num(row.winRatePct) : (cheapCal ? 87.1 : 74.0);
+      medRoiLabel = row.medRoiLabel || (cheapCal ? '+28.4% Med' : '+16.0% Med');
+      sampleN = Number.isFinite(num(row.sampleN)) ? num(row.sampleN) : (cheapCal ? 85 : 400);
+      maxDdLabel = row.maxDdLabel || (cheapCal ? '−3.8% DD' : '−15.4% DD');
+      holdPts = 15; holdDaysLabel = '7d (+35% TP)';
+      exitRule = 'Unhedged M1/M2 Cal · +35% TP or 7 trading days';
+      triggerPts = cheapCal ? 9 : 8;
+      timingLabel = `⚡ 3d +${Number.isFinite(num(row.dIv3Pts)) ? num(row.dIv3Pts).toFixed(0) : '8+'}v · Back ${Number.isFinite(num(row.termRatio)) ? num(row.termRatio).toFixed(2) : '≥1.20'}`;
+      downsideBase = 9; downsideLabel = 'Unhedged Hi-Vol Cal'; sizingLabel = 'Full size (2% / $25k max)';
+      spreadPct = Number.isFinite(num(row.maxLegSpreadPct)) ? num(row.maxLegSpreadPct) : num(row.c25SpreadPct);
+      spreadType = 'cal';
+      if (Number.isFinite(num(row.termRatio)) && num(row.termRatio) >= 1.25) qualityAdj += 2;
+      if (Number.isFinite(num(row.minOi)) && num(row.minOi) >= 1000) qualityAdj += 1;
+    } else if (strategyId === 'macro-panic-put-credit') {
+      pf = Number.isFinite(num(row.pfNum)) ? num(row.pfNum) : 3.5;
+      pfLabel = row.pfLabel || 'PF 3.5 (Macro Panic)';
+      winRatePct = Number.isFinite(num(row.winRatePct)) ? num(row.winRatePct) : 88.5;
+      medRoiLabel = row.medRoiLabel || '+18.7% Med';
+      sampleN = Number.isFinite(num(row.sampleN)) ? num(row.sampleN) : 522;
+      maxDdLabel = row.maxDdLabel || '−16.8% DD (¼ sz)';
+      holdPts = 14; holdDaysLabel = '6–10d (+40% TP)';
+      exitRule = '21-DTE 30Δ/15Δ Put Credit · +40% TP or 10d';
+      triggerPts = 6;
+      timingLabel = `SPY IV≥18% · 10d ${Number.isFinite(num(row.ret10Pct)) ? num(row.ret10Pct).toFixed(0) : '≤−10'}%`;
+      downsideBase = 5; downsideLabel = 'Defined-Risk Short Put (¼ sz)'; sizingLabel = '¼ size (0.5% / $10k max risk)';
+      spreadPct = Number.isFinite(num(row.maxLegSpreadPct)) ? num(row.maxLegSpreadPct) : num(row.c25SpreadPct);
+      spreadType = 'cal';
+      if (Number.isFinite(num(row.ret10Pct)) && num(row.ret10Pct) <= -15) qualityAdj += 1;
+      if (Number.isFinite(num(row.termRatio)) && num(row.termRatio) >= 1.15) qualityAdj += 1;
     } else if (strategyId === 'pre-er-straddle') {
       const carry = num(row.carryRatio);
       const isPullback = row.above50 === false;
@@ -10715,6 +10748,8 @@
       'deep-contango-25d': pf >= 18 ? '−38% Avg Loser' : '−41% Avg Loser',
       'pre-er-calendar': '−30% Avg Loser',
       'cheap-time-spread': row.pairType === 'M1/M2' ? '−30% Avg Loser' : '−23% Avg Loser',
+      'vol-spike-calendar': '−19% Avg Loser',
+      'macro-panic-put-credit': '−48% Avg Loser',
       'pre-er-straddle': pf >= 25 ? '−19% Avg Loser' : '−12% Avg Loser',
       'intraday-vol-iv30': pf >= 50 ? '−5% Avg Loser' : '−12% Avg Loser',
       'neg-rate-coiled': '−75% Avg Loser'
@@ -10758,6 +10793,17 @@
       if (r.calPctOfBack != null) kvs.push(['% of Back', `${Number(r.calPctOfBack).toFixed(1)}%`]);
       if (r.backVsBase != null) kvs.push(['Back/1Y Base', `${Number(r.backVsBase).toFixed(2)}×`]);
       if (r.frontIvPct != null && r.backIvPct != null) kvs.push(['F / B IV', `${r.frontIvPct}% / ${r.backIvPct}%`]);
+    } else if (rowStratId === 'vol-spike-calendar') {
+      if (r.dIv3Pts != null) kvs.push(['3d ΔIV30', `+${Number(r.dIv3Pts).toFixed(1)} pts`]);
+      if (r.ivVsMed != null) kvs.push(['IV30 / 1Y Med', `${Number(r.ivVsMed).toFixed(2)}×`]);
+      if (r.termRatio != null) kvs.push(['IV30/IV90', Number(r.termRatio).toFixed(2)]);
+      if (r.calPctOfBack != null) kvs.push(['% of Back', `${Number(r.calPctOfBack).toFixed(1)}%`]);
+      if (r.frontIvPct != null && r.backIvPct != null) kvs.push(['F / B IV', `${r.frontIvPct}% / ${r.backIvPct}%`]);
+    } else if (rowStratId === 'macro-panic-put-credit') {
+      if (r.spyIv30Pct != null) kvs.push(['SPY IV30', `${Number(r.spyIv30Pct).toFixed(1)}% (≥18% gate)`]);
+      if (r.ret10Pct != null) kvs.push(['10d Return', `${Number(r.ret10Pct).toFixed(1)}%`]);
+      if (r.shortK != null && r.longK != null) kvs.push(['30Δ/15Δ Put Cr', `${r.shortK}/${r.longK}P ($${r.width} wide)`]);
+      if (r.maxLoss != null) kvs.push(['Max Risk/Sh', `$${Number(r.maxLoss).toFixed(2)} (Max ROI ${r.maxRoiPct ?? '-'}%)`]);
     } else if (rowStratId === 'pre-er-straddle') {
       if (r.carryRatio != null) kvs.push(['Carry Ratio', `${Number(r.carryRatio).toFixed(2)}×`]);
       if (r.baseRatio != null) kvs.push(['Base/Hist', `${Number(r.baseRatio).toFixed(2)}×`]);
@@ -10879,7 +10925,7 @@
     const isNeg = !stratShowAll && stratActiveId === 'neg-rate-coiled';
     const isPreEr = !stratShowAll && stratActiveId === 'pre-er-straddle';
     const isPark = !stratShowAll && stratActiveId === 'intraday-vol-iv30';
-    const isTs = !stratShowAll && stratActiveId === 'cheap-time-spread';
+    const isTs = !stratShowAll && (stratActiveId === 'cheap-time-spread' || stratActiveId === 'vol-spike-calendar');
     const isErCal = !stratShowAll && stratActiveId === 'pre-er-calendar';
 
     const cols = stratShowAll
@@ -11058,7 +11104,7 @@
       const rowStratId = r._strategyId || stratActiveId;
       const isRowPreEr = rowStratId === 'pre-er-straddle';
       const isRowPark = rowStratId === 'intraday-vol-iv30';
-      const isRowTs = rowStratId === 'cheap-time-spread';
+      const isRowTs = rowStratId === 'cheap-time-spread' || rowStratId === 'vol-spike-calendar';
       const isRowErCal = rowStratId === 'pre-er-calendar';
       const isRowCal = isRowTs || isRowErCal;
       const isRowStrd = isRowPreEr || isRowPark;
@@ -11660,7 +11706,7 @@
               if (td) td.textContent = totV.toLocaleString();
             }
           }
-        } else if (sid === 'cheap-time-spread' || sid === 'pre-er-calendar') {
+        } else if (sid === 'cheap-time-spread' || sid === 'pre-er-calendar' || sid === 'vol-spike-calendar') {
           if (!r.frontExp || !r.backExp || r.strike == null) continue;
           const cpType = (r.cp === 'P') ? 'PUT' : 'CALL';
           const fLeg = stratLegCache.get(`${r.ticker}:${r.frontExp}:${Number(r.strike)}:${cpType}`);
@@ -11700,6 +11746,25 @@
             if (tdIv && bFmt.dispIv != null) {
               tdIv.textContent = bFmt.text;
               if (bFmt.title) tdIv.title = bFmt.title;
+            }
+          }
+        } else if (sid === 'macro-panic-put-credit') {
+          if (!r.expiry || r.shortK == null || r.longK == null) continue;
+          const sLeg = stratLegCache.get(`${r.ticker}:${r.expiry}:${Number(r.shortK)}:PUT`);
+          const lLeg = stratLegCache.get(`${r.ticker}:${r.expiry}:${Number(r.longK)}:PUT`);
+          if (sLeg && lLeg && Number.isFinite(sLeg.mid) && Number.isFinite(lLeg.mid)) {
+            const prevCrMid = Number(r.creditMid) || 0;
+            if (r._scanExecMid == null && Number.isFinite(Number(r.creditMid ?? r.c25Mid))) r._scanExecMid = Number(r.creditMid ?? r.c25Mid);
+            const crMid = Number(Math.max(0.01, sLeg.mid - lLeg.mid).toFixed(2));
+            if (Number.isFinite(sLeg.bid) && Number.isFinite(lLeg.ask)) r.creditBid = r.c25Bid = Number(Math.max(0.01, sLeg.bid - lLeg.ask).toFixed(2));
+            if (Number.isFinite(sLeg.ask) && Number.isFinite(lLeg.bid)) r.creditAsk = r.c25Ask = Number(Math.max(r.creditBid || 0.01, sLeg.ask - lLeg.bid).toFixed(2));
+            r.creditMid = r.c25Mid = crMid;
+            if (tr) {
+              const tdNbbo = tr.querySelector('td[data-sc="nbbo"]');
+              if (tdNbbo && r.creditBid != null && r.creditAsk != null) {
+                tdNbbo.textContent = `${r.creditBid.toFixed(2)}×${r.creditAsk.toFixed(2)}`;
+                flashOptCell(tdNbbo, crMid - prevCrMid);
+              }
             }
           }
         }

@@ -303,6 +303,75 @@
         { step: 'Mandatory Pre-M1 / Pre-ER Exit', detail: 'On M1/M2, ALWAYS close 5–7 DTE before M1 expires (which is also strictly before earnings!). On M2/M3, hold ~15 trading days and close well before M2 expiry / earnings.' },
         { step: 'Profit-Taking Discipline', detail: 'If the calendar hits +45% to +65% early on a sharp pre-ER IV ramp in the back month, lock in profits rather than waiting for the final days of M1 pin risk.' }
       ]
+    },
+    'vol-spike-calendar': {
+      title: 'Strategy #7 — Vol-Spike Backwardation Calendar (High-Vol)',
+      badge: 'Hi-Vol Calendar · 6.14 PF / 18.0 PF Core-5',
+      tagline: 'Defined-risk High-Vol engine: sell panicked front-month IV and own calmer back-month IV right after an acute 3-day non-ER vol spike.',
+      thesis: [
+        'In High-Vol regimes and single-stock headline shocks, front-month IV explodes far above back-month IV (backwardation ≥ 1.20×). Buying an ATM M1/M2 Call Calendar captures the rapid term-structure snap-back while keeping risk strictly defined to the small debit paid.',
+        'Across 513 Ex-Biotech/Pharma/MedTech stocks (2024–2026, realistic 2%/5% option slippage), acute 3-day vol spikes (ΔIV30 ≥ +8 pts, IV30 ≥ 1.30× 1Y median, Back ≥ 1.20) delivered 6.14 PF standalone (74.0% Win, +25.5% Mean ROI in 9.0 cal days = 1,030% ann. velocity, −19% Avg Loser) and 18.05 PF inside the Core-5 portfolio.',
+        'Works in BOTH ER-in-Back (3.97 PF) and pure Ex-ER (4.77 PF) — and when the calendar is also cheap (<28% of M2), PF jumps to 26.80 (87.1% Win).'
+      ],
+      universe: [
+        { filter: 'Ex-Biotech / Pharma / MedTech', rule: 'All FDA binary-event stocks (Biotech, Drug Manufacturers, MedTech/Devices) are permanently excluded' },
+        { filter: 'Price, Liquidity & Zero Dividends', rule: '$20 – $300, zero dividends, avg opt vol ≥ 2,000/day, leg OI ≥ 200, leg NBBO spread ≤ 25%, cal mid ≥ $0.15' },
+        { filter: 'Non-Earnings Acute Vol Spike', rule: '3-day ΔIV30 ≥ +8 vol pts, IV30 ≥ 1.30× 1Y median, Backwardation IV30/IV90 ≥ 1.20, >25d to ER and >5d post-ER' }
+      ],
+      factors: [
+        { factor: 'Deep Backwardation (IV30/IV90 ≥ 1.20)', rule: 'Hard gate ≥ 1.20 (≥ 1.25 bonus)', weight: 'Primary Edge', contribution: 'Front-month panic overshoots back-month IV; mean-reversion lifts calendar value fast.' },
+        { factor: 'Acute 3-Day Spike (ΔIV30 ≥ +8 pts)', rule: 'Hard gate ≥ +8 pts + ≥1.30× 1Y median', weight: 'Anti-Trap Filter', contribution: 'Separates acute panic shocks (6.14 PF) from chronic/stale backwardation traps (0.37–0.57 PF).' },
+        { factor: 'Cheap Calendar (<28% of Back)', rule: 'Elite highlight when Cal < 28% of M2', weight: 'Elite Tier', contribution: 'Lifts standalone PF from 6.14 to 26.80 (87.1% Win, −1.9× Streak DD).' }
+      ],
+      backtest: {
+        caption: '3-year causal backtest across 513 Ex-Biotech/Pharma/MedTech stocks (2024–2026), UNHEDGED, realistic 2% entry / 5% exit slippage.',
+        columns: ['Setup Tier', 'Trades (n)', 'Win Rate', 'Mean / Med ROI', 'Profit Factor', 'Avg Loser / Streak DD'],
+        rows: [
+          ['Gold Filter (3d ΔIV≥+8, Back≥1.20, 7d)', '400', '74.0%', '+25.5% / +16.0%', '6.14', '−19% Avg Loser · −7.7× Streak DD'],
+          ['Elite Subset (Cal < 28% of M2)', '85', '87.1%', '+91.3% / +28.4%', '26.80', '−27% Avg Loser · −1.9× Streak DD'],
+          ['Base under −10% Stress Test', '612', '66.0%', '+14.4% / +9.5%', '3.31', '−18% Avg Loser · Robust to 10% slip'],
+          ['Core-5 Portfolio Contribution (2%/$25k)', '213', '83.1%', '—', '18.05', '+$1.97M Net PnL (#2 profit engine)']
+        ]
+      },
+      execution: [
+        { step: 'Position Sizing (Full Size)', detail: '2% of equity, max $25,000 premium debit (defined-risk long time spread; never exceeds debit paid).' },
+        { step: 'Enter as Single M1/M2 Call Calendar', detail: 'Sell front monthly (M1) ATM call, buy back monthly (M2) ATM call as one net-debit spread. Work limit order near Exec Mid (+2% max).' },
+        { step: 'Short Hold — +35% TP or 7 Trading Days', detail: 'Trade strictly unhedged. Take +35% profit early on rapid front-IV crush, or exit at 7 trading days (~9 cal days).' }
+      ]
+    },
+    'macro-panic-put-credit': {
+      title: 'Strategy #8 — Macro-Panic Put Credit Spread (High-Vol)',
+      badge: 'Hi-Vol Credit · 3.45 PF · ¼ Size',
+      tagline: 'Macro-gated High-Vol bounce engine (ONLY active when SPY IV30 ≥ 18%): sell 21-DTE 30Δ/15Δ Put Credit Spreads on forced correlation washouts at ¼ size.',
+      thesis: [
+        'When a single stock drops −10% in a calm market, something is usually broken with that company. When it drops −10% during a macro volatility panic (SPY IV30 ≥ 18%, e.g. Aug 2024 or Apr 2025), it is forced correlation liquidation.',
+        'Selling a defined-risk 2-leg 21-DTE 30Δ/15Δ Put Credit Spread on Ex-Biotech/MedTech names washed out −10%+ in 10 days (IV% ≥ 75%, Back ≥ 1.05, >25d to ER) delivered 88.5% Win, 3.45 PF (H1 3.08 / H2 4.14), and +13.6% Mean ROI in just 6.1 calendar days.',
+        'Always sized at ¼ size (0.5% equity / $10,000 max risk) and prioritized BELOW #5/#6/#7 calendars so correlated short-gamma spreads never blow up or crowd out 2% calendar setups.'
+      ],
+      universe: [
+        { filter: 'Hard Macro Gate (SPY IV30 ≥ 18%)', rule: 'Automatically dormant in calm markets (0 wasted API calls); arms ONLY when SPY IV30 ≥ 18%' },
+        { filter: 'Ex-Biotech / Pharma / MedTech', rule: 'All FDA binary-event stocks permanently excluded; $20 – $300, avg opt vol ≥ 2,000/day, >25d to ER' },
+        { filter: 'Washout & Option Liquidity', rule: '10d return ≤ −10%, 1Y IV% ≥ 75%, Backwardation ≥ 1.05; 21-DTE 30Δ/15Δ puts with OI ≥ 200 & spread ≤ 25%' }
+      ],
+      factors: [
+        { factor: 'Macro Gate (SPY IV30 ≥ 18%)', rule: '100% of signals fire in macro panics', weight: 'Primary Filter', contribution: 'Lifts PF from 1.93 (all markets) to 3.45 (88.5% Win) by isolating macro correlation selling.' },
+        { factor: '2-Leg Defined Wing (30Δ / 15Δ)', rule: 'Width ≥ $0.50, Credit ≥ $0.15', weight: 'Tail Cap', contribution: 'Beats both stock-hedged short puts (0.47–1.68 PF) and naked 30Δ puts (3.10 PF, −593% worst loss).' },
+        { factor: 'Strict ¼ Sizing & Low Priority', rule: '0.5% equity / $10k max risk, below calendars', weight: 'Risk Control', contribution: 'Prevents correlated crash drawdowns and avoids crowding out 2% #5/#6/#7 calendars.' }
+      ],
+      backtest: {
+        caption: '3-year causal backtest across 513 Ex-Biotech/Pharma/MedTech stocks (2024–2026), realistic 2% entry / 5% exit slippage.',
+        columns: ['Setup Variant', 'Trades (n)', 'Win Rate', 'Mean / Med ROI', 'Profit Factor', 'H1 / H2 · Downside'],
+        rows: [
+          ['Macro-Panic Gold (SPY IV30 ≥ 18%)', '522', '88.5%', '+13.6% / +18.7%', '3.45', 'H1 3.08 / H2 4.14 · −48% Avg Loser'],
+          ['Base All Markets (−10% Stress)', '779', '81.6%', '+7.0% / +16.0%', '1.78', 'H1 2.11 / H2 1.53 · Survives 10% slip'],
+          ['Core-5 Portfolio Contribution (0.5%/$10k)', '153', '87.6%', '—', '3.49', '+$136k Net PnL · Zero crash blowup']
+        ]
+      },
+      execution: [
+        { step: 'Position Sizing (Strictly ¼ Size)', detail: 'Size by MAX RISK (width − credit): 0.5% of equity, hard cap $10,000 max risk per ticker. Never take if a #5/#6/#7 calendar is available on the same ticker.' },
+        { step: 'Enter as Single 2-Leg Put Credit Spread', detail: 'Sell 30Δ put, buy 15Δ put (~21 DTE) as one net-credit vertical order. Never delta-hedge with stock (reverse gamma-scalping destroys the edge).' },
+        { step: 'Fast Exit — +40% of Credit or 10 Trading Days', detail: 'Close automatically at +40% of initial credit received (median hold ~6 calendar days) or hard time-stop at 10 trading days.' }
+      ]
     }
   };
 })();

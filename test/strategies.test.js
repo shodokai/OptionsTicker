@@ -7,6 +7,7 @@ import {
   isIndexOrEtfSymbol
 } from '../lib/normalizer.js';
 import {
+  isBiotechIndustry,
   prefilterScreenerForStrategies,
   diffNewStrategyEntries,
   getDueScheduledSlot,
@@ -1108,6 +1109,58 @@ test('getIntradayRemainingShare and getExpiryTdIvMultiplier follow continuous 50
   assert.equal(tdSpy.curve, 'index');
   assert.ok(tdNvda.effectiveVarDays < tdSpy.effectiveVarDays);
 });
+
+test('Ex-Biotech/Pharma/MedTech filter strips FDA binary names across all strategies and routes #7/#8 High-Vol scans', () => {
+  // isBiotechIndustry catches Biotech, Pharma/Drug, MedTech/Devices, and blank-industry Healthcare, while allowing UNH/CVS
+  assert.equal(isBiotechIndustry('Healthcare', 'Biotechnology', 'MRNA'), true);
+  assert.equal(isBiotechIndustry('Healthcare', 'Drug Manufacturers', 'LLY'), true);
+  assert.equal(isBiotechIndustry('Healthcare', 'Medical Instruments & Supplies', 'ISRG'), true);
+  assert.equal(isBiotechIndustry('Healthcare', '', 'INSM'), true);
+  assert.equal(isBiotechIndustry('Healthcare', 'Healthcare Plans', 'UNH'), false);
+  assert.equal(isBiotechIndustry('Healthcare', '', 'CVS'), false);
+  assert.equal(isBiotechIndustry('Technology', 'Semiconductors', 'NVDA'), false);
+
+  const nowMs = Date.parse('2026-08-03T15:00:00Z');
+  const farEr = '2026-10-15';
+  const rows = [
+    // Biotech name that would otherwise qualify for #7 and #8 — must be stripped
+    {
+      ticker: 'MRNA', issue_type: 'Common Stock', has_options: true,
+      sector: 'Healthcare', industry_type: 'Biotechnology',
+      close: 80, avg_30_day_call_volume: 5000, avg_30_day_put_volume: 5000,
+      iv30d: 0.72, volatility_90: 0.55, iv_percentile_1y: 90, next_earnings_date: farEr
+    },
+    // MedTech name — must be stripped
+    {
+      ticker: 'DXCM', issue_type: 'Common Stock', has_options: true,
+      sector: 'Healthcare', industry_type: 'Medical Devices',
+      close: 95, avg_30_day_call_volume: 4000, avg_30_day_put_volume: 4000,
+      iv30d: 0.65, volatility_90: 0.50, iv_percentile_1y: 85, next_earnings_date: farEr
+    },
+    // Clean non-FDA stock with deep backwardation (1.31) + high IV% (88) — must pass #7 and #8
+    {
+      ticker: 'CRWD', issue_type: 'Common Stock', has_options: true,
+      sector: 'Technology', industry_type: 'Software - Infrastructure',
+      close: 180, avg_30_day_call_volume: 8000, avg_30_day_put_volume: 8000,
+      iv30d: 0.68, volatility_90: 0.52, iv_percentile_1y: 88, next_earnings_date: farEr
+    }
+  ];
+  const res = prefilterScreenerForStrategies(rows, nowMs);
+  assert.deepEqual(res.volSpikeCalPre.map(r => r.ticker), ['CRWD']);
+  assert.deepEqual(res.macroPanicPutPre.map(r => r.ticker), ['CRWD']);
+
+  // Unified Rank: #7 ranks above #8, and #8 is strictly sized at ¼ size (0.5% / $10k)
+  const r7 = computeUnifiedRank('vol-spike-calendar', {
+    termRatio: 1.26, dIv3Pts: 11.5, calPctOfBack: 24.5, maxLegSpreadPct: 7.0, minOi: 1500
+  });
+  const r8 = computeUnifiedRank('macro-panic-put-credit', {
+    termRatio: 1.12, ret10Pct: -14.2, maxLegSpreadPct: 8.0, minOi: 1200
+  });
+  assert.ok(r7.rankScore > r8.rankScore, `Expected #7 (${r7.rankScore}) > #8 (${r8.rankScore})`);
+  assert.match(r8.metrics.sizingLabel, /0\.5% \/ \$10k/);
+  assert.match(r7.metrics.sizingLabel, /2% \/ \$25k/);
+});
+
 
 
 

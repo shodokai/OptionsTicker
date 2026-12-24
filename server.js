@@ -1080,7 +1080,9 @@ const strategiesState = {
     'pre-er-straddle': true,
     'intraday-vol-iv30': true,
     'cheap-time-spread': true,
-    'pre-er-calendar': true
+    'pre-er-calendar': true,
+    'vol-spike-calendar': true,
+    'macro-panic-put-credit': true
   },
   recentAlerts: [],
   ranSlots: [],
