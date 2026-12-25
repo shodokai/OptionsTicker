@@ -2,3 +2,9 @@ node_modules/
 .env
 *.log
 data/
+.venv/
+__pycache__/
+*.pyc
+ibkr_paper_bot/.env
+ibkr_paper_bot/paper_ledger.db
+ibkr_paper_bot/STOP_TRADING
